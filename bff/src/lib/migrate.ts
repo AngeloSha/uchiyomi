@@ -2668,6 +2668,16 @@ const DATA_MIGRATIONS: { id: string; run: (c: PoolClient) => Promise<void> }[] =
     id: BACKUP_SEED_MIGRATION,
     run: seedBackupExtensions,
   },
+  {
+    // Older manual uploads inherited monitoring without an online source. Only reset that default once:
+    // enabling monitoring afterward must survive restarts and restore the normal health checks.
+    id: 'manual-uploads-unmonitored-default',
+    run: async (c) => {
+      await c.query(`UPDATE lib_series s SET auto_update = false
+        WHERE s.source = 'Uploads' AND s.auto_update AND s.source_id IS NULL AND s.source_series_id IS NULL
+          AND NOT EXISTS (SELECT 1 FROM series_sources ss WHERE ss.series_id = s.id)`);
+    },
+  },
 ];
 
 export async function migrate(): Promise<void> {

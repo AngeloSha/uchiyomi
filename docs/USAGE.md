@@ -335,6 +335,9 @@ after another in name order, and the library scan makes them a series. The chapt
 as for every file the scan meets (see *How a chapter's number is read* below), so name them like `Chapter 12.cbz`.
 
 - A title already in the library is refused before anything is written: pick another.
+- New manually uploaded series start unmonitored. Turn on **Auto-update new chapters** in **Edit details → New chapters**
+  to enable monitoring and normal source health checks. Uploading into an existing series preserves its monitoring setting.
+  On upgrade, existing uploads without a main or followed source are unmonitored once; later changes to monitoring are kept.
 - Nothing is overwritten, and a file whose contents are not the archive its name says is refused. One refused file
   does not stop the rest.
 - ZIP/CBZ/EPUB files can be up to `UPLOAD_MAX_MB` (2 GB by default); PDF and RAR/CBR files are capped at 128 MiB because those readers load the whole file. The archive index and its first page must be readable. Uploads also stop at the download disk's `MIN_FREE_GB` floor, including uploads without a declared size.
