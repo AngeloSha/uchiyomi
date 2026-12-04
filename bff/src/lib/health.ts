@@ -1054,6 +1054,10 @@ export async function frozenSeries(
             (SELECT sn.name FROM suwayomi_sources sn WHERE 'sw:' || sn.source_id = ls.source_id LIMIT 1) AS engine_name
        FROM lib_series ls
       WHERE ls.auto_update AND ${visibleToAll('ls')}
+        -- Older manual uploads inherited monitoring without ever having an online source.
+        -- Keep checking uploads once connected, including when a followed source stops working.
+        AND NOT (ls.source = 'Uploads' AND ls.source_id IS NULL
+                 AND NOT EXISTS (SELECT 1 FROM series_sources upload_sources WHERE upload_sources.series_id = ls.id))
         AND (ls.source_id IS NULL OR ls.source_series_id IS NULL OR ls.source_id NOT IN (SELECT source_id FROM suwayomi_sources WHERE enabled)
              OR ls.source_id LIKE 'sw:%')
       ORDER BY ls.books_count DESC`,

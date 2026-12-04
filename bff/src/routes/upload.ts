@@ -278,8 +278,8 @@ export async function uploadSeriesRoutes(app: FastifyInstance) {
         // may be absent or change while a large request streams; the scanner must keep this chosen scope.
         const pinned = libraryIdFor(folder, await libraryRows()) !== scope.libraryId;
         const allocated = await one<{ id: string }>(`INSERT INTO lib_series
-          (id, source, title, folder, books_count, library_id, owner_user_id, is_private, library_pinned)
-          VALUES ($1,$2,$3,$4,0,$5,$6,$7,$8) RETURNING id`,
+          (id, source, title, folder, books_count, library_id, owner_user_id, is_private, library_pinned, auto_update)
+          VALUES ($1,$2,$3,$4,0,$5,$6,$7,$8,false) RETURNING id`,
         [newSeriesId(), UPLOAD_FOLDER, p.data.title, folder, scope.libraryId, scope.ownerUserId, scope.visibility === 'private', pinned]);
         reservedSeries = allocated!.id;
       }
