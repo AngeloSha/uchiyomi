@@ -216,6 +216,33 @@ test('a series with no working source is listed, one with a working source is no
 
 const S_COVERED = 's_health_covered', S_ORPHANED = 's_health_orphaned';
 
+test('manual uploads follow the monitoring switch for source health checks', { skip: DSN ? false : 'set TEST_DATABASE_URL to run' }, async () => {
+  const { migrate } = await import('../src/lib/migrate');
+  const { q } = await import('../src/lib/db');
+  const { frozenSeries } = await import('../src/lib/health');
+  const { noIgnores } = await import('../src/lib/healthIgnore');
+  await migrate();
+  const id = 's_health_manual_upload';
+  await q('DELETE FROM lib_series WHERE id = $1', [id]);
+  try {
+    await q(`INSERT INTO lib_series (id, source, title, folder, auto_update)
+      VALUES ($1, 'Uploads', 'Manual Upload Fixture', $1, false)`, [id]);
+    const finding = async () => (await frozenSeries(noIgnores(), 'up', { all: true })).items.find(i => i.seriesId === id);
+    assert.equal(await finding(), undefined, 'no online source is expected for a manual upload');
+    await q('UPDATE lib_series SET auto_update = true WHERE id = $1', [id]);
+    assert.ok(await finding(), 'enabling monitoring restores the missing-source warning');
+    await q(`UPDATE lib_series SET source_id = 'missing-upload-source', source_series_id = '1' WHERE id = $1`, [id]);
+    assert.ok(await finding(), 'a connected upload still reports a broken main source');
+    await q('UPDATE lib_series SET source_id = NULL, source_series_id = NULL WHERE id = $1', [id]);
+    await q(`INSERT INTO series_sources (series_id, source_id, source_series_id) VALUES ($1, 'missing-upload-follower', '1')`, [id]);
+    assert.ok(await finding(), 'a broken follower still counts as a lost online connection');
+    await q('UPDATE lib_series SET auto_update = false WHERE id = $1', [id]);
+    assert.equal(await finding(), undefined, 'disabling monitoring hides the warning again');
+  } finally {
+    await q('DELETE FROM lib_series WHERE id = $1', [id]);
+  }
+});
+
 /**
  * A series whose primary is gone but which follows a source that is loaded still updates -- the updater
  * merges the followers' lists -- so it is not frozen, and calling it frozen would send the operator to
