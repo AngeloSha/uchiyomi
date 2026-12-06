@@ -971,7 +971,8 @@ async function stepShort(r: RepairResult, opts: RepairOpts, budget: { left: numb
         AND b.pruned_at IS NULL AND b.short_confirmed_at IS NULL AND b.missing_pages IS NULL
         AND b.root = $1 AND b.file = s.folder || '/Chapter ' || (b.number::int)::text || '.cbz'
         AND NOT ${atHiddenNumber('b')}
-        ${opts.bookId ? 'AND b.id = $3' : `AND s.auto_update AND NOT ${shortIsTheNorm('b')}`}
+        ${opts.bookId ? 'AND b.id = $3' : 'AND s.auto_update'}
+        ${opts.bookId ? '' : `AND NOT ${shortIsTheNorm('b')}`}
       ORDER BY b.mtime DESC LIMIT $2`,
     // Ten times the cap: long strips are dropped below BEFORE the cap applies (see there).
     opts.bookId ? [DL_ROOT, REPAIR_SHORT_MAX, opts.bookId] : [DL_ROOT, Math.min(cap * 10, UNCAPPED)],
