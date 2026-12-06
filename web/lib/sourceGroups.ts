@@ -216,6 +216,22 @@ export function answeredPage(keys: readonly string[], upTo: Readonly<Record<stri
 }
 
 /**
+ * The furthest the Newest wall pages (#491): a safety ceiling, not a limit anyone should meet. It was a hardcoded five,
+ * so every source stopped after five pages while the API had more to give.
+ */
+export const WALL_MAX_PAGES = 50;
+
+/**
+ * Whether the wall should ask for the page after `page` (#491): while any of `keys` brought rows not already shown on
+ * that page -- `grew` is the furthest page each key added something new on -- and below WALL_MAX_PAGES. Once every one
+ * answered `page` with nothing, or only with rows already on the wall, there is nothing more to fetch, so it stops
+ * there rather than asking forever.
+ */
+export function wallHasMore(keys: readonly string[], grew: Readonly<Record<string, number>>, page: number, max = WALL_MAX_PAGES): boolean {
+  return page < max && keys.some((k) => (grew[k] ?? 0) >= page);
+}
+
+/**
  * Sources worth asking for the mode currently selected.
  *
  * A source that cannot answer the chosen listing drops out entirely, the same way one without `latest`
