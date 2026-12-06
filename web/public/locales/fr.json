@@ -2,7 +2,7 @@
   "_meta": {
     "language": "fr",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4821
+    "strings": 4824
   },
   "1 check found something": "1 vérification a trouvé quelque chose",
   "1 member": "1 membre",
@@ -4824,5 +4824,8 @@
   "Block and remove": "Bloquer et supprimer",
   "Hidden, with failed downloads and read marks cleared: 1 chapter not downloaded.": "Masqué, ses téléchargements échoués et marques de lecture effacés : 1 chapitre non téléchargé.",
   "Hidden, with failed downloads and read marks cleared: {n} chapters not downloaded.": "Masqués, leurs téléchargements échoués et marques de lecture effacés : {n} chapitres non téléchargés.",
-  "Nothing is removed: a group that is not blocked still has each of these chapters.": "Rien n’est supprimé : un groupe non bloqué a encore chacun de ces chapitres."
+  "Nothing is removed: a group that is not blocked still has each of these chapters.": "Rien n’est supprimé : un groupe non bloqué a encore chacun de ces chapitres.",
+  "1 chapter left out from series where short chapters are normal": "1 chapitre laissé de côté dans des séries où les chapitres courts sont la norme",
+  "{n} chapters left out from series where short chapters are normal": "{n} chapitres laissés de côté dans des séries où les chapitres courts sont la norme",
+  "So is every chapter of a series whose chapters are mostly one or two pages, such as a web comic posted as single images: short is normal there.": "De même pour chaque chapitre d'une série dont les chapitres font presque tous une ou deux pages, comme un webcomic publié en images uniques : là, court est normal."
 }

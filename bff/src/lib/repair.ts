@@ -80,7 +80,7 @@ import { assess, gapsOf, splitAtFloor } from './fill';
 // The Health page's own query for "which sources blame the solver", shared rather than copied: the solver
 // step clears state only when something is really failing inside the solver, and that must be the same
 // question the page answers or the button and the page disagree about whether there is anything to do.
-import { solverBlaming, gapsAnswered, plausibleNumbers, measured, MEASURE_PER_REPORT, type StoredGaps } from './health';
+import { solverBlaming, gapsAnswered, plausibleNumbers, measured, shortIsTheNorm, MEASURE_PER_REPORT, type StoredGaps } from './health';
 import { longStrip, type PageDim } from './longStrip';
 import { visibleToAll } from './visibility';
 import { detectDirections } from './readingDirection';
@@ -955,7 +955,8 @@ async function whyNotShort(bookId: string): Promise<string> {
  */
 async function stepShort(r: RepairResult, opts: RepairOpts, budget: { left: number }, notes: Notes, log?: Log): Promise<RepairResult['stopped']> {
   // An unmonitored series (auto_update off) is left out of the unattended pass; a Fix pressed on one of its chapters
-  // (`opts.bookId`) is a person asking, and still runs.
+  // (`opts.bookId`) is a person asking, and still runs. So is a series whose chapters are mostly this short (#495,
+  // health.ts shortIsTheNorm): Health does not report them, so the nightly does not hunt longer copies of them either.
   // ⚠️ `b.file = <folder>/Chapter <n>.cbz` is chapterFileRel (lib/downloader.ts) written in SQL, which is
   // safe only because `b.number = floor(b.number)` is in the same WHERE: the cast to int is exact for a
   // whole number and nothing else. A file under any other name is somebody's own copy, not ours.
@@ -970,7 +971,7 @@ async function stepShort(r: RepairResult, opts: RepairOpts, budget: { left: numb
         AND b.pruned_at IS NULL AND b.short_confirmed_at IS NULL AND b.missing_pages IS NULL
         AND b.root = $1 AND b.file = s.folder || '/Chapter ' || (b.number::int)::text || '.cbz'
         AND NOT ${atHiddenNumber('b')}
-        ${opts.bookId ? 'AND b.id = $3' : 'AND s.auto_update'}
+        ${opts.bookId ? 'AND b.id = $3' : `AND s.auto_update AND NOT ${shortIsTheNorm('b')}`}
       ORDER BY b.mtime DESC LIMIT $2`,
     // Ten times the cap: long strips are dropped below BEFORE the cap applies (see there).
     opts.bookId ? [DL_ROOT, REPAIR_SHORT_MAX, opts.bookId] : [DL_ROOT, Math.min(cap * 10, UNCAPPED)],

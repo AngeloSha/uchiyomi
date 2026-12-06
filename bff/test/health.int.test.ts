@@ -944,6 +944,8 @@ test('a short chapter offers Fix only for a file we downloaded, and a confirmed 
   await book(6, 1, DL_ROOT, chapterFileRel(S_SHORT, 6));
   await book(7, 2, DL_ROOT, chapterFileRel(S_SHORT, 7));
   await book(8, 1, DL_ROOT, chapterFileRel(S_SHORT, 8));
+  // Chapters of a normal length, so short is not this series' normal (#495, shortIsTheNorm).
+  for (const n of [1, 2, 9, 10, 11, 12, 13, 14, 15, 16]) await book(n, 20, DL_ROOT, chapterFileRel(S_SHORT, n));
   await q(`UPDATE lib_books SET short_confirmed_at = now() WHERE id = $1`, [`b_${S_SHORT}_5`]);
   // Saved with a placeholder page: the chapter sweep re-fetches it, and the repair's short step skips it.
   await q(`UPDATE lib_books SET missing_pages = ARRAY[2] WHERE id = $1`, [`b_${S_SHORT}_7`]);
@@ -1039,6 +1041,47 @@ test('a chapter stitched into long strips is not short', { skip: DSN ? false : '
   } finally {
     await q('DELETE FROM lib_series WHERE id = $1', [S_STRIP]);
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+const S_STRIPS = 's_health_all_short';
+const S_NORMAL = 's_health_one_short';
+
+/**
+ * #495: a web comic whose every release is one ordinary image made thousands of findings, and new ones with every update,
+ * each needing its own "It's fine". Short is judged against the series' own pattern (health.ts shortIsTheNorm): when most
+ * of a series' chapters are one or two pages, none of them is a finding, the next one to land included, and the card
+ * counts them. A normal series with one short chapter is still reported. Reintroduce by making shortIsTheNorm return
+ * 'false': the comic's chapters are listed.
+ */
+test('a series whose every chapter is one page is not a finding', { skip: DSN ? false : 'set TEST_DATABASE_URL to run' }, async () => {
+  const { migrate } = await import('../src/lib/migrate');
+  const { q } = await import('../src/lib/db');
+  const { runHealthChecks } = await import('../src/lib/health');
+  await migrate();
+  await q('DELETE FROM lib_series WHERE id = ANY($1)', [[S_STRIPS, S_NORMAL]]);
+  await q(`INSERT INTO lib_series (id, source, title, folder) VALUES ($1,'test','Strips Fixture',$1), ($2,'test','Normal Fixture',$2)`,
+    [S_STRIPS, S_NORMAL]);
+  const book = (s: string, n: number, pages: number) =>
+    q(`INSERT INTO lib_books (id, series_id, source, file, title, number, pages) VALUES ($1,$2,'test',$3,$4,$5,$6)`,
+      [`b_${s}_${n}`, s, `${s}/Ch ${n}.cbz`, `Chapter ${n}`, n, pages]);
+  for (let n = 1; n <= 12; n++) await book(S_STRIPS, n, 1);
+  for (let n = 1; n <= 12; n++) await book(S_NORMAL, n, n === 7 ? 1 : 24);
+  const check = async () => (await runHealthChecks()).checks.find((x: any) => x.id === 'short-chapters');
+  const listed = (c: any, s: string) => c.items.filter((i: any) => i.seriesId === s).map((i: any) => i.number);
+  try {
+    const c = await check();
+    await assertSaid([c]);
+    assert.deepEqual(listed(c, S_STRIPS), [], "a series of one-image chapters: short is its normal, so none is a finding");
+    assert.deepEqual(listed(c, S_NORMAL), [7], 'a short chapter in a series of normal chapters still is');
+    assert.match(c.summary, /\d+ chapters left out from series where short chapters are normal/);
+    // The next release lands: still the series' normal, so still no finding and nothing to press.
+    await book(S_STRIPS, 13, 1);
+    const after = await check();
+    assert.deepEqual(listed(after, S_STRIPS), [], 'a new one-image chapter of that series is no finding either');
+    assert.deepEqual(listed(after, S_NORMAL), [7]);
+  } finally {
+    await q('DELETE FROM lib_series WHERE id = ANY($1)', [[S_STRIPS, S_NORMAL]]);
   }
 });
 
