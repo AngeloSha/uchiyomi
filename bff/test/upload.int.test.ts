@@ -129,6 +129,19 @@ test('a name cannot climb out of the series folder', { skip }, async () => {
   await assert.rejects(stat(join(ROOT, 'escape.cbz')));
 });
 
+test('release filenames with brackets, parentheses and long titles upload and index', { skip }, async () => {
+  const title = 'Upload Test [Group] (English)';
+  const { uploadName } = await import('../src/routes/upload');
+  for (const name of ['[Group] Chapter 1 (English).zip',
+    `[Group] Chapter 2 ${'Title '.repeat(24)}(English) [Digital].zip`]) {
+    const r = await post(title, name, await cbz());
+    assert.equal(r.statusCode, 200, r.body);
+    assert.equal(r.json().indexed, true);
+    assert.equal(r.json().file, `Uploads/${title}/${uploadName(name)}`);
+    await stat(join(ROOT, 'dl', r.json().file));
+  }
+});
+
 test('a zip signature and image filename do not make a readable chapter', { skip }, async () => {
   const AdmZip = (await import('adm-zip')).default;
   const z = new AdmZip(); z.addFile('001.png', Buffer.from('not an image'));

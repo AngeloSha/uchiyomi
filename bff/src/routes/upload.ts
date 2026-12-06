@@ -52,8 +52,14 @@ const extOf = (name: string): string => (/\.([a-z0-9]+)$/i.exec(name)?.[1] || ''
 
 /** The file's name as it will be stored, or null for one the scanner would never read as a chapter. */
 export function uploadName(raw: string): string | null {
-  const name = sanitize(raw);
-  return KINDS[extOf(name)] ? name : null;
+  const trimmed = raw.trim();
+  const ext = extOf(trimmed);
+  if (!KINDS[ext]) return null;
+  // Release names can be long: sanitize's folder-name cap must not cut off the
+  // archive extension and make a valid upload appear to have the wrong type.
+  const suffix = trimmed.slice(-(ext.length + 1));
+  const stem = sanitize(trimmed.slice(0, -suffix.length));
+  return stem.slice(0, 150 - suffix.length) + suffix;
 }
 
 /** Whether the file starts the way its extension says it does: a page renamed .cbz is refused, not indexed as a chapter. */
