@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ja",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4808
+    "strings": 4811
   },
   "1 check found something": "1 件のチェックで問題を検出",
   "1 member": "メンバー 1 人",
@@ -4811,5 +4811,8 @@
   "Some chapters could not be removed now. Try again in a moment.": "一部の話を今は削除できませんでした。少ししてからもう一度お試しください。",
   "Could not remove the chapters": "話を削除できませんでした",
   "Remove blocked chapters": "ブロックした話を削除",
-  "Remove completely": "完全に削除"
+  "Remove completely": "完全に削除",
+  "1 chapter left out from series where short chapters are normal": "短い話が普通のシリーズから1話を除外",
+  "{n} chapters left out from series where short chapters are normal": "短い話が普通のシリーズから{n}話を除外",
+  "So is every chapter of a series whose chapters are mostly one or two pages, such as a web comic posted as single images: short is normal there.": "ほとんどの話が1〜2ページのシリーズ(1枚絵で公開されるウェブコミックなど)の話もすべて除外されます。そこでは短いのが普通です。"
 }

@@ -2606,6 +2606,11 @@ Since v0.55.10 a chapter stitched into one or two long strips (its images togeth
 are wide) is a whole chapter, not a short one: Health measures such a chapter's pages once, as the reader does, and
 leaves it off the short-chapter card. A placeholder, an ad or a credits banner is still listed.
 
+A series whose chapters are mostly one or two pages (at least 80% of five or more, such as a web comic posted as single
+images) is judged by its own pattern: short is normal there, so none of its chapters is listed, new ones included, and
+the card counts them instead (*40 chapters left out from series where short chapters are normal*). One short chapter in
+a series of normal chapters is still a finding.
+
 Since v0.41.0 every finding also carries the key that fixes it, and most of them fix themselves overnight
 without you pressing anything. Since v0.48.3:
 

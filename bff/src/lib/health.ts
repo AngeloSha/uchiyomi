@@ -38,7 +38,7 @@ import { specialName } from './specialChapters';
 import { slowStreakNow } from './sourceHealth';
 import { listBudgetFor } from './sources/budget';
 import { cbzPageDims, DL_ROOT, LIBRARY_ROOT, lastScanReport, QUIET_WALK, type WalkIssue, type WalkReason } from './library';
-import { longStrip, type PageDim } from './longStrip';
+import { longStrip, STRIP_HEIGHT, type PageDim } from './longStrip';
 import { countsAsMissing, downloadCensus, fsTypeOf, type Census } from './downloadCensus';
 import { applyIgnores, keepIgnoresAlive, loadIgnores, noIgnores, type Finding, type IgnorableCheck, type IgnoreCtx } from './healthIgnore';
 import { chapterFileRel } from './downloader';
@@ -795,6 +795,36 @@ export async function measured(
 }
 
 /**
+ * A series whose chapters are mostly one or two pages (#495): a web comic whose every release is one ordinary image, an
+ * xkcd-style strip. Short is that series' normal, so its short chapters are no finding -- nor are the next ones it
+ * releases, since this is asked of the series each time. Judged by the series' own whole-numbered chapters, at least
+ * SHORT_NORM_MIN of them and SHORT_NORM_SHARE short. Image sizes cannot tell such a strip from a failed download (a
+ * notice is an ordinary-sized image too); the series' own pattern can. A series of normal chapters with one short one
+ * is still reported. An SQL test on `${b}.series_id`, one hashed subplan for the whole query.
+ * ⚠️ A chapter stitched into long strips (lib/longStrip.ts, by the cached page_dims) is a whole chapter, not a short one,
+ * so it does not count as short here: a webtoon stitched into strips is not a series of short chapters, and a failed
+ * download among its strips is still a finding. Reintroduce by counting every `pages <= 2`: "the repair leaves a chapter
+ * stitched into long strips alone" in repair.int.test.ts never reaches its real short chapter.
+ * Reintroduce returning 'false' instead: "a series whose every chapter is one page is not a finding" in
+ * health.int.test.ts finds its chapters listed.
+ */
+export const SHORT_NORM_MIN = 5;
+export const SHORT_NORM_SHARE = 0.8;
+/** longStrip() of `${n}.page_dims`, in SQL: false when not measured. */
+const stripSql = (n: string): string =>
+  `coalesce((SELECT bool_and(x.w > 0 AND x.h > 0) AND sum(x.h / NULLIF(x.w, 0)) >= ${STRIP_HEIGHT}
+               FROM (SELECT CASE WHEN jsonb_typeof(d->'width') = 'number' THEN (d->>'width')::float8 ELSE 0 END AS w,
+                            CASE WHEN jsonb_typeof(d->'height') = 'number' THEN (d->>'height')::float8 ELSE 0 END AS h
+                       FROM jsonb_array_elements(CASE WHEN jsonb_typeof(${n}.page_dims) = 'array' THEN ${n}.page_dims ELSE '[]'::jsonb END) d) x),
+            false)`;
+export const shortIsTheNorm = (b: string): string =>
+  `${b}.series_id IN (SELECT n.series_id FROM lib_books n
+                       WHERE n.number = floor(n.number) AND n.pruned_at IS NULL AND n.pages > 0
+                       GROUP BY n.series_id
+                      HAVING count(*) >= ${SHORT_NORM_MIN}
+                         AND count(*) FILTER (WHERE n.pages <= 2 AND NOT ${stripSql('n')}) >= ${SHORT_NORM_SHARE} * count(*))`;
+
+/**
  * Whole-numbered chapters that turned out to be one or two images: almost always a failed download.
  *
  * Not a chapter stitched into one or two long strips (v0.55.10, lib/longStrip.ts): on the live server 6 of the 20 were,
@@ -811,10 +841,11 @@ async function shortChapters(): Promise<HealthCheck> {
     root: string | null; file: string; short_confirmed_at: string | null; missing_pages: number[] | null;
     short_result: { at?: string; why?: string; asked?: number; answered?: number; best?: number; hunt?: string; by?: string | null } | null;
     page_dims: PageDim[] | null; chapter_name: string | null; book_title: string | null; listed_title: string | null;
+    norm: boolean;
   }>(
     `SELECT b.id, b.series_id, ls.title, ls.folder, b.number::float8 AS number, b.pages, b.root, b.file,
             b.short_confirmed_at, b.missing_pages, b.short_result, b.page_dims,
-            b.chapter_name, b.title AS book_title, sl.title AS listed_title
+            b.chapter_name, b.title AS book_title, sl.title AS listed_title, ${shortIsTheNorm('b')} AS norm
        FROM lib_books b JOIN lib_series ls ON ls.id = b.series_id AND ${visibleToAll('ls')}
        LEFT JOIN series_listing sl ON sl.series_id = b.series_id AND sl.number = b.number
       WHERE b.pages BETWEEN 1 AND 2 AND b.number = floor(b.number) AND b.pruned_at IS NULL
@@ -826,13 +857,20 @@ async function shortChapters(): Promise<HealthCheck> {
   // notice is (lib/specialChapters.ts), and is counted in the summary rather than listed. Before the measuring, so a
   // special spends none of this report's reads. Reintroduce by dropping the test: "a chapter titled as a special is not
   // short" in health.int.test.ts finds it listed.
+  // ...and a series whose chapters are mostly this short is left out the same way, counted (#495, shortIsTheNorm). Its
+  // chapters are still measured, after everything else and with what is left of the reads: a series stitched into long
+  // strips that nobody has measured yet looks like one of short chapters until it is, and measured, it is judged as a
+  // series of whole chapters by the next report, a failed download among them listed.
   let specials = 0;
+  let usual = 0;
   const budget = { left: MEASURE_PER_REPORT };
   const rows: typeof found = [];
   for (const r of found) {
+    if (r.norm) continue;
     if (!r.short_confirmed_at && specialName(Number(r.number), r.chapter_name, r.book_title, r.listed_title)) { specials++; continue; }
     if (!longStrip(await measured(r, budget))) rows.push(r);
   }
+  for (const r of found) if (r.norm && !longStrip(await measured(r, budget))) usual++;
   const item = (r: typeof rows[number]): HealthItem => {
     // "Fix" replaces the file, so it is offered ONLY for a file this server downloaded and named itself:
     // the download root, under exactly the name chapterFileRel writes. Somebody's own copy in the read
@@ -888,8 +926,9 @@ async function shortChapters(): Promise<HealthCheck> {
       live ? say('short.live', { n: live }) : say('short.none'),
       quiet > 0 && say('short.quiet', { n: quiet }),
       specials > 0 && say('short.specials', { n: specials }),
+      usual > 0 && say('short.usual', { n: usual }),
     ]),
-    ...noteOf([say('short.note'), joined('sentence', say('short.specialNote')), hiddenPart(hidden)]),
+    ...noteOf([say('short.note'), joined('sentence', say('short.specialNote')), joined('sentence', say('short.usualNote')), hiddenPart(hidden)]),
     items: shown,
   }, items);
 }

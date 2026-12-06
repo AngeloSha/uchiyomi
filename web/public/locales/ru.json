@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ru",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4808
+    "strings": 4811
   },
   "1 check found something": "1 проверка нашла проблему",
   "1 member": "1 участник",
@@ -4811,5 +4811,8 @@
   "Some chapters could not be removed now. Try again in a moment.": "Некоторые главы сейчас не удалось удалить. Попробуйте чуть позже.",
   "Could not remove the chapters": "Не удалось удалить главы",
   "Remove blocked chapters": "Удалить заблокированные главы",
-  "Remove completely": "Удалить полностью"
+  "Remove completely": "Удалить полностью",
+  "1 chapter left out from series where short chapters are normal": "1 глава пропущена в сериях, где короткие главы — норма",
+  "{n} chapters left out from series where short chapters are normal": "{n} глав пропущено в сериях, где короткие главы — норма",
+  "So is every chapter of a series whose chapters are mostly one or two pages, such as a web comic posted as single images: short is normal there.": "Как и каждая глава серии, в которой главы в основном из одной-двух страниц, например веб-комикса из отдельных картинок: там короткие главы — норма."
 }
