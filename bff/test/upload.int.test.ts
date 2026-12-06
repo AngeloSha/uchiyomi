@@ -84,15 +84,19 @@ test('an upload under a new title starts a series of its own, and the file is it
   assert.equal(j.file, `${FOLDER}/Chapter 7.cbz`);
   assert.equal(j.number, 7);
   await stat(join(ROOT, 'dl', FOLDER, 'Chapter 7.cbz'));
-  const [s] = await q(`SELECT folder FROM lib_series WHERE id = $1`, [j.seriesId]);
+  const [s] = await q(`SELECT folder, auto_update FROM lib_series WHERE id = $1`, [j.seriesId]);
   assert.equal(s.folder, FOLDER);
+  assert.equal(s.auto_update, false, 'manual uploads start unmonitored');
 });
 
 test('the run\'s later files join the series its first one made', { skip }, async () => {
   const first = await q(`SELECT id FROM lib_series WHERE folder = $1`, [FOLDER]);
+  await q('UPDATE lib_series SET auto_update = true WHERE id = $1', [first[0].id]);
   const r = await post(TITLE, 'Chapter 8.cbz', await cbz());
   assert.equal(r.statusCode, 200, r.body);
   assert.equal(r.json().seriesId, first[0].id);
+  assert.equal((await q('SELECT auto_update FROM lib_series WHERE id = $1', [first[0].id]))[0].auto_update, true,
+    'adding a file preserves existing monitoring');
 });
 
 test('a title already here is refused when the run starts', { skip }, async () => {
