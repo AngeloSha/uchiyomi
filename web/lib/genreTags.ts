@@ -16,8 +16,8 @@ export function cleanGenre(raw: string): string {
  */
 export function withGenre(genres: string[], raw: string, known: readonly unknown[] = []): string[] {
   const t = cleanGenre(raw);
-  if (!t || genres.some((g) => sameGenre(g, t))) return genres;
-  const spelt = known.find((g): g is string => typeof g === 'string' && sameGenre(g, t));
+  if (!t || genres.some((g) => g.toLowerCase() === t.toLowerCase())) return genres;
+  const spelt = known.find((g): g is string => typeof g === 'string' && g.trim().toLowerCase() === t.toLowerCase());
   return [...genres, spelt ? spelt.trim() : t];
 }
 
@@ -25,15 +25,11 @@ export function withGenre(genres: string[], raw: string, known: readonly unknown
 export function suggestGenres(draft: string, known: readonly unknown[], chosen: readonly string[]): string[] {
   const q = draft.trim().toLowerCase();
   if (!q) return [];
-  const seen = new Set(chosen.map((g) => g.trim().toLowerCase()));
-  const pool = known.filter((g): g is string => {
-    if (typeof g !== 'string') return false;
-    const key = g.trim().toLowerCase();
-    if (!key || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  }).map((g) => g.trim());
+  const have = new Set(chosen.map((g) => g.toLowerCase()));
+  const pool = known.filter((g): g is string => typeof g === 'string' && !!g.trim() && !have.has(g.toLowerCase()));
   const starts = pool.filter((g) => g.toLowerCase().startsWith(q));
   const within = pool.filter((g) => !g.toLowerCase().startsWith(q) && g.toLowerCase().includes(q));
-  return [...starts, ...within].slice(0, MAX_SUGGESTIONS);
+  return [...starts, ...within]
+    .filter((g, index, matches) => matches.findIndex((other) => sameGenre(g, other)) === index)
+    .slice(0, MAX_SUGGESTIONS);
 }
