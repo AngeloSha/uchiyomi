@@ -39,8 +39,13 @@ test('suggestions: prefix matches first, then the rest that contain it, none alr
   assert.deepEqual(suggestGenres('a', [null, 3, '', ' ', 'Action'] as unknown[], []), ['Action'], 'a malformed answer is ignored');
 });
 
-test('case variants share one suggestion', () => {
-  assert.deepEqual(suggestGenres('ISEKAI', ['Isekai', 'isekai', 'Reverse Isekai'], []), ['Isekai', 'Reverse Isekai']);
+test('case and surrounding whitespace do not create duplicate genres', () => {
+  const known = [' Isekai ', 'isekai', ' ISEKAI ', 'Reverse Isekai'];
+  const chosen = [' ISEKAI '];
+  assert.deepEqual(suggestGenres('ISEKAI', known, []), ['Isekai', 'Reverse Isekai']);
+  assert.deepEqual(suggestGenres('isekai', known, chosen), ['Reverse Isekai']);
+  assert.deepEqual(withGenre([], 'isekai', known), ['Isekai']);
+  assert.equal(withGenre(chosen, 'Isekai', known), chosen);
 });
 
 test('Edit details uses the box for its Genres row and saves what it hands back', () => {
