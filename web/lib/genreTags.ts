@@ -26,15 +26,14 @@ export function suggestGenres(draft: string, known: readonly unknown[], chosen: 
   const q = draft.trim().toLowerCase();
   if (!q) return [];
   const seen = new Set(chosen.map((g) => g.trim().toLowerCase()));
-  const starts: string[] = [];
-  const within: string[] = [];
-  for (const genre of known) {
-    if (typeof genre !== 'string') continue;
-    const label = genre.trim();
-    const key = label.toLowerCase();
-    if (!key.includes(q) || seen.has(key)) continue;
+  const pool = known.filter((g): g is string => {
+    if (typeof g !== 'string') return false;
+    const key = g.trim().toLowerCase();
+    if (!key || seen.has(key)) return false;
     seen.add(key);
-    (key.startsWith(q) ? starts : within).push(label);
-  }
+    return true;
+  }).map((g) => g.trim());
+  const starts = pool.filter((g) => g.toLowerCase().startsWith(q));
+  const within = pool.filter((g) => !g.toLowerCase().startsWith(q) && g.toLowerCase().includes(q));
   return [...starts, ...within].slice(0, MAX_SUGGESTIONS);
 }
