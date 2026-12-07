@@ -306,7 +306,8 @@ export function LibraryFilters({ read, status, genres, lib, libs, mainSrc, anySr
     // above every actual genre while telling you nothing about what a book is like. Browse quarantined
     // these into their own row and that judgement travels with them. See lib/genres.ts.
     const formats = all.filter((g) => FORMAT_KEYS.has(g.key));
-    const real = all.filter((g) => !FORMAT_KEYS.has(g.key));
+    const real = all.filter((g) => !FORMAT_KEYS.has(g.key))
+      .sort((a, b) => a.label.localeCompare(b.label));
     const needle = q.trim().toLowerCase();
     const matched = needle ? real.filter((g) => g.label.toLowerCase().includes(needle)) : real;
     if (needle || showAll) return { formats, listed: matched, hidden: 0 };
