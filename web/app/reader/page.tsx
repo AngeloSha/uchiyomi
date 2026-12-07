@@ -11,7 +11,7 @@ import { fetchAllBooks } from '@/lib/seriesBooks';
 import { chapterOutcome } from '@/lib/readerState';
 import { openableChapters } from '@/lib/chapterRows';
 import { buildFlow, startIndex, renderWindow } from '@/lib/readerFlow';
-import { drawnWidth, fitWidth, neverSofter } from '@/lib/readerFit';
+import { drawnWidth, fitWidth, neverSofter, panReach } from '@/lib/readerFit';
 import { pagedOpenOffset, pagedScrollStep, zoomedScrollOffset } from '@/lib/readerPagedScroll';
 import { AHEAD_SCREENS, APPEND_SCREENS, BEHIND_SCREENS, KEEP_SCREENS, MAX_WINDOW_PAGES, anchorAt, nearEnd, prefetchList, screenRange, scrollTopFor, windowSet, type IndexRange } from '@/lib/readerWindow';
 import { isCatch, readTap, undoLeft, undoWindow, type TapZone } from '@/lib/readerGesture';
@@ -1870,8 +1870,18 @@ function ReaderInner() {
       if (pane) { pane.scrollLeft -= dx; pane.scrollTop -= dy; }
       return;
     }
-    const mx = ((zoom - 1) * el.clientWidth) / 2;
-    const my = ((zoom - 1) * el.clientHeight) / 2;
+    // #483: a two-page slide is zoomed as one picture (its wrapper, `data-pair-zoom`), so it reaches as far as that
+    // picture, scaled, overhangs the screen. A single page keeps the reach it always had.
+    const index = Math.round(Math.abs(el.scrollLeft) / Math.max(1, el.clientWidth));
+    const wrap = el.querySelector<HTMLElement>(`[data-pair-zoom="${index}"]`);
+    let scaled: { w: number; h: number } | undefined;
+    if (wrap) {
+      const rects = [...wrap.children].map((c) => c.getBoundingClientRect());
+      scaled = rects.length
+        ? { w: Math.max(...rects.map((r) => r.right)) - Math.min(...rects.map((r) => r.left)), h: Math.max(...rects.map((r) => r.bottom)) - Math.min(...rects.map((r) => r.top)) }
+        : { w: 0, h: 0 };
+    }
+    const { x: mx, y: my } = panReach(zoom, { w: el.clientWidth, h: el.clientHeight }, scaled);
     const x = Math.max(-mx, Math.min(mx, pan.current.x + dx));
     const y = Math.max(-my, Math.min(my, pan.current.y + dy));
     pan.current = { x, y };
@@ -2313,7 +2323,11 @@ function ReaderInner() {
             const halfOf = half[s];
             const widthOnly = prefs.pagedFitWidth;
             const pageArea = widthOnly ? { w: area.w * zoom, h: area.h } : area;
-            const pageZoom = widthOnly ? 1 : zoom;
+            // #483: a two-page slide zooms as ONE picture -- the shared wrapper below is scaled once and its pages drawn at
+            // scale 1. Each page scaled about its own centre pushed the two into each other at the gutter. A single page is
+            // zoomed on itself, as it always was.
+            const pairZoom = !widthOnly && shown.length === 2;
+            const pageZoom = widthOnly || pairZoom ? 1 : zoom;
             return (
               <div key={halfOf ? `${flat[idxs[0]].key}:${halfOf}` : flat[slideIdxs[0]].key} data-joined={isJoined || undefined}
                 data-lenis-prevent dir={widthOnly ? 'ltr' : undefined} data-paged-scroll={widthOnly ? s : undefined}
@@ -2321,7 +2335,8 @@ function ReaderInner() {
                 {/* The clip stays put and the page inside it is what a zoomed drag moves (panBy): a zoomed page used to spill
                     over its neighbours, and could not be dragged to its edges at all. */}
                 <div className={`flex ${widthOnly ? 'min-h-full items-start' : 'h-full items-center'} w-full justify-center${isJoined ? '' : ' gap-1'}`} dir={isJoined || !pagedRtl ? 'ltr' : 'rtl'}
-                  style={widthOnly ? { width: `${zoom * 100}%` } : zoom > 1 ? { translate: 'var(--pan-x, 0px) var(--pan-y, 0px)' } : undefined}>
+                  data-pair-zoom={pairZoom ? s : undefined}
+                  style={widthOnly ? { width: `${zoom * 100}%` } : zoom > 1 ? { translate: 'var(--pan-x, 0px) var(--pan-y, 0px)', ...(pairZoom ? { scale: `${zoom}` } : {}) } : undefined}>
                 {turnedPair ? (
                   // Both pages, or neither: half a spread turned on its side is no page at all.
                   shown.every((i) => activeSet.has(i) && srcFor(i) && flat[i].width && flat[i].height)
@@ -2338,7 +2353,7 @@ function ReaderInner() {
                   if (p.missing) {
                     return (
                       <div key={p.key} className={`relative flex ${widthOnly ? 'h-auto' : 'h-full'} items-center justify-center ${idxs.length === 2 ? 'max-w-[50%]' : 'max-w-full'}`}
-                        style={widthOnly ? { width: idxs.length === 2 ? '50%' : '100%' } : { transform: zoom !== 1 ? `scale(${zoom})` : undefined }}>
+                        style={widthOnly ? { width: idxs.length === 2 ? '50%' : '100%' } : { transform: pageZoom !== 1 ? `scale(${pageZoom})` : undefined }}>
                         <ReaderImg onRetry={refreshEditedPages} src={srcFor(i)!} alt={tr('Page {n}', { n: p.number })} className={widthOnly ? 'block h-auto w-full max-w-none' : 'max-h-full object-contain'} filter={imgFilter} />
                         <MissingCaption number={p.number} source={sourceNameOf(chapters[p.ci]?.sourceId)} dir={uiDir} />
                       </div>
@@ -2387,7 +2402,7 @@ function ReaderInner() {
                   return (
                     <ReaderImg onRetry={refreshEditedPages} key={p.key} src={srcFor(i)!} alt={tr('Page {n}', { n: p.number })}
                       className={`max-h-full object-contain ${idxs.length === 2 ? 'max-w-[50%]' : 'max-w-full'}`}
-                      style={{ transform: zoom !== 1 ? `scale(${zoom})` : undefined }} filter={imgFilter} />
+                      style={{ transform: pageZoom !== 1 ? `scale(${pageZoom})` : undefined }} filter={imgFilter} />
                   );
                 })}
                 </div>

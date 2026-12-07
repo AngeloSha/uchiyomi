@@ -22,7 +22,7 @@
 # version to install, so it is pinned to 0.0.0 here, and the installs stay cached until a dependency really
 # changes. The real files still land on top (COPY web/ ./, COPY bff/ ./, and the runtime's own COPY after
 # its install), so the app still reports the right version. buildCache.test.ts holds the line.
-FROM node:24-alpine AS pkgs
+FROM node:24-alpine3.24 AS pkgs
 WORKDIR /p
 COPY web/package.json web/package-lock.json* web/
 COPY bff/package.json bff/package-lock.json* bff/
@@ -30,7 +30,7 @@ RUN node -e 'const fs = require("fs"); for (const f of process.argv.slice(1)) { 
       web/package.json web/package-lock.json bff/package.json bff/package-lock.json
 
 # ---------- web: the static export ----------
-FROM node:24-alpine AS web
+FROM node:24-alpine3.24 AS web
 WORKDIR /w
 COPY --from=pkgs /p/web/ ./
 RUN npm ci --no-audit --no-fund 2>/dev/null || npm install --no-audit --no-fund
@@ -38,7 +38,7 @@ COPY web/ ./
 RUN npm run build
 
 # ---------- api: compile ----------
-FROM node:24-alpine AS api
+FROM node:24-alpine3.24 AS api
 WORKDIR /app
 COPY --from=pkgs /p/bff/ ./
 RUN npm ci --no-audit --no-fund 2>/dev/null || npm install --no-audit --no-fund
@@ -46,7 +46,7 @@ COPY bff/ ./
 RUN npm run build
 
 # ---------- runtime ----------
-FROM node:24-alpine AS runtime
+FROM node:24-alpine3.24 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 
