@@ -18,6 +18,24 @@ import { join } from 'path';
  * webtoon strip is a few tens of MB -- and far below what it takes to exhaust a small host.
  */
 export const MAX_PAGE_BYTES = 64 * 1024 * 1024;
+/**
+ * The largest chapter a source may hand over as one archive (SourceAdapter.archive): the download, and its entries
+ * inflated, together. Above the biggest gallery seen on the install the feature was written for (112 MB).
+ *
+ * ⚠️ This is memory, not only disk. The download streams to a file, but the CBZ that is stored is rebuilt with adm-zip,
+ * which holds every entry, a copy of each and the finished file at once: about three times this at the top (a 120 MiB
+ * gallery, measured: 390 MiB over the process's own). It was 512 MB, read into one buffer and copied again, so one
+ * gallery could ask for well over a gigabyte. 128 MiB is what the page cleanup allows itself for the same in-memory
+ * rebuild (lib/pageCleanupFiles.ts). Raising it needs a writer that streams, not a bigger number. Reintroduce 512 MB:
+ * "an archive that inflates past the size cap" in archiveChapter.int.test.ts finds it stored.
+ */
+export const MAX_ARCHIVE_BYTES = 128 * 1024 * 1024;
+/**
+ * The most entries such an archive may hold, directories included: the page cleanup's limit again, far above a real
+ * chapter. Counted while node-stream-zip reads the central directory (lib/sourceArchive.ts), because a crafted one
+ * lists millions of empty entries in a file well under the byte cap and each becomes an object before any check.
+ */
+export const MAX_ARCHIVE_ENTRIES = 2000;
 /** ComicInfo.xml, an EPUB's container, package and chapter documents, a partial chapter's manifest. */
 export const MAX_META_BYTES = 4 * 1024 * 1024;
 

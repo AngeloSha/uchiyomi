@@ -3,7 +3,8 @@
 // session cookies for the binary image fetches (FlareSolverr itself can't return binaries).
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const AdmZip = require('adm-zip');
-import { mkdir, readdir, stat, statfs } from 'fs/promises';
+import { mkdir, readdir, stat, statfs, unlink } from 'fs/promises';
+import { randomBytes } from 'crypto';
 import { join, dirname, posix } from 'path';
 import sharp from 'sharp';
 import { getSource, SourceAdapter, SourceChapter, SourceSeries } from './sources';
@@ -19,8 +20,9 @@ import { drawGap } from './archivePace';
 import { pageName, placeholderPng, PARTIAL_MANIFEST, type PartialManifest } from './partial';
 import { realContainedPath } from './fsGuard';
 import { adultSourceSeries } from './ageRating';
-import { MAX_PAGE_BYTES } from './archiveCaps';
-import { fetchFollowingPublic, readCapped } from './safeFetch';
+import { MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_META_BYTES, MAX_PAGE_BYTES } from './archiveCaps';
+import { fetchFollowingPublic, readCapped, ResponseTooLarge, saveCapped } from './safeFetch';
+import { openSourceArchive, safeSidecarName, type SourceArchive } from './sourceArchive';
 import { isSwAdapterId } from './sources/suwayomi/sources';
 import { numKey } from './postingOrder';
 import { onEngineOrigin, suwayomiFetch } from './sources/suwayomi/client';
@@ -59,7 +61,7 @@ function winSafe(name: string): string {
   return out || 'untitled';
 }
 
-function comicInfo(d: { series: string; number: number; title?: string; summary?: string; author?: string; genres?: string[]; web?: string; status?: string; scanlator?: string; contentRating?: string }): string {
+function comicInfo(d: { series: string; number: number; title?: string; summary?: string; author?: string; genres?: string[]; web?: string; status?: string; scanlator?: string; contentRating?: string; pages?: number }): string {
   // XML_FORBIDDEN out first: a source's text is copied in verbatim, and a NUL in a description made a file
   // no XML reader should accept and one the scan could not index (#109, lib/library.ts).
   const esc = (x: any = '') => String(x ?? '').replace(XML_FORBIDDEN, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -80,6 +82,9 @@ function comicInfo(d: { series: string; number: number; title?: string; summary?
     // the series' age_rating from the files alone, and so does Komga or Kavita reading this folder.
     ...(adultSourceSeries(d) ? ['  <AgeRating>Adults Only 18+</AgeRating>'] : []),
     `  <Web>${esc(d.web)}</Web>`,
+    // The spec's count is PageCount; <Pages> belongs to a list of Page entries, and a bare number there is
+    // what Suwayomi's own ComicInfo gets wrong. Omitted when the chapter's page count is not known yet.
+    ...(d.pages ? [`  <PageCount>${d.pages}</PageCount>`] : []),
     `  <ty:PublishingStatusTachiyomi xmlns:ty="http://www.w3.org/2001/XMLSchema">${esc(d.status)}</ty:PublishingStatusTachiyomi>`,
     '</ComicInfo>',
   ].join('\n');
@@ -684,6 +689,22 @@ async function fetchChapter(
   act?: number,
 ): Promise<{ file: string; pages: number }> {
   const abs = join(DL_ROOT, rel);
+  // A source that publishes whole archives: one request, no page list, nothing to assemble (see SourceAdapter.archive).
+  if (src.archive) {
+    let archived: Awaited<ReturnType<NonNullable<SourceAdapter['archive']>>> = null;
+    try {
+      archived = await src.archive(input.chapter.sourceId);
+    } catch (e) {
+      const s = classify(e);
+      if (s) await reportFail(input.sourceId, s, (e as Error)?.message || 'archive failed');
+      void noteStage(input.sourceId, 'pages', 'fail', { error: (e as Error)?.message || 'archive failed' });
+      throw e;
+    }
+    if (archived) {
+      void noteStage(input.sourceId, 'pages', 'ok');
+      return fetchArchive(src, input, rel, archived, act);
+    }
+  }
   let urls: string[];
   try {
     urls = await src.getPageUrls(input.chapter.sourceId);
@@ -820,6 +841,134 @@ async function fetchChapter(
   // when the container went down would otherwise be honoured as complete on every later sweep, forever.
   await writeAtomic(abs, zip.toBuffer());
   return { file: rel, pages: n };
+}
+
+/**
+ * A chapter the source hands over as one finished archive: store it, with the metadata the library needs.
+ *
+ * Nothing page-shaped happens here, so none of the page politeness (pace, partial holds, resume rounds) applies: an
+ * archive either arrives whole or the chapter failed. The site's pages are kept as they were, under their own names;
+ * `files` (a site's own api.json) are added only when the archive does not already carry them. The ComicInfo is the
+ * downloader's, whatever the archive had, so the file is the chapter the database knows -- with the spec's PageCount,
+ * which a page-based chapter already gets from its own count.
+ *
+ * ⚠️ The download is untrusted and is read as such (lib/sourceArchive.ts): streamed to a file within
+ * MAX_ARCHIVE_BYTES, opened with node-stream-zip, refused unless every entry is a plain file within the caps, and
+ * copied entry by entry into an EMPTY adm-zip, which only ever writes (zipExtractionGuard.test.ts). The first version
+ * read the whole download into memory and handed it to adm-zip to read. Reintroduce that: zipExtractionGuard.test.ts
+ * names this file.
+ */
+async function fetchArchive(
+  src: SourceAdapter,
+  input: DownloadInput,
+  rel: string,
+  archived: { url: string; files?: readonly { name: string; url: string }[] },
+  act?: number,
+): Promise<{ file: string; pages: number }> {
+  const abs = join(DL_ROOT, rel);
+  const headers: Record<string, string> = {
+    referer: archived.url,
+    accept: 'application/vnd.comicbook+zip,application/zip,application/octet-stream,*/*;q=0.8',
+    'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
+  };
+  if (act != null) pagesProgress(act, 0, 1);
+  // The archive is the whole chapter, so its timeout is its size, not a page's: a 100 MB gallery on a slow link.
+  const r = await fetchFollowingPublic(archived.url, { headers, signal: AbortSignal.timeout(180000) }, { exemptFirst: (t) => !!src.localImages });
+  if (!r.ok) {
+    const status = blameFor(r.status);
+    await reportFail(input.sourceId, status, `archive download failed (HTTP ${r.status})`);
+    void noteStage(input.sourceId, 'images', 'fail', { error: `archive download failed (HTTP ${r.status})` });
+    throw Object.assign(new Error(`archive download failed (HTTP ${r.status})`), { status, blockStatus: status });
+  }
+  // ⚠️ Every way this fails from here on is the CHAPTER's: a plain Error, as "no page urls" is -- `error` in the
+  // ledger, its own tries -- with no reportFail and no blockStatus. The site answered; what it served is no chapter
+  // this server stores (empty, not a zip, an unsafe entry, too big). The first version reported an empty archive as the
+  // source being `down`: one empty gallery put the whole source in a cooldown and ended every run that met it.
+  // Reintroduce that reportFail: "an empty archive, or one that is not a zip, fails the chapter and leaves the source
+  // alone" in archiveChapter.int.test.ts finds the source down.
+  //
+  // The download goes to a file beside the library, never into memory, under the half-write suffix (fsAtomic.ts
+  // TMP_RE), so one a crash leaves behind is reaped at the next boot. Removed here however this ends.
+  const tmp = join(DL_ROOT, `.archive.tmp.${randomBytes(6).toString('hex')}`);
+  let site: SourceArchive | undefined;
+  let pages = 0;
+  try {
+    try {
+      await saveCapped(r, tmp, MAX_ARCHIVE_BYTES);
+    } catch (e) {
+      if (e instanceof ResponseTooLarge) throw new Error(`archive is over ${MAX_ARCHIVE_BYTES / 2 ** 20} MiB`);
+      throw e;
+    }
+    site = await openSourceArchive(tmp);
+    pages = site.pages;
+    if (!pages) throw new Error('archive holds no pages');
+
+    // Sidecars first, while nothing else is held: small, and fetched before the pages are, not on top of them.
+    const have = new Set(site.names.map((n) => n.toLowerCase()));
+    const sidecars: { name: string; data: Buffer }[] = [];
+    let sideBytes = 0;
+    for (const f of archived.files ?? []) {
+      // ⚠️ The name comes from the pack and goes into the CBZ as a path: one plain file name or nothing (sourceArchive.ts
+      // safeSidecarName). Reintroduce by adding `f.name` as given: "a pack's sidecar is added only under a plain file
+      // name" in archiveChapter.int.test.ts finds 'a/b.json' stored and '004.png' counted as a page.
+      if (!safeSidecarName(f?.name)) {
+        console.warn(`[download] ${input.sourceId}: sidecar ${JSON.stringify(String(f?.name).slice(0, 80))} is not a plain file name; skipped`);
+        continue;
+      }
+      if (have.has(f.name.toLowerCase()) || site.names.length + sidecars.length >= MAX_ARCHIVE_ENTRIES || sideBytes >= MAX_META_BYTES) continue;
+      // A sidecar that will not come is not a lost chapter: the archive itself is already in hand. Together they are
+      // metadata, so MAX_META_BYTES between them.
+      try {
+        const fr = await fetchFollowingPublic(f.url, { headers, signal: AbortSignal.timeout(45000) }, { exemptFirst: (t) => !!src.localImages });
+        if (!fr.ok) { await fr.body?.cancel().catch(() => {}); continue; }
+        const data = await readCapped(fr, MAX_META_BYTES - sideBytes);
+        sidecars.push({ name: f.name, data });
+        sideBytes += data.length;
+        have.add(f.name.toLowerCase());
+      } catch { /* skipped, as a refused one is */ }
+    }
+
+    // Each entry inflated with a byte count, and the archive's total held to MAX_ARCHIVE_BYTES as it inflates, not
+    // only as declared: the most this ever holds is that, plus what adm-zip makes of it (archiveCaps.ts).
+    //
+    // Stored, not deflated again. The site's pages are images, already compressed: deflating them gains nothing and
+    // toBuffer does it synchronously, so a 120 MiB gallery held the event loop for 2.5 s (140 ms stored, measured).
+    const zip = new AdmZip();
+    let bytes = 0;
+    for (const name of site.names) {
+      const data = await site.read(name, MAX_ARCHIVE_BYTES - bytes);
+      bytes += data.length;
+      zip.addFile(name, data).header.method = 0;
+    }
+    for (const s of sidecars) zip.addFile(s.name, s.data);
+    await site.close();
+    site = undefined;
+    zip.addFile('ComicInfo.xml', Buffer.from(comicInfo({
+      series: input.meta?.series || input.meta?.title || '',
+      number: input.chapter.number,
+      title: input.chapter.title,
+      summary: input.meta?.summary,
+      author: input.meta?.author,
+      genres: input.meta?.genres,
+      web: input.meta?.url || input.chapter.sourceId,
+      status: input.meta?.status,
+      scanlator: input.chapter.scanlator,
+      contentRating: input.meta?.contentRating,
+      pages,
+    })));
+    if (await realContainedPath(DL_ROOT, rel) !== abs) throw new Error('unsafe download path outside the library root');
+    await mkdir(dirname(abs), { recursive: true });
+    if (await realContainedPath(DL_ROOT, rel) !== abs) throw new Error('unsafe download path outside the library root');
+    await writeAtomic(abs, zip.toBuffer());
+  } finally {
+    await site?.close().catch(() => {});
+    await unlink(tmp).catch(() => {});
+  }
+  noteDownloaded(src.id);
+  await reportOk(input.sourceId);
+  void noteStage(input.sourceId, 'images', 'ok');
+  if (act != null) pagesProgress(act, pages, pages);
+  return { file: rel, pages };
 }
 
 /**
