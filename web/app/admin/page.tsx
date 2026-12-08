@@ -1678,7 +1678,9 @@ function LibrariesSection() {
           {/* The server offers 60, worst-first; 12 used to be all a person could ever reach (#reported). */}
           {candidates.length > 12 && (
             <details className="mt-1.5">
-              <summary className="cursor-pointer text-xs text-fog-500">{tr('{n} more folders', { n: candidates.length - 12 })}</summary>
+              <summary className="cursor-pointer text-xs text-fog-500">
+                {candidates.length - 12 === 1 ? tr('1 more folder') : tr('{n} more folders', { n: candidates.length - 12 })}
+              </summary>
               <div className="mt-1.5 flex flex-wrap gap-1.5">{candidates.slice(12).map(candidateChip)}</div>
             </details>
           )}
