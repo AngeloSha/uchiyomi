@@ -176,10 +176,19 @@ clamp_mb() { # clamp_mb value floor cap
 }
 mem_mb="$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo 2>/dev/null)"
 case "$mem_mb" in ''|*[!0-9]*) mem_mb=2048 ;; esac
+# ⚠️ /proc/meminfo is the host's. A container started with a memory limit would size shared_buffers from the
+# host's RAM and be OOM-killed once the cache fills, so the cgroup's limit (v2, then v1) wins when it is lower.
+lim="$(cat /sys/fs/cgroup/memory.max 2>/dev/null || cat /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null)"
+case "$lim" in ''|*[!0-9]*) ;; *) [ $((lim / 1048576)) -lt "$mem_mb" ] && mem_mb=$((lim / 1048576)) ;; esac
+# ⚠️ A parallel hash join keeps up to work_mem x hash_mem_multiplier (2) per participant (3) in /dev/shm, and
+# Docker's default /dev/shm is 64MB: at 32MB a big join fails with "could not resize shared memory segment".
+# work_mem stays within an eighth of /dev/shm unless the operator pins it.
+shm_mb="$(df -Pm /dev/shm 2>/dev/null | awk 'NR==2 { print $2 }')"
+case "$shm_mb" in ''|*[!0-9]*) shm_mb=64 ;; esac
 PG_SHARED_BUFFERS="${PG_SHARED_BUFFERS:-$(clamp_mb $((mem_mb / 4)) 128 1024)MB}"
-PG_WORK_MEM="${PG_WORK_MEM:-32MB}"
+PG_WORK_MEM="${PG_WORK_MEM:-$(clamp_mb $((shm_mb / 8)) 4 32)MB}"
 PG_EFFECTIVE_CACHE_SIZE="${PG_EFFECTIVE_CACHE_SIZE:-$(clamp_mb $((mem_mb / 2)) 512 4096)MB}"
-echo "[entrypoint] embedded Postgres memory: shared_buffers=$PG_SHARED_BUFFERS work_mem=$PG_WORK_MEM effective_cache_size=$PG_EFFECTIVE_CACHE_SIZE (MemTotal ${mem_mb}MB)"
+echo "[entrypoint] embedded Postgres memory: shared_buffers=$PG_SHARED_BUFFERS work_mem=$PG_WORK_MEM effective_cache_size=$PG_EFFECTIVE_CACHE_SIZE (memory ${mem_mb}MB, /dev/shm ${shm_mb}MB)"
 
 echo "[entrypoint] starting embedded Postgres $SERVER_MAJOR (socket $PGSOCK)"
 as_app pg_ctl -D "$PGDATA" -w -t 60 -s \

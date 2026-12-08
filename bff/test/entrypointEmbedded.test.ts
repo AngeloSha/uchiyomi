@@ -112,7 +112,8 @@ test('THE EMBEDDED PATH: initdb once, socket-only start, the app pointed at it, 
   // Reintroduce by dropping these -c flags: Postgres runs on initdb's 128MB/4MB defaults, and a large library's
   // window sort spills to disk on every page.
   assert.match(start, /-c shared_buffers=\d+MB\b/, 'shared_buffers must be sized, not left at 128MB');
-  assert.match(start, /-c work_mem=32MB\b/, 'work_mem must be raised from 4MB');
+  // work_mem follows /dev/shm (an eighth of it, 4-32MB), so the runner's own /dev/shm decides the number here.
+  assert.match(start, /-c work_mem=\d+MB\b/, 'work_mem must be sized, not left at 4MB');
   assert.match(start, /-c effective_cache_size=\d+MB\b/, 'effective_cache_size must be sized');
   // The server keeps the container's stdout/stderr: no -l, and pg_ctl's output is not thrown away. Reintroduce
   // `-l /dev/stdout ... start >/dev/null`: the server opened that same /dev/null, so no Postgres error ever reached
