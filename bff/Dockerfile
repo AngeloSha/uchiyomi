@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # ---------- deps ----------
-FROM node:24-alpine AS deps
+FROM node:24-alpine3.24 AS deps
 WORKDIR /app
 COPY package.json package-lock.json* ./
 # sharp + @node-rs/argon2 ship prebuilt musl binaries; no build toolchain needed.
@@ -8,14 +8,14 @@ RUN if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; \
     else npm install --no-audit --no-fund; fi
 
 # ---------- build ----------
-FROM node:24-alpine AS build
+FROM node:24-alpine3.24 AS build
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 RUN npm run build
 
 # ---------- runtime ----------
-FROM node:24-alpine AS runtime
+FROM node:24-alpine3.24 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
 # prune dev deps for a lean runtime image

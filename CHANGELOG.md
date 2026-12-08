@@ -1,5 +1,42 @@
 # Changelog
 
+## v0.110.0 — 2026-12-06
+
+**Health stops flagging web comics whose chapters are always one image, a double spread zooms as one picture, Discover's Newest wall keeps going past page 5, and a blocked group's chapters can be removed for good.**
+
+### Short chapters that are a series' normal
+
+- Health listed every one-page chapter of a web comic that is posted as single images, thousands of them, and more with each update ([#495](https://github.com/AngeloSha/uchiyomi/issues/495), **MelanieTanaka**). A series whose chapters are mostly one or two pages (at least 80% of five or more) is now judged against its own pattern: its short chapters, new ones included, are left out, and the card says how many. A normal series with one short chapter is still listed, and chapters stitched into long strips never count as short.
+
+### Reader
+
+- Zooming a Double spread enlarged each page around its own centre, so the pages covered each other at the gutter ([#483](https://github.com/AngeloSha/uchiyomi/issues/483), **cdiloreto**). The spread now zooms and pans as one picture.
+
+### Discover
+
+- **Newest** stopped at five pages per source ([#491](https://github.com/AngeloSha/uchiyomi/issues/491), **salire123**). It now keeps loading while a source has new rows, up to 50 pages.
+- A title without its subtitle is recognised as one you already have when the creator matches too ([#490](https://github.com/AngeloSha/uchiyomi/pull/490), **Baine**).
+
+### Translation groups
+
+- Blocking a group can now remove its downloaded chapters completely, after a confirmation that says how many go ([#466](https://github.com/AngeloSha/uchiyomi/pull/466), **TIGamingTV**), and a chapter's own menu can block its groups and remove it in one step ([#480](https://github.com/AngeloSha/uchiyomi/pull/480), **TIGamingTV**).
+
+### Manual uploads
+
+- Uploaded series are no longer watched for updates they can never get, so Health stops warning about their sources ([#494](https://github.com/AngeloSha/uchiyomi/pull/494)), and a long file name keeps its extension ([#493](https://github.com/AngeloSha/uchiyomi/pull/493), **Calvin-Davidson**).
+
+### Faster lists
+
+- List responses run their lookups together instead of one after another ([#473](https://github.com/AngeloSha/uchiyomi/pull/473)), and collapsed search joins reading data only when the sort needs it ([#479](https://github.com/AngeloSha/uchiyomi/pull/479), **Baine**).
+
+### Translations
+
+- Portuguese (Brazil) for the Keep reading controls ([#484](https://github.com/AngeloSha/uchiyomi/pull/484), **jepharaujo**).
+
+### Upgrading
+
+- A one-time step turns off update watching for uploaded series that have no source. The Umbrel package pins the published v0.109.0. Dependency updates for the server and desktop app are included.
+
 ## v0.109.0 — 2026-11-23
 
 **The Duo's side dock wears Uchiyomi's own look, Komga apps can browse with filters, big libraries scan further and faster, and cover-title extraction matches more logos.**

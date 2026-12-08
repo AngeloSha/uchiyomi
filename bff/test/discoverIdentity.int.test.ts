@@ -29,14 +29,15 @@ if (DSN) {
 }
 const skip = DSN ? false : 'set TEST_DATABASE_URL to run';
 
-const A = 'di-a', B = 'di-b';
+const A = 'di-a', B = 'di-b', C = 'di-c';
 const ADMIN = 'di-admin';
-// The library: one series added from A, one followed on B under B's own name, one linked to its AniList entry.
-const HELD = 's_di_held', FOLLOWED = 's_di_followed', LINKED = 's_di_linked';
-const SERIES = [HELD, FOLLOWED, LINKED];
+// The library: one series added from A, one followed on B under B's own name, one linked to its AniList entry, and one
+// stored under CCDC06's `[creator] Title` convention (as the Schale import does).
+const HELD = 's_di_held', FOLLOWED = 's_di_followed', LINKED = 's_di_linked', PREFIXED = 's_di_prefixed';
+const SERIES = [HELD, FOLLOWED, LINKED, PREFIXED];
 
 /** What each fake source lists, and what its own page calls each series. */
-const LISTS: Record<string, Array<{ sourceId: string; title: string }>> = {
+const LISTS: Record<string, Array<{ sourceId: string; title: string; author?: string }>> = {
   [A]: [
     { sourceId: 'a-held', title: 'Held Tale' },
     { sourceId: 'a-solo', title: 'Solo Leveling' },
@@ -50,14 +51,20 @@ const LISTS: Record<string, Array<{ sourceId: string; title: string }>> = {
     { sourceId: 'b-follow', title: 'Something Else Entirely' },
     { sourceId: 'b-linked', title: 'Totally Different Name' },
   ],
+  [C]: [
+    { sourceId: 'c-prefixed', title: '[Aohimo Familia ()] This Is Common Sense in the Countryside!' },
+    { sourceId: 'c-bare', title: 'This Is Common Sense in the Countryside!', author: 'Aohimo Familia' },
+    { sourceId: 'c-other', title: 'This Is Common Sense in the Countryside!', author: 'Someone Else' },
+  ],
 };
 function fake(id: string) {
   const list = LISTS[id];
-  const titleOf = (sid: string) => list.find((x) => x.sourceId === sid)?.title ?? sid;
+  const entry = (sid: string) => list.find((x) => x.sourceId === sid);
+  const titleOf = (sid: string) => entry(sid)?.title ?? sid;
   return {
     id, name: `Fake ${id}`, lang: 'en',
     async search() { return list.map((x) => ({ ...x, source: id })); },
-    async getSeries(sid: string) { return { sourceId: sid, source: id, title: titleOf(sid) }; },
+    async getSeries(sid: string) { const e = entry(sid); return { sourceId: sid, source: id, title: titleOf(sid), ...(e?.author ? { author: e.author } : {}) }; },
     async listChapters() { return [1, 2, 3].map((n) => ({ number: n, title: `Chapter ${n}`, sourceId: `${id}-c${n}`, pages: 1 })); },
     async getPageUrls(chId: string) { return [`https://example.invalid/${chId}/p1.png`]; },
     async latest() { return list.map((x) => ({ ...x, source: id })); },
@@ -123,16 +130,21 @@ before(async () => {
   di._setDiscoverPacing(0);
   registerAdapter(fake(A) as any);
   registerAdapter(fake(B) as any);
+  registerAdapter(fake(C) as any);
 
-  await q('DELETE FROM lib_series WHERE id = ANY($1) OR source_id = ANY($2)', [SERIES, [A, B]]);
+  await q('DELETE FROM lib_series WHERE id = ANY($1) OR source_id = ANY($2)', [SERIES, [A, B, C]]);
   await q('DELETE FROM users WHERE username = $1', [ADMIN]);
-  await q('DELETE FROM source_health WHERE source_id = ANY($1)', [[A, B]]);
+  await q('DELETE FROM source_health WHERE source_id = ANY($1)', [[A, B, C]]);
   const admin = (await q(`INSERT INTO users (username, display_name, password_hash, role, auth_kind, perms)
                           VALUES ($1,$1,'x','admin','password','{}') RETURNING id`, [ADMIN]))[0].id;
   await q(`INSERT INTO lib_series (id, source, title, folder, source_id, source_series_id, lang) VALUES
              ($1, 'Fake di-a', 'Held Tale', 'Fake di-a/Held Tale', $4, 'a-held', 'en'),
              ($2, 'Fake di-a', 'Followed Work', 'Fake di-a/Followed Work', $4, 'a-followed', 'en'),
              ($3, 'Fake di-a', 'Linked Work', 'Fake di-a/Linked Work', $4, 'a-linked', 'en')`, [HELD, FOLLOWED, LINKED, A]);
+  // The Schale import stores the prefixed title under its own source; C is HentaiNexus, which lists the bare one.
+  await q(`INSERT INTO lib_series (id, source, title, folder, source_id, source_series_id, lang, author)
+           VALUES ($1, 'Fake di-schale', $2, $3, 'di-schale', 'c-prefixed', 'en', '')`,
+    [PREFIXED, '[Aohimo Familia ()] This Is Common Sense in the Countryside!', 'Fake di-schale/Common Sense']);
   await q(`INSERT INTO series_alt_titles (series_id, norm, title, origin) VALUES ($1, 'heldtaleothername', 'Held Tale Other Name', 'admin'),
              ($1, 'right', 'Right?', 'description')`, [HELD]);
   await q(`INSERT INTO series_sources (series_id, source_id, source_series_id, title) VALUES ($1, $2, 'b-follow', 'Followed Work On B')`, [FOLLOWED, B]);
@@ -168,7 +180,7 @@ beforeEach(async () => {
 after(async () => {
   globalThis.fetch = realFetch;
   if (!DSN) return;
-  await q('DELETE FROM lib_series WHERE id = ANY($1) OR source_id = ANY($2)', [SERIES, [A, B]]);
+  await q('DELETE FROM lib_series WHERE id = ANY($1) OR source_id = ANY($2)', [SERIES, [A, B, C]]);
   await q('DELETE FROM users WHERE username = $1', [ADMIN]);
   await q('DELETE FROM title_works');
   if (root) rmSync(root, { recursive: true, force: true });
@@ -222,6 +234,16 @@ test('held by its source series, by another name, by a followed source and by it
   assert.equal(a.get('a-held').work, b.get('b-held2').work, 'two names of one held series fold as one card');
   // The per-language answer the search's ribbon reads is unchanged beside it.
   assert.equal(a.get('a-held').inLibrary, true);
+});
+
+test('a bare title is held when its creator is the one the prefixed library title names', { skip }, async () => {
+  // No online lookups: this is the library's own evidence, not title_works'.
+  await q('UPDATE server_settings SET discover_lookups = false WHERE id = 1');
+  di.lookupsChanged();
+  const c = await latest(C);
+  assert.equal(c.get('c-prefixed').owned, true, 'the prefixed listing names the same creator');
+  assert.equal(c.get('c-bare').owned, true, 'the bare title and the creator both agree');
+  assert.equal(c.get('c-other').owned, false, 'the same bare title by another creator is another series');
 });
 
 test('two sites naming one work differently are one search card, once the names are placed', { skip }, async () => {

@@ -335,6 +335,9 @@ after another in name order, and the library scan makes them a series. The chapt
 as for every file the scan meets (see *How a chapter's number is read* below), so name them like `Chapter 12.cbz`.
 
 - A title already in the library is refused before anything is written: pick another.
+- New manually uploaded series start unmonitored. Turn on **Auto-update new chapters** in **Edit details → New chapters**
+  to enable monitoring and normal source health checks. Uploading into an existing series preserves its monitoring setting.
+  On upgrade, existing uploads without a main or followed source are unmonitored once; later changes to monitoring are kept.
 - Nothing is overwritten, and a file whose contents are not the archive its name says is refused. One refused file
   does not stop the rest.
 - ZIP/CBZ/EPUB files can be up to `UPLOAD_MAX_MB` (2 GB by default); PDF and RAR/CBR files are capped at 128 MiB because those readers load the whole file. The archive index and its first page must be readable. Uploads also stop at the download disk's `MIN_FREE_GB` floor, including uploads without a declared size.
@@ -836,6 +839,23 @@ number is free again, so unblocking later makes it an ordinary chapter the sourc
 they stay readable, and a chapter of theirs you had already deleted stays off the series page and the list Mihon
 reads. Only a file the group's copy put in the download folder goes: a chapter an unblocked group also released, a
 file holding several chapters, and a library you built by hand are never touched.
+
+The question names the chapters it would remove (*Ch. 340, 341*, by series in the editor, the rest as *+3 more*).
+A wrong number often spreads: other groups copy it. Such a chapter qualifies once **every** group that lists it is
+blocked, and not while one unblocked group still has it. Block the last of them under **Translated by** and the sheet
+asks at once, under that group's row. The question under the groups stays too, for when you decide later.
+
+**Block group and remove…** does both from the chapter itself. It is in a downloaded chapter's **⋯** menu (or
+long-press), and in the select bar for several chapters at once. It lists every group behind the chapters, all ticked:
+the file's own group and every group that lists the same number. Untick any you want to keep. It then shows which
+chapters would go, by number, before anything happens. **Block and remove** blocks the ticked groups for this series
+only, as Block under *Translated by* does, and removes exactly the chapters it showed. If an unblocked group still has
+a chapter, it is not removed, and the button just says **Block**.
+
+It works on a chapter that was never downloaded too: a wrong number the sources list whose download keeps failing,
+because its source is down, say. It is in that row's **⋯** menu, and you can pick it in the select bar. There is no
+file to remove. Once only blocked groups list it, it leaves the series page and Mihon's list, and its failed downloads
+and read marks are cleared. Unblocking the group brings it back as an ordinary chapter.
 
 **In the series' language** (since v0.62.0). A copy known to be in another language than the series' is never
 taken, exactly like a blocked group's: a Spanish copy never fills a chapter of an English series, whichever source
@@ -2608,6 +2628,11 @@ front of every post.)
 Since v0.55.10 a chapter stitched into one or two long strips (its images together at least ten times as tall as they
 are wide) is a whole chapter, not a short one: Health measures such a chapter's pages once, as the reader does, and
 leaves it off the short-chapter card. A placeholder, an ad or a credits banner is still listed.
+
+A series whose chapters are mostly one or two pages (at least 80% of five or more, such as a web comic posted as single
+images) is judged by its own pattern: short is normal there, so none of its chapters is listed, new ones included, and
+the card counts them instead (*40 chapters left out from series where short chapters are normal*). One short chapter in
+a series of normal chapters is still a finding.
 
 Since v0.41.0 every finding also carries the key that fixes it, and most of them fix themselves overnight
 without you pressing anything. Since v0.48.3:

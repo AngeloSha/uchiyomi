@@ -410,7 +410,7 @@ const shows = (want: RatingFilter, r: Rating | undefined): boolean => (want === 
  * `rating` (v0.55.4): what the result is known to be, absent when nothing says (ratingOf); 18+ also when only its site's
  * own flag says so (v0.55.5, Judged), which the card weighs less.
  */
-export interface Provider { source: string; name: string; sourceId: string; coverUrl?: string; title: string; lang: string | null; rating?: Rating }
+export interface Provider { source: string; name: string; sourceId: string; coverUrl?: string; title: string; lang: string | null; rating?: Rating; author?: string | null }
 /**
  * `rating` (v0.55.4; weighed by cardRating since v0.55.5): 18+, safe, or absent when nothing says. `work` (v0.56.0): the
  * key the card was folded by, when the caller gave one (groupByTitle's keyOf).
@@ -459,6 +459,7 @@ export function groupByTitle(
         judged.get(g)!.push(j);
         g.providers.push({
           source: r.source, name: src.name, sourceId: r.sourceId, coverUrl: r.coverUrl, title: r.title, lang: canonLang(src.lang),
+          author: r.author,
           ...(rating ? { rating } : {}),
         });
       }
