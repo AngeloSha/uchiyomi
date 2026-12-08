@@ -35,6 +35,23 @@ test('the strongest evidence first: the very source series, then a name, then a 
     'an item with no source series (a trending title) is found by its name');
 });
 
+test('a prefixed title and its bare one are the same series when a creator agrees', async () => {
+  const { bareKey, creatorKeys, heldFor, noIndex } = await load();
+  const prefixed = '[Aohimo Familia ()] This Is Common Sense in the Countryside!';
+  const bare = 'This Is Common Sense in the Countryside!';
+  assert.equal(bareKey(prefixed), 'thisiscommonsenseinthecountryside', 'the leading [creator] is set aside');
+  assert.equal(bareKey(bare), 'thisiscommonsenseinthecountryside');
+  assert.ok(creatorKeys('', prefixed).has('aohimofamilia'), 'the leading bracket names the creator');
+  assert.ok(creatorKeys('Aohimo Familia', bare).has('aohimofamilia'), "a bare item's author line names the creator");
+  const idx = noIndex();
+  idx.byBare.set(`${bareKey(prefixed)}\u0001aohimofamilia`, [held('S')]);
+  assert.deepEqual(heldFor(idx, { source: 'hentainexus', sourceId: '235947', title: bare, author: 'Aohimo Familia' }).map((h) => h.id), ['S']);
+  assert.deepEqual(heldFor(idx, { source: 'hentainexus', sourceId: '235947', title: bare }), [],
+    'a bare title alone is not enough');
+  assert.deepEqual(heldFor(idx, { source: 'hentainexus', sourceId: '235947', title: bare, author: 'Someone Else' }), [],
+    'the same bare title by another creator is another series');
+});
+
 test('the key a card folds by: the held work, else its name, never empty', async () => {
   const { workOf, noIndex } = await load();
   const idx = noIndex();

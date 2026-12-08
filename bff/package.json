@@ -1,6 +1,6 @@
 {
   "name": "yomi-bff",
-  "version": "0.109.0",
+  "version": "0.110.0",
   "private": true,
   "type": "commonjs",
   "engines": {
@@ -14,27 +14,27 @@
     "test:ci": "node test/run-shards.mjs"
   },
   "dependencies": {
-    "@fastify/compress": "^9.3.0",
+    "@fastify/compress": "^9.3.1",
     "@fastify/cookie": "^11.1.5",
     "@fastify/cors": "^11.4.3",
     "@fastify/helmet": "^13.2.0",
-    "@fastify/jwt": "^10.2.8",
+    "@fastify/jwt": "^10.2.9",
     "@fastify/multipart": "^10.1.9",
-    "@fastify/rate-limit": "^11.2.2",
-    "@fastify/static": "^10.1.12",
+    "@fastify/rate-limit": "^11.3.0",
+    "@fastify/static": "^11.0.0",
     "@fastify/swagger": "^9.9.5",
-    "@fastify/swagger-ui": "^6.1.4",
+    "@fastify/swagger-ui": "^6.1.5",
     "@node-rs/argon2": "^2.2.2",
     "adm-zip": "^0.6.1",
     "fastify": "^5.12.8",
     "mupdf": "^1.28.6",
-    "node-stream-zip": "^1.15.0",
+    "node-stream-zip": "^1.17.0",
     "node-unrar-js": "^2.0.2",
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",
-    "sharp": "^0.35.5",
-    "undici": "^8.13.0",
-    "web-push": "^3.6.7",
+    "sharp": "^0.35.6",
+    "undici": "^8.14.0",
+    "web-push": "^4.0.0",
     "zod": "^4.6.7"
   },
   "overrides": {
@@ -43,7 +43,7 @@
     }
   },
   "devDependencies": {
-    "@types/node": "^24.19.2",
+    "@types/node": "^24.19.4",
     "@types/pg": "^8.11.10",
     "@types/qrcode": "^1.5.5",
     "tsx": "^4.23.15",

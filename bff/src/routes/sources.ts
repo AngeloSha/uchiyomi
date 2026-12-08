@@ -903,8 +903,8 @@ export type { MatchConfidence };
  * language each is in, so `owned` below can answer for this source's language. On the server, not the viewer: whether
  * adding this would be a second copy is a property of the server (the add route's duplicate check reads it the same way).
  */
-function heldOf(idx: LibraryIndex, item: { title: string; sourceId: string }, source: string): Held[] {
-  return heldFor(idx, { source, sourceId: item.sourceId, title: item.title });
+function heldOf(idx: LibraryIndex, item: { title: string; sourceId: string; author?: string | null }, source: string): Held[] {
+  return heldFor(idx, { source, sourceId: item.sourceId, title: item.title, author: item.author });
 }
 
 /** One series per id, in the order found: a card's providers may point at the same series more than once. */
@@ -916,14 +916,14 @@ const uniqueHeld = (all: Held[]): Held[] => all.filter((h, i) => all.findIndex((
  * language (`owned`: browsing leaves those out, search marks them). Names nobody has looked up yet are queued for the
  * online lookups, which never hold this answer up. A library that cannot be read is an empty one, as it always was here.
  */
-async function decorate<T extends { title: string; sourceId: string }>(items: T[], source: string, ctx: ViewCtx) {
+async function decorate<T extends { title: string; sourceId: string; author?: string | null }>(items: T[], source: string, ctx: ViewCtx) {
   const idx = await libraryIndex(ctx).catch(() => noIndex());
   const may = await nameableFor(idx, ctx);
   noteTitles(items.map((r) => r.title));
   return items.map((r) => {
     const held = heldOf(idx, r, source);
     const seen = held.filter((h) => may(h.id));
-    return { ...r, ...owned(held, source, seen), work: workOf(idx, { source, sourceId: r.sourceId, title: r.title }, seen), owned: held.length > 0 };
+    return { ...r, ...owned(held, source, seen), work: workOf(idx, { source, sourceId: r.sourceId, title: r.title, author: r.author }, seen), owned: held.length > 0 };
   });
 }
 
@@ -1708,7 +1708,7 @@ export async function addSeriesFromSource(opts: {
       // from a site that names the series differently made a second copy of it. Reintroduce by dropping this: "a series
       // you hold under another name is a duplicate" in discoverIdentity.int.test.ts adds the second copy.
       const idx = await libraryIndex(scope.visibility === 'private' ? await viewCtxFor(scope.ownerUserId) : undefined).catch(() => null);
-      const ids = idx ? heldFor(idx, { source: source!, sourceId: sourceId!, title }).map((h) => h.id) : [];
+      const ids = idx ? heldFor(idx, { source: source!, sourceId: sourceId!, title, author: series?.author }).map((h) => h.id) : [];
       if (ids.length) {
         dup = await scopedOne<{ id: string; title: string; source: string }>(
           `SELECT id, title, source FROM lib_series
@@ -3723,7 +3723,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
     const may = await nameableFor(idx, vc(req));
     noteTitles([...ans.per.values()].flatMap((c) => c.items.map((r) => r.title)));
     const keyOf = (r: DiscoverItem) => {
-      const it = { source: r.source, sourceId: r.sourceId, title: r.title };
+      const it = { source: r.source, sourceId: r.sourceId, title: r.title, author: r.author };
       return workOf(idx, it, heldFor(idx, it).filter((h) => may(h.id)));
     };
     // A selected provider's next page starts after its whole first page. Capping this at 30 when the
@@ -3731,7 +3731,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
     const groups = groupByTitle(ans.per, order, ask.length === 1 ? 100 : 30, rated, keyOf);
     return {
       content: groups.map((g) => {
-        const held = uniqueHeld(g.providers.flatMap((p) => heldFor(idx, { source: p.source, sourceId: p.sourceId, title: p.title })));
+        const held = uniqueHeld(g.providers.flatMap((p) => heldFor(idx, { source: p.source, sourceId: p.sourceId, title: p.title, author: p.author })));
         return { ...ownedGroup(g, held.length ? held : undefined, held.filter((h) => may(h.id))), owned: held.length > 0 };
       }),
       ...rest,
