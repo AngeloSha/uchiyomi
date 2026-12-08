@@ -51,7 +51,7 @@ Packs today:
 | Overview kind | `bff/src/lib/sourcesOverview.ts:164-171` (`kindOf`) |
 
 Before this change, `SourceAdapter` had no preference member and `SourceHost` exposed only `cfGet`,
-`cfPost` and `cfSession`. Most packs ignore the host argument; `likemanga.js`,
+`cfPost`, `cfSession` and `proxyFetch`. Most packs ignore the host argument; `likemanga.js`,
 `talesdemonsandgods.js` and `mahouirexnohentaikarte.js` use `host.cfGet` for FlareSolverr.
 
 An option inventory of the 11 files (15 adapters) in `uchi-sources`:
@@ -120,7 +120,7 @@ itself is kept so the admin can still set a valid value.
 
 ```ts
 interface SourceHost {
-  // cfGet, cfPost, cfSession unchanged
+  // cfGet, cfPost, cfSession, proxyFetch unchanged
   settings(id: string): Promise<Record<string, PrefValue>>;
 }
 ```
@@ -320,7 +320,7 @@ As built:
 | 1 | Descriptor type, loader validation, `SourceHost.settings`, `source_settings` migration and module, GET/POST/DELETE routes, overview flag, audit, encryption. | Done in this tree. |
 | 2 | Settings body endpoint prop, secret/reset support, pack branch in the sheet, locales. | Done in this tree. |
 | 3 | Pilot `schale.js` in `uchi-sources`, then the remaining five files with options. ~90 lines across the pack repo. | Next, in the separately kept pack repository. |
-| 4 | Docs: pack contract in `docs/CONFIGURATION.md` (the section at `:235-262`), routes in `docs/api.md`. | Done in this tree. |
+| 4 | Docs: pack contract in `docs/CONFIGURATION.md` (the section at `:235-262`), routes in `docs/api.md` and `bff/openapi.yaml`. | Done in this tree. |
 | 5 | Tests: descriptor validation, route auth/validation/secret round-trip/reset, loader skip, overview flag; web control rendering and locale coverage; pack fake-host test. | Descriptor unit test and locale coverage landed; pack fake-host test travels with step 3. |
 | 6 | Auto Update toggle: `source_health.auto_update`, reserved key, updater skip, overview change, docs. | Done in this tree; Health wording still open. |
 

@@ -1938,6 +1938,8 @@ DELETE /api/sources/runs/:kind
 GET    /api/admin/sources         POST   /api/admin/sources/:id/:action
 POST   /api/admin/sources/:id/test
 PUT    /api/admin/sources/:id/age-rating
+GET    /api/admin/sources/:id/preferences POST   /api/admin/sources/:id/preferences
+DELETE /api/admin/sources/:id/preferences/:key
 POST   /api/admin/sources/:id/retire GET    /api/admin/sources/overview
 POST   /api/admin/sources/check   GET    /api/admin/sources/check
 POST   /api/admin/sources/find    GET    /api/admin/sources/find
