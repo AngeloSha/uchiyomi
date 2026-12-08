@@ -1,7 +1,9 @@
 // A source pack's declared settings (lib/sources/preferences.ts): what the loader keeps, what a write may save,
-// and what the settings sheet is told. Pure -- no database, no pack.
+// and what the settings sheet is told. Pure -- no database, no pack -- and the loader is held to staying that way.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
 import {
   SETTING_TEXT_MAX, SettingError, sameSettingValue, validatePreferences, validateSettingValue, wireSetting,
 } from '../src/lib/sources/preferences';
@@ -68,4 +70,23 @@ test('the sheet sees a default when unset, a value when set, and never a stored 
   const unreadable = wireSetting(text, stored({}, ['COOKIE']));
   assert.equal(unreadable.set, true);
   assert.equal(unreadable.unreadable, true);
+});
+
+test('the loader stays loadable without a database: a pack\'s stored settings are read only when it asks', () => {
+  // Every pure unit test that registers a source imports the loader (pace, partialChapter, pageConcurrency,
+  // archivePacing). Reintroduce by importing lib/sourceSettings at the top of lib/sources/loader.ts: env.ts finds no
+  // DATABASE_URL and exits the child, and all four of those files fail the same way.
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env.DATABASE_URL;
+  delete env.TEST_DATABASE_URL;
+  const probe = [
+    "const { registerAdapter, getSource } = require('./src/lib/sources/loader');",
+    "const none = async () => [];",
+    "registerAdapter({ id: 'prefs-probe', name: 'Probe', search: none, getSeries: async () => ({}), listChapters: none,",
+    "  getPageUrls: none, preferences: [{ key: 'UA', type: 'text' }, { key: 'autoUpdate', type: 'switch' }] });",
+    "console.log(getSource('prefs-probe').preferences.length);",
+  ].join('\n');
+  const out = execFileSync(process.execPath, ['--import', 'tsx', '--eval', probe],
+    { cwd: join(__dirname, '..'), env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  assert.equal(out.trim(), '1', 'the loader did not register the pack with its one valid setting');
 });

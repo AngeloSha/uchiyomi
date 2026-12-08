@@ -9,7 +9,6 @@ import { cfGet, cfPost, cfSession } from './flaresolverr';
 import { ProxyAgent, Dispatcher1Wrapper } from 'undici';
 import { learnImageHosts } from './imageHosts';
 import { validatePreferences } from './preferences';
-import { readSourceSettings } from '../sourceSettings';
 
 const registry = new Map<string, SourceAdapter>();
 /** The ids a source pack in SOURCES_DIR registered (v0.54.0): what the sources overview calls a pack's source. */
@@ -30,7 +29,14 @@ const host: SourceHost = {
   proxyFetch: (proxy, url, init) => fetch(url, { ...init, dispatcher: agentFor(proxy) as unknown as NonNullable<RequestInit['dispatcher']> }),
   // Only the values saved in Admin → Sources, for the settings the adapter declared: a key never saved is absent,
   // so a pack's own environment/file fallback still applies. Read per call; no reload after a settings change.
+  // ⚠️ Loaded here, on a pack's first ask, never at the top of this file: lib/sourceSettings.ts pulls in the database
+  // and secretbox, both of which load env.ts, which exits the process without a DATABASE_URL. Everything that
+  // registers a source imports this loader, the pure unit tests among them (pace, partialChapter, pageConcurrency,
+  // archivePacing), and a top-level import took every one of them down. test/sourcePreferences.test.ts holds it.
+  // `require`, not `await import()`: under module node16 tsc keeps an import() as it is, and Node's ESM resolver
+  // then looks for `../sourceSettings` with no `.js` in dist/ and fails every pack's settings read.
   settings: async (id) => {
+    const { readSourceSettings } = require('../sourceSettings') as typeof import('../sourceSettings');
     const { values } = await readSourceSettings(id, registry.get(id)?.preferences ?? []);
     return Object.fromEntries(values);
   },
