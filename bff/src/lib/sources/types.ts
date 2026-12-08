@@ -101,8 +101,9 @@ export const unnumberedOf = (list: unknown): number => {
 };
 
 /**
- * Optional adapter metadata on a `listChapters` answer: this listing is ONE gallery (an artbook's parts, a
- * single-post gallery), not numbered chapters. Its numbers were assigned by the adapter and carry no meaning
+ * Optional adapter metadata on a `listChapters` answer: this listing is the parts of ONE gallery (an artbook's
+ * parts, two rows or more: a lone row is a prologue as often as a gallery, and is never marked), not numbered
+ * chapters. Its numbers were assigned by the adapter and carry no meaning
  * beyond their order; the add and the updater then treat it as posting order (#294), so the numbers are stored
  * in series_post_numbers and a part deleted at the source leaves a hole instead of renumbering the rest.
  * Non-enumerable like UNNUMBERED, so spreads and JSON are unaffected.

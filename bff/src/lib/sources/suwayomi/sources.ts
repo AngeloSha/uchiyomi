@@ -371,16 +371,20 @@ export function makeSuwayomiAdapter(remote: RemoteSource, gqlRun: Gql = defaultG
       // A single gallery, or the parts of an NSFW gallery, may have no chapter numbers at all. Assign
       // posting-order numbers only when no usable number exists. Mixed lists and multi-row SFW lists keep
       // dropping unnumbered notices rather than inventing chapters for them.
-      //
-      // A gallery whose parts are all posted as "0" used to slip past this: 0 survives toChapter, so `out` was
-      // never empty and the parts collided on chapter 0. It is a gallery by the same rule (one part, or an adult
-      // source). The numbering is also marked GALLERY now, so the add stores posting numbers (lib/numbering.ts).
       const rows = list.filter((c) => c?.id != null);
-      const zeroed = rows.length > 0 && rows.every((c) => Number(c.chapterNumber) === 0);
-      // Same gate as above: one part, or an adult source. A multi-row SFW list of 0s is as unlike a gallery as
-      // a list of -1s, and stays the source's numbers rather than inventing chapters.
-      if ((zeroed || !out.length) && rows.length && (rows.length === 1 || remote.isNsfw)) {
-        out = galleryChapters(rows);
+      const unnumbered = !out.length;
+      if (unnumbered && rows.length && (rows.length === 1 || remote.isNsfw)) out = galleryChapters(rows);
+      // GALLERY (#294): the parts of ONE adult gallery -- two rows or more, every one of them unnumbered (numbered
+      // just above) or every one posted as "0", which survives toChapter, so its parts collided on chapter 0 until
+      // they are numbered here too. The mark tells the add to store posting numbers (lib/numbering.ts).
+      // ⚠️ Never one row, and never a safe source. One row at 0, or with no number, is far more often a prologue or
+      // a oneshot than a gallery: the mark would put the series in posting order for good, so its real chapter 1
+      // would be stored as 2, and a series a library already holds at chapter 0 would list it as 1 and fetch the
+      // same post again. A multi-row SFW list of 0s is as unlike a gallery as a list of -1s. Reintroduce by marking
+      // one row: "a new series whose only row is a prologue" in galleryNumbering.int.test.ts finds it in posting order.
+      const zeroed = out.length === rows.length && out.every((c) => c.number === 0);
+      if (remote.isNsfw && rows.length >= 2 && (unnumbered || zeroed)) {
+        if (zeroed) out = galleryChapters(rows);
         Object.defineProperty(out, GALLERY, { value: true });
       }
       // How many rows toChapter dropped for having no usable number (#115): on the FINAL array, after the sort,

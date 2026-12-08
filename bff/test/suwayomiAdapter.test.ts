@@ -562,33 +562,42 @@ test('a gallery posted as chapter 0 is one gallery, numbered by order and marked
   const rows = await zero.listChapters('5');
   assert.deepEqual(rows.map((c) => [c.sourceId, c.number, c.title]), [['11', 1, 'Chapter 1'], ['12', 2, 'Chapter 2']]);
   assert.equal(galleryOf(rows), true);
-  // One row at 0 is a one-part gallery too, and one row at 1 is not a gallery at all.
-  const single = makeSuwayomiAdapter({ ...LOCAL, isNsfw: false }, fakeGql({
-    fetchChapters: { fetchMangaAndChapters: { manga: { sourceId: String(LOCAL.id) }, chapters: [{ id: 21, chapterNumber: 0, name: 'Gallery' }] } },
+  // One row is not: "one row is never a gallery" below.
+});
+
+test('one row is never a gallery, and neither is a safe source\'s list of 0s', async () => {
+  // Reintroduce by marking a one-row listing: a prologue posted as 0 (or with no number) puts a new series in posting
+  // order for good, and its real chapter 1 is stored as 2 ("a new series whose only row is a prologue" in
+  // galleryNumbering.int.test.ts). By numbering a lone 0 as 1: a series held at chapter 0 fetches it again as 1.
+  const { makeSuwayomiAdapter } = await load();
+  const { galleryOf, unnumberedOf } = await import('../src/lib/sources/types');
+  const one = (isNsfw: boolean, chapters: unknown[]) => makeSuwayomiAdapter({ ...LOCAL, isNsfw }, fakeGql({
+    fetchChapters: { fetchMangaAndChapters: { manga: { sourceId: String(LOCAL.id) }, chapters } },
   }));
-  assert.deepEqual((await single.listChapters('5')).map((c) => c.number), [1]);
-  assert.equal(galleryOf(await single.listChapters('5')), true);
-  const numbered = makeSuwayomiAdapter({ ...LOCAL, isNsfw: false }, fakeGql({
-    fetchChapters: { fetchMangaAndChapters: { manga: { sourceId: String(LOCAL.id) }, chapters: [{ id: 31, chapterNumber: 1, name: 'One' }] } },
-  }));
-  assert.equal(galleryOf(await numbered.listChapters('5')), false);
-  // An all-zero list that lost its ids is not a gallery: there is nothing to number, and the drops are counted.
-  const { unnumberedOf } = await import('../src/lib/sources/types');
-  const none = makeSuwayomiAdapter({ ...LOCAL, isNsfw: false }, fakeGql({
-    fetchChapters: { fetchMangaAndChapters: { manga: { sourceId: String(LOCAL.id) }, chapters: [{ chapterNumber: 0, name: 'x' }, { chapterNumber: 0, name: 'y' }] } },
-  }));
-  const empty = await none.listChapters('5');
+  for (const isNsfw of [false, true]) {
+    const zero = await one(isNsfw, [{ id: 21, chapterNumber: 0, name: 'Prologue' }]).listChapters('5');
+    assert.deepEqual(zero.map((c) => [c.number, c.title]), [[0, 'Prologue']], `a lone 0 stays 0 (isNsfw ${isNsfw})`);
+    assert.equal(galleryOf(zero), false);
+    // A lone row with no number is still chapter 1, as it always was -- but not a gallery.
+    const bare = await one(isNsfw, [{ id: 22, chapterNumber: -1, name: 'Prologue' }]).listChapters('5');
+    assert.deepEqual(bare.map((c) => c.number), [1]);
+    assert.equal(galleryOf(bare), false);
+  }
+  assert.equal(galleryOf(await one(false, [{ id: 31, chapterNumber: 1, name: 'One' }]).listChapters('5')), false);
+  // A multi-row SFW list of 0s keeps the source's numbers, as a list of -1s is not turned into chapters.
+  const sfwZero = await one(false, [{ id: 41, chapterNumber: 0, name: 'One' }, { id: 42, chapterNumber: 0, name: 'Two' }]).listChapters('5');
+  assert.deepEqual(sfwZero.map((c) => c.number), [0, 0]);
+  assert.equal(galleryOf(sfwZero), false);
+  // Some parts at 0 and some numbered is a numbered list with a chapter 0, not a gallery.
+  assert.equal(galleryOf(await one(true, [{ id: 61, chapterNumber: 0 }, { id: 62, chapterNumber: 1 }]).listChapters('5')), false);
+  // And 0s beside a row with no number: the row is dropped and counted, and what is left is no longer every part.
+  const short = await one(true, [{ id: 71, chapterNumber: 0 }, { id: 72, chapterNumber: 0 }, { id: 73, chapterNumber: -1 }]).listChapters('5');
+  assert.deepEqual([short.map((c) => c.number), galleryOf(short), unnumberedOf(short)], [[0, 0], false, 1]);
+  // An all-zero list that lost its ids is not a gallery: there is nothing to number.
+  const empty = await one(true, [{ chapterNumber: 0, name: 'x' }, { chapterNumber: 0, name: 'y' }]).listChapters('5');
   assert.deepEqual(empty, []);
   assert.equal(galleryOf(empty), false);
   assert.equal(unnumberedOf(empty), 0); // id-less rows are not in `rows`, so not counted as dropped
-  // A multi-row SFW list of 0s keeps the source's numbers, as a list of -1s is not turned into chapters.
-  const sfwZero = makeSuwayomiAdapter({ ...LOCAL, isNsfw: false }, fakeGql({
-    fetchChapters: { fetchMangaAndChapters: { manga: { sourceId: String(LOCAL.id) }, chapters: [
-      { id: 41, chapterNumber: 0, name: 'One' }, { id: 42, chapterNumber: 0, name: 'Two' },
-    ] } },
-  }));
-  assert.deepEqual((await sfwZero.listChapters('5')).map((c) => c.number), [0, 0]);
-  assert.equal(galleryOf(await sfwZero.listChapters('5')), false);
 });
 
 test('gallery numbering keeps engine order without dates and preserves chapter metadata', async () => {
