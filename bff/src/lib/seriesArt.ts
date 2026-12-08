@@ -136,7 +136,7 @@ const artFilter = (f: unknown): ArtFilter => (f === 'nobanner' || f === 'nocover
  * a broken tab reaching users was somebody happening to open it. A function can be called from a test; a
  * template literal buried in a route handler cannot.
  *
- * Paged since 0.108.2: it returned every visible series (53 MB on a 189k library, 7 s), which the tab then
+ * Paged since v0.111.0: it returned every visible series (53 MB on a 189k library, 7 s), which the tab then
  * rendered and refetched in full after every single art change.
  */
 export const artOverview = async (

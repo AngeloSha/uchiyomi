@@ -164,7 +164,7 @@ CREATE TABLE IF NOT EXISTS series_art (
   cover      text,
   fetched_at timestamptz NOT NULL DEFAULT now()
 );
--- The art backfill's last look at this series, hit or miss (v0.108.2). A run nobody asked for passes over a series
+-- The art backfill's last look at this series, hit or miss (v0.111.0). A run nobody asked for passes over a series
 -- looked at in the last 30 days; an admin's press of Backfill asks again regardless (artBackfillTargets in
 -- routes/admin.ts). NULL on rows written by an add or autoDetails: those were not a backfill look.
 ALTER TABLE series_art ADD COLUMN IF NOT EXISTS looked_at timestamptz;

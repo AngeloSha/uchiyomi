@@ -762,7 +762,7 @@ function ArtReview() {
   const [filter, setFilter] = useState<ArtFilter>('nobanner');
   const [open, setOpen] = useState<ArtRow | null>(null); // series whose candidate sheet is open
   const [bust, setBust] = useState<Record<string, number>>({}); // per-series cache-bust after an apply
-  // One page at a time (v0.108.2): the whole 189k-series list was 53 MB and re-downloaded after every art change.
+  // One page at a time (v0.111.0): the whole 189k-series list was 53 MB and re-downloaded after every art change.
   const { data, fetchNextPage, isFetchingNextPage } = useInfiniteQuery({
     queryKey: ['admin-art', filter],
     queryFn: ({ pageParam }) => api<ArtPage>(`/api/admin/art/overview?filter=${filter}&limit=${ART_PAGE}&offset=${pageParam}`),
@@ -1681,7 +1681,7 @@ function LibrariesSection() {
         <>
           <p className="mb-1.5 mt-4 text-xs font-semibold uppercase tracking-wider text-fog-500">{tr('Folders you could split out')}</p>
           <div className="flex flex-wrap gap-1.5">{candidates.slice(0, 12).map(candidateChip)}</div>
-          {/* The server offers 60, worst-first; 12 used to be all a person could ever reach (#reported). */}
+          {/* The server offers up to 60, the biggest first and source-named folders last; 12 used to be all a person could reach. */}
           {candidates.length > 12 && (
             <details className="mt-1.5">
               <summary className="cursor-pointer text-xs text-fog-500">

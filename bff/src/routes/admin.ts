@@ -3348,7 +3348,7 @@ export default async function adminRoutes(app: FastifyInstance) {
     // root holds source names written by the downloader -- which this list then flags as such -- so offering
     // only that level meant the one folder an admin actually wanted was unreachable.
     //
-    // The prefixes are built in SQL (v0.108.2): splitting 189k folder strings in JS held the Libraries tab for
+    // The prefixes are built in SQL (v0.111.0): splitting 189k folder strings in JS held the Libraries tab for
     // 2.9 s before it could show a dialog. The inner DISTINCT is what makes count(*) the series a library of
     // that path would hold -- one row per folder -- and generate_series stops before the last segment, which is
     // the series folder itself: a library of exactly one series is not a library.
