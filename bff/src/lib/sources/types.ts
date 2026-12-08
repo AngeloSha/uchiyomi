@@ -135,8 +135,8 @@ export interface SourceAdapter {
    * when the archive lacks them; each `name` is one plain file name (letters, digits, `.`, `_`, `-`, not a page or a
    * ComicInfo), or it is skipped. Returning null means "not this chapter", and the page path runs as usual.
    *
-   * The archive must be a plain zip of files within MAX_ARCHIVE_BYTES and MAX_ARCHIVE_ENTRIES (lib/archiveCaps.ts), or
-   * that chapter's download fails (lib/sourceArchive.ts).
+   * The archive must be a plain zip of files within MAX_ARCHIVE_BYTES and MAX_ARCHIVE_ENTRIES (lib/archiveCaps.ts);
+   * any other fails that chapter's download, never the source (lib/sourceArchive.ts).
    */
   archive?(chapterId: string): Promise<{ url: string; files?: readonly { name: string; url: string }[] } | null>;
   /** optional: browse the source's newest / recently-updated series (no search query). `page` is 1-based. */

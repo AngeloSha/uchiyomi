@@ -880,10 +880,15 @@ async function fetchArchive(
     void noteStage(input.sourceId, 'images', 'fail', { error: `archive download failed (HTTP ${r.status})` });
     throw Object.assign(new Error(`archive download failed (HTTP ${r.status})`), { status, blockStatus: status });
   }
+  // ⚠️ Every way this fails from here on is the CHAPTER's: a plain Error, as "no page urls" is -- `error` in the
+  // ledger, its own tries -- with no reportFail and no blockStatus. The site answered; what it served is no chapter
+  // this server stores (empty, not a zip, an unsafe entry, too big). The first version reported an empty archive as the
+  // source being `down`: one empty gallery put the whole source in a cooldown and ended every run that met it.
+  // Reintroduce that reportFail: "an empty archive, or one that is not a zip, fails the chapter and leaves the source
+  // alone" in archiveChapter.int.test.ts finds the source down.
+  //
   // The download goes to a file beside the library, never into memory, under the half-write suffix (fsAtomic.ts
-  // TMP_RE), so one a crash leaves behind is reaped at the next boot. Removed here however this ends. An archive that
-  // is refused (too big, not a zip, an unsafe entry) fails the chapter as "no page urls" does, a plain Error: the site
-  // answered, with nothing this server stores.
+  // TMP_RE), so one a crash leaves behind is reaped at the next boot. Removed here however this ends.
   const tmp = join(DL_ROOT, `.archive.tmp.${randomBytes(6).toString('hex')}`);
   let site: SourceArchive | undefined;
   let pages = 0;
@@ -896,10 +901,7 @@ async function fetchArchive(
     }
     site = await openSourceArchive(tmp);
     pages = site.pages;
-    if (!pages) {
-      await reportFail(input.sourceId, 'down', 'archive holds no pages');
-      throw new Error('archive holds no pages');
-    }
+    if (!pages) throw new Error('archive holds no pages');
 
     // Sidecars first, while nothing else is held: small, and fetched before the pages are, not on top of them.
     const have = new Set(site.names.map((n) => n.toLowerCase()));

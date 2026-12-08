@@ -286,6 +286,22 @@ test('a download past the byte cap is stopped as it streams, and its file remove
   assert.deepEqual(leftovers(), []);
 });
 
+test('an empty archive, or one that is not a zip, fails the chapter and leaves the source alone', { skip }, async () => {
+  // Reintroduce `reportFail(input.sourceId, 'down', ...)` for "archive holds no pages": one empty gallery puts the
+  // whole source into a cooldown, and every run that meets it stops.
+  const untouched = async () => {
+    const status = await hostileHealth();
+    assert.ok(status === null || status === 'ok', `the source is ${status}`);
+  };
+  await assert.rejects(() => fetchHostile('empty', rawZip([{ name: 'readme.txt', data: Buffer.from('no pages here') }])),
+    chapterFailure(/archive holds no pages/));
+  await untouched();
+  await assert.rejects(() => fetchHostile('nothing', rawZip([])), chapterFailure(/archive holds no pages/));
+  await assert.rejects(() => fetchHostile('html', Buffer.from('<html>please log in</html>')), chapterFailure(/archive/));
+  await untouched();
+  assert.deepEqual(leftovers(), []);
+});
+
 test('a normal archive keeps every page under its own name, with one ComicInfo: ours', { skip }, async () => {
   // Every page the site sent, nested or not, under its own name and with its own bytes. The site's ComicInfo goes,
   // whatever its case (the scan reads any of them), and so does a partial manifest it carried, which would have the
