@@ -513,16 +513,21 @@ async function closeBatchIfSettled(batchId: string): Promise<ImportBatchRow | nu
  * The series the art backfill hunts for: every visible one with no banner, neither found nor an admin's -- and not one
  * an admin set to Use the first page (v0.55.7, lib/seriesArt.ts FIRST_PAGE), for which nothing is looked up. Reintroduce
  * by dropping that condition: "the first page, chosen, keeps online art away" in onlineMatch.int.test.ts finds it here.
+ *
+ * A look already made holds for a month (series_art.looked_at, lib/migrate.ts), so a run nobody asked for would not hunt
+ * the same misses again. ⚠️ An admin's press of Backfill (the route below, today the only run there is) passes `retry`
+ * and looks again at every series still missing a banner, last week's misses included: after AniList gains an entry or
+ * a title is corrected, the press is the only way such a series is asked again, and with the month's skip on it there
+ * was no way at all. Reintroduce by dropping `$2` from the condition: "an admin's Backfill asks again" in
+ * onlineMatch.int.test.ts fails.
  */
-export const artBackfillTargets = () => q<{ id: string; title: string }>(
+export const artBackfillTargets = ({ retry = false }: { retry?: boolean } = {}) => q<{ id: string; title: string }>(
   `SELECT s.id, s.title FROM lib_series s
      LEFT JOIN series_art a ON a.series_id = s.id
      LEFT JOIN series_overrides o ON o.series_id = s.id
     WHERE ${visibleToAll('s')} AND (a.banner IS NULL OR a.banner = '') AND o.banner IS NULL AND o.cover IS DISTINCT FROM $1
-      -- A look already made holds for a month (looked_at, lib/migrate.ts): a miss is not hunted again on every
-      -- restart, and the restart resumes inside the same alphabetical walk instead of redoing the first misses.
-      AND (a.looked_at IS NULL OR a.looked_at < now() - interval '30 days')
-    ORDER BY s.title`, [FIRST_PAGE]);
+      AND ($2::boolean OR a.looked_at IS NULL OR a.looked_at < now() - interval '30 days')
+    ORDER BY s.title`, [FIRST_PAGE, retry]);
 
 /**
  * The art backfill's hunt for one series (Admin → Art → Backfill missing banners): a banner, widest net first-hit-wins
@@ -3802,7 +3807,8 @@ export default async function adminRoutes(app: FastifyInstance) {
   // to the series' names since v0.55.7). Runs in the background; poll /api/admin/art/backfill/status.
   app.post('/api/admin/art/backfill', async (req, reply) => {
     if (artJob?.running) return reply.code(409).send({ error: 'busy', message: 'A backfill is already running.' });
-    const targets = await artBackfillTargets();
+    // An admin asked: every series still missing a banner, however recently it was looked at (artBackfillTargets).
+    const targets = await artBackfillTargets({ retry: true });
     const job: ArtJob = { running: true, total: targets.length, done: 0, banners: 0, covers: 0, misses: 0, startedAt: Date.now() };
     artJob = job;
     await logAudit('art.backfill_start', { userId: userIdOf(req), detail: { count: targets.length }, req });

@@ -10,6 +10,7 @@
 // nothing here reaches the network. Skipped automatically unless TEST_DATABASE_URL is set.
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'fs';
 import { mkdir, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -458,6 +459,31 @@ test('the backfill stores only what is named as the series: AniList, the anime s
   assert.equal(a?.cover, MINE, 'the cover is not the hit named as the series');
   assert.equal(found, 'cover');
   assert.equal(await link(ID.hunt), null, 'the backfill linked another work');
+});
+
+test("an admin's Backfill asks again about a series looked at this month; a run nobody asked for passes it over", { skip }, async () => {
+  // #471 made a backfill look hold for 30 days (series_art.looked_at), and the Backfill button -- the only run there is --
+  // obeyed it too, so a miss could not be asked again for a month whatever changed. Reintroduce by dropping `$2` from
+  // artBackfillTargets' condition: the retry below leaves the series out.
+  const { artBackfillTargets } = await import('../src/routes/admin');
+  const listed = async (opts?: { retry: boolean }) => (await artBackfillTargets(opts)).some((t) => t.id === ID.morgan);
+  const was = (await q(`SELECT looked_at FROM series_art WHERE series_id = $1`, [ID.morgan]))[0]?.looked_at ?? null;
+  const lookedAt = (ago: string) => q(
+    `INSERT INTO series_art (series_id, looked_at) VALUES ($1, now() - $2::interval)
+     ON CONFLICT (series_id) DO UPDATE SET looked_at = EXCLUDED.looked_at`, [ID.morgan, ago]);
+  try {
+    await lookedAt('3 days');
+    assert.ok(!(await listed()), 'a series looked at three days ago is hunted again by a run nobody asked for');
+    assert.ok(await listed({ retry: true }), "an admin's Backfill cannot ask again about a series looked at this month");
+    await lookedAt('31 days');
+    assert.ok(await listed(), 'a look over a month old still keeps the series out');
+    // The route is the admin's press, and it is the one that retries.
+    const admin = readFileSync(join(__dirname, '..', 'src', 'routes', 'admin.ts'), 'utf8');
+    const route = admin.slice(admin.indexOf("app.post('/api/admin/art/backfill'"), admin.indexOf("app.get('/api/admin/art/backfill/status'"));
+    assert.match(route, /await artBackfillTargets\(\{ retry: true \}\)/, 'the Backfill button passes over what was looked at this month');
+  } finally {
+    await q(`UPDATE series_art SET looked_at = $2 WHERE series_id = $1`, [ID.morgan, was]);
+  }
 });
 
 test('Health groups only links known to be the series\'; an unchecked automatic link groups nothing', { skip }, async () => {
