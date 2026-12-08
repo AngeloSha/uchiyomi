@@ -19,9 +19,7 @@ if (DSN) {
 }
 const skip = DSN ? false : 'set TEST_DATABASE_URL to run';
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const webpush = require('web-push');
-const realSend = webpush.sendNotification;
+let realSend: typeof import('../src/lib/push').transport.sendNotification;
 let sent: string[] = [];
 const KEYS = { p256dh: 'BOtgYHT5o5gH3bVJx0bY8Ul0O3YQe1lEw7xT7X5Ch6S8vT2H1x0l1Ywq4bU0pQ3j8y0ZbVQwvV2K9Jq4Y8p6Q0E', auth: 'c2VjcmV0LWF1dGgtMTIzNA' };
 
@@ -44,7 +42,8 @@ before(async () => {
   ({ q } = (await import('../src/lib/db')) as any);
   await (await import('../src/lib/migrate')).migrate();
   push = await import('../src/lib/push');
-  webpush.sendNotification = async (sub: { endpoint: string }) => { sent.push(sub.endpoint); };
+  realSend = push.transport.sendNotification;
+  push.transport.sendNotification = async (sub: { endpoint: string }) => { sent.push(sub.endpoint); };
   await q(`DELETE FROM users WHERE username LIKE 'nu-%'`);
   await q(`DELETE FROM lib_series WHERE id = $1`, [SID]);
   await q(`INSERT INTO libraries (id, name, path) VALUES ($1, 'NU', '/nu') ON CONFLICT (id) DO NOTHING`, [LIB]);
@@ -70,7 +69,7 @@ before(async () => {
 });
 
 after(async () => {
-  webpush.sendNotification = realSend;
+  if (push) push.transport.sendNotification = realSend;
   for (const h of hooks) await new Promise<void>((r) => { h.server.closeAllConnections?.(); h.server.close(() => r()); });
   if (DSN) {
     await app?.close();

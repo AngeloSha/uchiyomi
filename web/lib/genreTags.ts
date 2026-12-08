@@ -1,4 +1,5 @@
 /** The rules of the genre tag box (components/GenreTagInput.tsx), with no React in them so a test can drive them. */
+import { sameGenre } from './genres';
 
 /** How many known genres are offered under the field while typing. */
 export const MAX_SUGGESTIONS = 6;
@@ -15,8 +16,8 @@ export function cleanGenre(raw: string): string {
  */
 export function withGenre(genres: string[], raw: string, known: readonly unknown[] = []): string[] {
   const t = cleanGenre(raw);
-  if (!t || genres.some((g) => g.toLowerCase() === t.toLowerCase())) return genres;
-  const spelt = known.find((g): g is string => typeof g === 'string' && g.trim().toLowerCase() === t.toLowerCase());
+  if (!t || genres.some((g) => sameGenre(g, t))) return genres;
+  const spelt = known.find((g): g is string => typeof g === 'string' && sameGenre(g, t));
   return [...genres, spelt ? spelt.trim() : t];
 }
 
@@ -24,9 +25,12 @@ export function withGenre(genres: string[], raw: string, known: readonly unknown
 export function suggestGenres(draft: string, known: readonly unknown[], chosen: readonly string[]): string[] {
   const q = draft.trim().toLowerCase();
   if (!q) return [];
-  const have = new Set(chosen.map((g) => g.toLowerCase()));
-  const pool = known.filter((g): g is string => typeof g === 'string' && !!g.trim() && !have.has(g.toLowerCase()));
+  const have = new Set(chosen.map((g) => g.trim().toLowerCase()));
+  const pool = known.filter((g): g is string => typeof g === 'string').map((g) => g.trim())
+    .filter((g) => g && !have.has(g.toLowerCase()));
   const starts = pool.filter((g) => g.toLowerCase().startsWith(q));
   const within = pool.filter((g) => !g.toLowerCase().startsWith(q) && g.toLowerCase().includes(q));
-  return [...starts, ...within].slice(0, MAX_SUGGESTIONS);
+  return [...starts, ...within]
+    .filter((g, index, matches) => matches.findIndex((other) => sameGenre(g, other)) === index)
+    .slice(0, MAX_SUGGESTIONS);
 }

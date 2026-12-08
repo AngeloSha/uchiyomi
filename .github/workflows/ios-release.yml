@@ -195,7 +195,7 @@ jobs:
           persist-credentials: false
       - name: Get the configured Pages URL
         id: pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
       - name: Verify every advertised public release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -205,9 +205,9 @@ jobs:
           python3 ios/scripts/fetch-releases.py --repository "$REPOSITORY" --output ios/build/published
           python3 ios/scripts/altstore-source.py --records-dir ios/build/published \
             --repository "$REPOSITORY" --base-url "$BASE_URL" --output ios/build/pages
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: ios/build/pages
       - name: Publish the beta source
         id: deploy
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

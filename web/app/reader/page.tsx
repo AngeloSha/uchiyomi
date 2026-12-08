@@ -212,7 +212,7 @@ function ReaderInner() {
   const setDevice = (p: Partial<DevicePrefs>) => setDeviceState((cur) => { const n = { ...cur, ...p }; saveDevicePrefs(n); return n; });
   /** The colour filter over every page IMAGE (never the column, the track or a card), and how a move moves under it. */
   const imgFilter = COLOR_FILTER[device.colorFilter];
-  const behavior = glide(device.colorFilter);
+  const behavior = glide(device.colorFilter, device.pageAnimation);
   const [zoom, setZoomState] = useState(1);
   const widthZoomAnchor = useRef<{ pane: HTMLElement; slide: number; page: number; focusedPage?: number; zoom: number; x: number; y: number } | null>(null);
   // A turn back in reading order under Fit width (#401): the slide (and the focused page of a pair) it went back to, which
@@ -2277,9 +2277,13 @@ function ReaderInner() {
       {/* ⚠️ overflow-anchor is off below because `tops` -- computed in JS and never measured back from the
           DOM -- is the only model of the layout there is. A browser that quietly adjusts scrollTop to keep
           content in view desynchronises it from `current` with no symptom and no way to detect it. */}
+      {/* ⚠️ `touch-pan-x` comes with the zoom. `touch-pan-y` alone is the column at rest (it keeps a pinch for the
+          handlers below rather than the browser), but it also tells a touch screen that a finger never moves this box
+          sideways: zoomed in, `overflow-x-auto` made the column scrollable across and a phone still could not drag it,
+          only a mouse wheel or a trackpad could. The two compose to `pan-x pan-y`, which still leaves the pinch alone. */}
       {prefs.mode === 'vertical' ? (
         <div ref={scrollRef} data-lenis-prevent style={{ overflowAnchor: 'none' }} onScroll={onScroll} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd} onDoubleClick={onTrackDoubleClick} {...menuBind}
-          className={`h-screen-d touch-pan-y overflow-y-auto overscroll-contain ${zoom > 1 ? 'overflow-x-auto' : 'overflow-x-hidden'}`}>
+          className={`h-screen-d touch-pan-y overflow-y-auto overscroll-contain ${zoom > 1 ? 'touch-pan-x overflow-x-auto' : 'overflow-x-hidden'}`}>
           <div className="mx-auto" style={{ width: colW || '100%', filter: THEME_FILTER[prefs.theme] }}>
             <div className="h-2" />
             {flat.map((p, i) => (

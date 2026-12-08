@@ -579,8 +579,8 @@ says how many are in hand. The chips:
   the files say.
   The **Genres** field is a tag box: type a genre and press Enter, a comma, or leave the field to add it,
   Backspace on an empty field removes the last one. While you type, the genres your library already uses are
-  offered (arrow keys and Enter, or tap), and one typed in another case takes the library's spelling, so "Slice of
-  Life" is not spelled three ways.
+  offered (arrow keys and Enter, or tap). Suggestions and additions ignore capitalization and surrounding spaces
+  when comparing genres. Typing a known genre uses the library's spelling.
 - **Edit a chapter** from its row menu, if its number came out wrong. Numbers are read from the filename (see *How
   a chapter's number is read* in section 3), and a chapter scanned before v0.55.2 by the first number in it, so
   its `Vol 2 Ch 5.cbz` is chapter 2. Correcting it fixes the reading order and what gets reported to a connected
@@ -1886,6 +1886,9 @@ not to you: an e-ink tablet wants E-ink, the phone beside it does not.
 - **Colour filter** (this device): *Invert* (light pages turned dark, colours kept), *Grayscale* and *E-ink* (grey with
   more contrast, and every page turn jumps instead of sliding, which e-ink screens draw badly). It is laid over the
   pages only; the reader's own cards and buttons are unchanged, and the theme works as before.
+- **Page turn animation** (this device; on until you turn it off): switch it off and every page turn, and every step down
+  the column, jumps instead of sliding, whichever colour filter is on, so colour pages stay in colour. The E-ink filter
+  jumps either way.
 - **Fit pages to my screen** (this device, since v0.74.0; off until you turn it on): each page comes at the width it is
   drawn at instead of as scanned, so a phone is not sent a 4,000 px scan to show at 400. The width is the page's as you
   see it -- the column or the screen, your zoom, a wide page split in two or turned on its side, Crop page borders -- in
