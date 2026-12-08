@@ -449,18 +449,23 @@ async function visitSeries(seriesId: string, maxNew: number, opts: UpdateOpts): 
         [seriesId, f.source, new Set(list.map((c) => c.number)).size]).catch(() => {});
     }
   }
+  // Every copy was paused by its own Auto Update switch: a choice, like a switched-off source, so nothing is
+  // scouted for it and the next sweep will ask again once one is turned back on.
+  if (pausedCount === followed.length) return nothing(s.title, 'off');
   // Stamped on every path where a source was ASKED, so a dead source's series still rotate to the back of
   // the queue instead of sitting at its front forever. Not stamped on the cooldown path: never asked.
   // v0.80.0: a behind series none of whose sources could be asked, or answered, is put forward for the scout
   // (lib/sourceScout.ts), which looks for it on the other installed sources. Reintroduce by dropping either:
   // "a series every source of which is cooling is put forward for the scout" in sourceScout.int.test.ts finds no row.
-  if (blocked === followed.length) {
+  // ⚠️ A copy paused by Auto Update is left out of the count, never read as `off`: when every copy that may be asked
+  // is cooling, this is a blocked series with its scout, as it would be with the paused copies unfollowed. Reading
+  // `blocked + paused` as off took the scout away from a series whose only askable copies were in a cooldown, for as
+  // long as one copy beside them was paused. Reintroduce that: "a cooling copy beside a paused one" in
+  // updater.int.test.ts reads off and finds no scout row.
+  if (blocked && blocked + pausedCount === followed.length) {
     if (s.numbering !== 'posting_order') await requestScout(seriesId, 'stuck', { ifBehind: true });
     return nothing(s.title, 'blocked');
   }
-  // Every copy was paused by its own Auto Update switch: a choice, like a switched-off source, so nothing is
-  // scouted for it and the next sweep will ask again once one is turned back on.
-  if (blocked + pausedCount === followed.length) return nothing(s.title, 'off');
   if (!answered) {
     await stampChecked(seriesId, null, null);
     if (s.numbering !== 'posting_order') await requestScout(seriesId, 'stuck', { ifBehind: true });
