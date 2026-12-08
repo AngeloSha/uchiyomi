@@ -497,7 +497,7 @@ it.
    docker run --rm --volumes-from uchiyomi-suwayomi -v "$PWD":/b alpine tar czf /b/engine-v2.3.2243.tgz -C /home/suwayomi/.local/share/Tachidesk .
    ```
 
-2. In `docker-compose.yml`, change only the engine's `image:` line, to `ghcr.io/suwayomi/suwayomi-server:v2.4.2366` —
+2. In `docker-compose.yml`, change only the engine's `image:` line, to `ghcr.io/angelosha/uchiyomi:engine-v2.4.2366` —
    or take the release's new file, if you never edited yours.
 3. `docker compose up -d uchiyomi-suwayomi`: it pulls the new image and upgrades its database on the way up (a
    minute or two).
@@ -523,7 +523,7 @@ is the same with `yomi-suwayomi` in the root `docker-compose.yml`.
    tar czf /mnt/user/appdata/engine-v2.3.2243.tgz -C /mnt/user/appdata/uchiyomi-suwayomi .
    ```
 
-2. Edit **uchiyomi-suwayomi**, set its **Repository** to `ghcr.io/suwayomi/suwayomi-server:v2.4.2366` and **Apply**:
+2. Edit **uchiyomi-suwayomi**, set its **Repository** to `ghcr.io/angelosha/uchiyomi:engine-v2.4.2366` and **Apply**:
    Unraid pulls it and starts it.
 3. Check Admin → Health as above.
 
@@ -539,7 +539,7 @@ set the Repository back and **Apply**.
    sudo tar czf /DATA/AppData/engine-v2.3.2243.tgz -C /DATA/AppData/uchiyomi-suwayomi .
    ```
 
-2. In the app's settings, set its image to `ghcr.io/suwayomi/suwayomi-server:v2.4.2366` and **Save**.
+2. In the app's settings, set its image to `ghcr.io/angelosha/uchiyomi:engine-v2.4.2366` and **Save**.
 3. Check Admin → Health as above.
 
 Going back: stop it, run
