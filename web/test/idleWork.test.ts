@@ -33,6 +33,21 @@ test('a placeholder off the screen is skipped, and its shimmer with it', () => {
   assert.match(css, /html\.reduce-effects \.skeleton::after \{ animation: none; display: none; \}/);
 });
 
+test('content-visibility stays on the placeholders, never on a card that lifts on hover', () => {
+  // ⚠️ `content-visibility: auto` paints its element contained, which clips everything that leaves its box. A Library tile's
+  // cover lifts out of it on hover (`group-hover:-translate-y-1 group-hover:shadow-glow`, components/cards.tsx), so on a
+  // tile wrapper the lift lost its top edge and the glow vanished -- a change to the look, on every tile, by default -- and
+  // its `contain-intrinsic-size` guess (20rem) was taller than a phone's tile. A placeholder is safe: it is a still grey
+  // box with nothing that leaves it. Reintroduce `.series-tile { content-visibility: auto; }` on SeriesTile's wrappers
+  // (#471): this fails.
+  const css = read('app/globals.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = [...css.matchAll(/([^{};]+)\{[^{}]*content-visibility[^{}]*\}/g)].map((m) => m[1].trim());
+  assert.deepEqual(rules, ['.skeleton'], `content-visibility outside the placeholders: ${rules.join(', ')}`);
+  for (const file of [...sources('app'), ...sources('components')]) {
+    assert.doesNotMatch(read(file), /content-visibility|contentVisibility/, `${file} sets content-visibility on something`);
+  }
+});
+
 test('every placeholder takes its size from its classes, never from what it holds', () => {
   // `content-visibility: auto` sizes an element it skips as if it were empty. A placeholder whose height came from a child
   // would be nothing below the fold and jump back to its height when scrolled to -- the one way the rule above could

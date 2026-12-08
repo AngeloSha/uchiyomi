@@ -5,7 +5,7 @@ import { ConsoleLayout, type PageView } from '@/components/ConsoleLayout';
 import { seenText, useNetwork } from '@/components/NetworkSettings';
 import { ADMIN_SETTINGS } from '@/lib/settingsIndex.admin';
 import { useRouter } from 'next/navigation';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, img } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { triggerRefresh } from '@/lib/refresh';
@@ -36,6 +36,7 @@ import { SeriesCard } from '@/components/cards';
 import { motion, useReducedMotion } from 'framer-motion';
 import { t as tr } from '@/lib/i18n';
 import { bustCover } from '@/lib/coverBust';
+import { afterArtChange, type ArtChange } from '@/lib/artReview';
 import type { HealthCheck, Series } from '@/lib/types';
 import { bridge, isDesktop, type UpdateStatus } from '@/lib/desktop';
 import { SourcesPanel } from '@/components/SourcesPanel';
@@ -730,6 +731,9 @@ function NewMemberDefaults({ sso, provider, signup }: { sso?: boolean; provider:
 
 // ---- Art Review: see every series' art at a glance, fix the ugly ones in two clicks ----
 interface ArtRow { id: string; title: string; books_count: number; has_banner: boolean; has_cover: boolean; override_banner: boolean; override_cover: boolean; first_page?: boolean; override_v: number | null }
+type ArtFilter = 'all' | 'nobanner' | 'nocover' | 'fixed';
+interface ArtPage { content: ArtRow[]; total: number; counts: Record<ArtFilter, number> }
+const ART_PAGE = 60;
 interface ArtCandidate { origin: string; title: string; banner: string | null; cover: string | null }
 
 /**
@@ -755,21 +759,25 @@ const backfillLine = (job: { banners: number; covers: number; misses: number }):
 function ArtReview() {
   const toast = useToast();
   const qc = useQueryClient();
-  const [filter, setFilter] = useState<'all' | 'nobanner' | 'nocover' | 'fixed'>('nobanner');
+  const [filter, setFilter] = useState<ArtFilter>('nobanner');
   const [open, setOpen] = useState<ArtRow | null>(null); // series whose candidate sheet is open
   const [bust, setBust] = useState<Record<string, number>>({}); // per-series cache-bust after an apply
-  const { data } = useQuery({ queryKey: ['admin-art'], queryFn: () => api<{ content: ArtRow[] }>('/api/admin/art/overview') });
+  // One page at a time (v0.111.0): the whole 189k-series list was 53 MB and re-downloaded after every art change.
+  const { data, fetchNextPage, isFetchingNextPage } = useInfiniteQuery({
+    queryKey: ['admin-art', filter],
+    queryFn: ({ pageParam }) => api<ArtPage>(`/api/admin/art/overview?filter=${filter}&limit=${ART_PAGE}&offset=${pageParam}`),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => (pages.length * ART_PAGE < last.total ? pages.length * ART_PAGE : undefined),
+  });
+  const pages = data?.pages ?? [];
+  const counts = pages[0]?.counts;
+  const total = pages[0]?.total ?? 0;
   const { data: bf } = useQuery({
     queryKey: ['admin-art-backfill'],
     queryFn: () => api<{ job: any }>('/api/admin/art/backfill/status'),
     refetchInterval: (q) => (q.state.data?.job?.running ? 3000 : false),
   });
-  const rows = (data?.content ?? []).filter((r) =>
-    filter === 'all' ? true
-    : filter === 'nobanner' ? !r.has_banner && !r.override_banner
-    : filter === 'nocover' ? !r.has_cover && !r.override_cover
-    : r.override_banner || r.override_cover,
-  );
+  const rows = pages.flatMap((p) => p.content);
   const startBackfill = async () => {
     try {
       const r = await api<{ total: number }>('/api/admin/art/backfill', { method: 'POST' });
@@ -797,7 +805,7 @@ function ArtReview() {
       <div className="hide-scrollbar full flex gap-1.5 overflow-x-auto pb-1">
         {([['nobanner', tr('Missing banner')], ['nocover', tr('Missing cover')], ['fixed', tr('Overridden')], ['all', tr('All')]] as const).map(([k, label]) => (
           <button key={k} onClick={() => setFilter(k)} className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-medium ${filter === k ? 'bg-accent text-white' : 'bg-ink-800 text-fog-300'}`}>
-            {label}{k !== 'all' ? ` (${(data?.content ?? []).filter((r) => (k === 'nobanner' ? !r.has_banner && !r.override_banner : k === 'nocover' ? !r.has_cover && !r.override_cover : r.override_banner || r.override_cover)).length})` : ''}
+            {label}{k !== 'all' ? ` (${counts?.[k] ?? '…'})` : ''}
           </button>
         ))}
       </div>
@@ -821,15 +829,26 @@ function ArtReview() {
           </button>
         ))}
       </div>
+      {rows.length < total && (
+        <div className="full flex items-center justify-center gap-3 pb-2">
+          <span className="text-xs text-fog-500">{tr('{shown} of {total}', { shown: rows.length, total })}</span>
+          <button onClick={() => fetchNextPage()} disabled={isFetchingNextPage} className="btn-key px-3 py-1.5 text-xs">{tr('Load more')}</button>
+        </div>
+      )}
       {/* The row as the gallery has it now, not as it was when the picker opened: after Use the first page or a reset the
-          picker's keys follow what the series has. */}
-      {open && <ArtPicker row={(data?.content ?? []).find((r) => r.id === open.id) ?? open} onClose={() => setOpen(null)}
-        onApplied={() => { bustCover(open.id); setBust((b) => ({ ...b, [open.id]: Date.now() })); qc.invalidateQueries({ queryKey: ['admin-art'] }); }} />}
+          picker's keys follow what the series has. ⚠️ A change can take the series out of the chip on screen (a banner
+          chosen under Missing banner), and then the gallery has no row for it: `open` carries the change itself
+          (lib/artReview.ts), or the picker showed the series as it was when it opened. */}
+      {open && <ArtPicker row={rows.find((r) => r.id === open.id) ?? open} onClose={() => setOpen(null)}
+        onApplied={(change) => {
+          setOpen((o) => (o ? afterArtChange(o, change) : o));
+          bustCover(open.id); setBust((b) => ({ ...b, [open.id]: Date.now() })); qc.invalidateQueries({ queryKey: ['admin-art'] });
+        }} />}
     </div>
   );
 }
 
-function ArtPicker({ row, onClose, onApplied }: { row: ArtRow; onClose: () => void; onApplied: () => void }) {
+function ArtPicker({ row, onClose, onApplied }: { row: ArtRow; onClose: () => void; onApplied: (change: ArtChange) => void }) {
   // A dialog on the notices' layer stack (lib/layers.ts): it toasts while open ("Failed to apply").
   useLayer('dialog');
   const toast = useToast();
@@ -845,14 +864,14 @@ function ArtPicker({ row, onClose, onApplied }: { row: ArtRow; onClose: () => vo
     try {
       await api(`/api/admin/series/${row.id}/art`, { method: 'PUT', json: { kind, mode: 'url', url } });
       toast(kind === 'banner' ? tr('Banner updated') : tr('Cover updated'), 'success');
-      onApplied();
+      onApplied(kind);
     } catch { toast(kind === 'banner' ? tr('Could not change the banner') : tr('Could not change the cover'), 'error'); }
     setBusy(false);
   };
   const reset = async (kind: 'cover' | 'banner') => {
     if (busy) return;
     setBusy(true);
-    try { await api(`/api/admin/series/${row.id}/art`, { method: 'PUT', json: { kind, mode: 'reset' } }); toast(kind === 'banner' ? tr('Banner reset to automatic') : tr('Cover reset to automatic'), 'success'); onApplied(); }
+    try { await api(`/api/admin/series/${row.id}/art`, { method: 'PUT', json: { kind, mode: 'reset' } }); toast(kind === 'banner' ? tr('Banner reset to automatic') : tr('Cover reset to automatic'), 'success'); onApplied(kind === 'banner' ? 'reset_banner' : 'reset_cover'); }
     catch (error) { toast(actionFailure(error, kind === 'banner' ? tr('Could not reset the banner.') : tr('Could not reset the cover.')), 'error'); }
     setBusy(false);
   };
@@ -860,7 +879,7 @@ function ArtPicker({ row, onClose, onApplied }: { row: ArtRow; onClose: () => vo
   const firstPage = async () => {
     if (busy) return;
     setBusy(true);
-    try { await api(`/api/admin/series/${row.id}/art`, { method: 'PUT', json: { kind: 'cover', mode: 'first_page' } }); toast(tr('Cover updated'), 'success'); onApplied(); }
+    try { await api(`/api/admin/series/${row.id}/art`, { method: 'PUT', json: { kind: 'cover', mode: 'first_page' } }); toast(tr('Cover updated'), 'success'); onApplied('first_page'); }
     catch { toast(tr('Could not change the cover'), 'error'); }
     setBusy(false);
   };
@@ -1590,6 +1609,13 @@ function LibrariesSection() {
 
   const openNew = (from = { name: '', paths: [] as string[] }) => { setStart(from); setAdding(true); setEditing(null); };
   const openEdit = (l: LibraryRow) => { setEditing(l); setAdding(false); };
+  const candidateChip = (c: LibraryCandidate) => (
+    <button key={c.path} onClick={() => openNew({ name: c.path.split('/').pop() || c.path, paths: [c.path] })}
+      className={`chip max-w-full text-xs ${c.looksLikeSource ? 'opacity-60' : ''}`}>
+      <bdi className="min-w-0 truncate font-mono">{c.path}</bdi> <span className="text-fog-500">· {c.series}</span>
+      {c.looksLikeSource && <span className="ms-1 text-amber-400">{tr('source?')}</span>}
+    </button>
+  );
   const close = () => { setAdding(false); setEditing(null); };
 
   const remove = async (l: LibraryRow) => {
@@ -1654,15 +1680,16 @@ function LibrariesSection() {
       {candidates.length > 0 && (
         <>
           <p className="mb-1.5 mt-4 text-xs font-semibold uppercase tracking-wider text-fog-500">{tr('Folders you could split out')}</p>
-          <div className="flex flex-wrap gap-1.5">
-            {candidates.slice(0, 12).map((c) => (
-              <button key={c.path} onClick={() => openNew({ name: c.path.split('/').pop() || c.path, paths: [c.path] })}
-                className={`chip max-w-full text-xs ${c.looksLikeSource ? 'opacity-60' : ''}`}>
-                <bdi className="min-w-0 truncate font-mono">{c.path}</bdi> <span className="text-fog-500">· {c.series}</span>
-                {c.looksLikeSource && <span className="ms-1 text-amber-400">{tr('source?')}</span>}
-              </button>
-            ))}
-          </div>
+          <div className="flex flex-wrap gap-1.5">{candidates.slice(0, 12).map(candidateChip)}</div>
+          {/* The server offers up to 60, the biggest first and source-named folders last; 12 used to be all a person could reach. */}
+          {candidates.length > 12 && (
+            <details className="mt-1.5">
+              <summary className="cursor-pointer text-xs text-fog-500">
+                {candidates.length - 12 === 1 ? tr('1 more folder') : tr('{n} more folders', { n: candidates.length - 12 })}
+              </summary>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">{candidates.slice(12).map(candidateChip)}</div>
+            </details>
+          )}
         </>
       )}
 

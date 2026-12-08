@@ -13218,12 +13218,53 @@ paths:
       summary: Which series have real art and which fall back to a page.
       operationId: getApiAdminArtOverview
       description: Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. Each row
-        says `first_page` when an admin made the series' first page its cover (v0.55.7).
+        says `first_page` when an admin made the series' first page its cover (v0.55.7). One page at a time since
+        v0.111.0, worst first (no banner, then no cover, before the rest; art an admin set last); it answered every
+        visible series in one list before.
+      parameters:
+        - name: filter
+          in: query
+          required: false
+          description: "Which series: `nobanner` (no banner found or set), `nocover` (no cover found or set), `fixed`
+            (art an admin set), or `all`, the default. Anything else reads as `all` (v0.111.0)."
+          schema:
+            type: string
+            enum: [all, nobanner, nocover, fixed]
+        - name: limit
+          in: query
+          required: false
+          description: How many rows the page holds (v0.111.0). Default 60, at most 200.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+        - name: offset
+          in: query
+          required: false
+          description: Where the page starts among the matches (v0.111.0). Default 0.
+          schema:
+            type: integer
+            minimum: 0
       security:
         - bearer: []
       responses:
         "200":
-          description: OK
+          description: "`content`, the page's rows; `total`, how many series match `filter`; `counts`, how many match each
+            filter, for the tab's chips."
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  content: { type: array, items: { type: object } }
+                  total: { type: integer }
+                  counts:
+                    type: object
+                    properties:
+                      all: { type: integer }
+                      nobanner: { type: integer }
+                      nocover: { type: integer }
+                      fixed: { type: integer }
         "401":
           description: Not authenticated
         "403":
