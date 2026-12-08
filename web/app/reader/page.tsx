@@ -5,7 +5,7 @@ import { isWide, joinedOrder, pageHeight, pairSlides, type WidePages } from '@/l
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, apiWithHeaders, img,getCurrentUser } from '@/lib/api';
 import { fetchAllBooks } from '@/lib/seriesBooks';
 import { chapterOutcome } from '@/lib/readerState';
@@ -179,6 +179,7 @@ function ReaderInner() {
   /** `?page=last`: opened by stepping BACK a chapter, so land where that chapter ends. Same authority as `?page=`. */
   const wantLast = sp.get('page') === 'last';
   const router = useRouter();
+  const qc = useQueryClient();
 
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [chapterRefs, setChapterRefs] = useState<ChapterRef[]>([]);
@@ -1288,10 +1289,14 @@ function ReaderInner() {
     const payload = { page, completed, seriesId: sId, deviceId: deviceId(), at: Date.now(), ...(incognitoRef.current ? { incognito: true } : {}) };
     // Alongside the write, not instead of it: this is what a downloaded chapter resumes from with no network.
     void noteOfflineProgress(chId, page, completed,actor);
-    api(`/api/books/${chId}/progress`, { method: 'PUT', json: payload,expectedOwnerId:actor }).catch(error=>{
+    // ⚠️ Home's Keep reading is this progress (/api/home), and a query is fresh for 30 s (app/providers.tsx). Home used to
+    // refetch 1.8 s after every visit whatever its auto-scan said; since v0.111.0 only after a scan that ran (app/page.tsx),
+    // so back on Home within those 30 s, the scan refused as too soon, it showed the chapter as it was before this reading.
+    // Home is not mounted while the reader is: this only marks it stale, and it asks again as it mounts.
+    api(`/api/books/${chId}/progress`, { method: 'PUT', json: payload,expectedOwnerId:actor }).then(() => { void qc.invalidateQueries({ queryKey: ['home'], refetchType: 'none' }); }, error=>{
       if(!offlineAccountChanged(error)&&getCurrentUser()===actor)return queueProgress({ bookId: chId, ...payload },actor);
     });
-  }, [user?.id]);
+  }, [user?.id, qc]);
   useEffect(() => {
     if (!ready || !flat.length) return;
     // A tap's page turn is not reading until a double-click can no longer take it back (lib/readerGesture.ts).
