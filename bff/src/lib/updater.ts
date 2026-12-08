@@ -5,7 +5,7 @@
 import { q, one } from './db';
 import { getSource, SourceChapter, withTimeout } from './sources';
 import { persistScan, setBookDates, setBookMeta, DL_ROOT } from './library';
-import { blockedNow, isDisabled, noteStage } from './sourceHealth';
+import { autoUpdatePaused, blockedNow, isDisabled, noteStage } from './sourceHealth';
 import { standingsOf, switchedOff } from './sourceStanding';
 import { noteChapterFailure } from './chapterFailures';
 import { budgetFor } from './sources/budget';
@@ -376,12 +376,17 @@ async function visitSeries(seriesId: string, maxNew: number, opts: UpdateOpts): 
     }
     followed = on;
   }
+  // Auto Update off on a source: the nightly sweep does not ask it, while a Check on the series still does. Read
+  // once per series, not per source; only an unattended run honours it, so a person's Check is never silently
+  // narrowed to some of the copies they can see.
+  const autoPaused = opts.unattended ? await autoUpdatePaused(followed.map((f) => f.source)) : new Set<string>();
 
   // A throw and an empty list are NOT the same answer, and collapsing them is what made a broken source
   // indistinguishable from a series with nothing new. routes/sources.ts already separates these two, with a
   // comment saying why, two files away.
   let tagged: SourceChapter[] = [];
   let blocked = 0;
+  let pausedCount = 0;
   let answered = 0;
   let askedSource = false;
   // v0.79.0: which followed sources answered with chapters this run (`fresh`), and which said nothing because they could
@@ -416,6 +421,7 @@ async function visitSeries(seriesId: string, maxNew: number, opts: UpdateOpts): 
       return { ...nothing(s.title, 'paused'), asked: askedSource };
     }
     if (answered > 0 && backups.has(f.source)) { stale.set(f.source, 'resting'); continue; }
+    if (autoPaused.has(f.source)) { pausedCount++; stale.set(f.source, 'resting'); continue; }
     if (opts.resting?.(f.source) || await blockedNow(f.source)) { blocked++; stale.set(f.source, 'cooling'); continue; }
     // Looked up again after the awaits above: an extension refresh can unregister an adapter between
     // building the list and asking it, and that is a source that did not answer, not a crash.
@@ -443,12 +449,20 @@ async function visitSeries(seriesId: string, maxNew: number, opts: UpdateOpts): 
         [seriesId, f.source, new Set(list.map((c) => c.number)).size]).catch(() => {});
     }
   }
+  // Every copy was paused by its own Auto Update switch: a choice, like a switched-off source, so nothing is
+  // scouted for it and the next sweep will ask again once one is turned back on.
+  if (pausedCount === followed.length) return nothing(s.title, 'off');
   // Stamped on every path where a source was ASKED, so a dead source's series still rotate to the back of
   // the queue instead of sitting at its front forever. Not stamped on the cooldown path: never asked.
   // v0.80.0: a behind series none of whose sources could be asked, or answered, is put forward for the scout
   // (lib/sourceScout.ts), which looks for it on the other installed sources. Reintroduce by dropping either:
   // "a series every source of which is cooling is put forward for the scout" in sourceScout.int.test.ts finds no row.
-  if (blocked === followed.length) {
+  // ⚠️ A copy paused by Auto Update is left out of the count, never read as `off`: when every copy that may be asked
+  // is cooling, this is a blocked series with its scout, as it would be with the paused copies unfollowed. Reading
+  // `blocked + paused` as off took the scout away from a series whose only askable copies were in a cooldown, for as
+  // long as one copy beside them was paused. Reintroduce that: "a cooling copy beside a paused one" in
+  // updater.int.test.ts reads off and finds no scout row.
+  if (blocked && blocked + pausedCount === followed.length) {
     if (s.numbering !== 'posting_order') await requestScout(seriesId, 'stuck', { ifBehind: true });
     return nothing(s.title, 'blocked');
   }

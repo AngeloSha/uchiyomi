@@ -26,6 +26,12 @@ export interface SourcePref {
   dialogMessage?: string | null;
   /** Changing it changes the chapter numbers the source gives: the sheet warns before it is changed. */
   numbering: boolean;
+  /** A source pack setting stored sealed: the server answers `null` and `set`, never the value. */
+  secret?: boolean;
+  /** A value is stored for this key -- for a secret, the only way to know it is there. */
+  set?: boolean;
+  /** A stored value the server could not read; the sheet asks for it again. */
+  unreadable?: boolean;
 }
 
 export interface SourcePrefsAnswer {
@@ -80,6 +86,30 @@ export function prefSummary(p: Pick<SourcePref, 'summary' | 'type' | 'value' | '
   if (!s.includes('%s')) return s;
   const v = typeof p.value === 'string' ? entryLabel(p, p.value) : Array.isArray(p.value) ? p.value.map((x) => entryLabel(p, x)).join(', ') : '';
   return s.replace(/%s/g, v).trim();
+}
+
+/** Whose settings a sheet shows: an extension's engine screen, or a source pack's values kept by the server. */
+export type PrefsKind = 'extension' | 'pack';
+
+/**
+ * The one setting the server owns: every source pack's Auto Update switch (bff routes/sourceSettings.ts,
+ * AUTO_UPDATE_KEY). Reserved there, so no pack can declare a setting by this key.
+ */
+export const PACK_AUTO_UPDATE_KEY = 'autoUpdate';
+
+/**
+ * A setting's title and the line under it, as the sheet shows them. A pack's or an extension's own setting is in its
+ * own words, shown as sent. ⚠️ Auto Update is the server's: the API sends its words in English, and drawn from
+ * `p.title` it read "Auto Update?" in every language, so the sheet words it here instead.
+ */
+export function prefWords(
+  p: Pick<SourcePref, 'key' | 'title' | 'summary' | 'type' | 'value' | 'entries' | 'entryValues'>,
+  kind: PrefsKind,
+): { title: string; summary: string } {
+  if (kind === 'pack' && p.key === PACK_AUTO_UPDATE_KEY) {
+    return { title: tr('Auto Update?'), summary: tr('Let the nightly sweep fetch new chapters from this source.') };
+  }
+  return { title: p.title || p.key, summary: prefSummary(p) };
 }
 
 /** A multi-select's value with one choice turned on or off, in the extension's own order. */

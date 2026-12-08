@@ -15391,6 +15391,7 @@ paths:
                         defaultAgeRating: { type: [integer, "null"], enum: [18, null], description: "What the source is held to without that rating: 18 for an extension that declares itself adult, else null. Either 18 refuses the source to an account limited below 18." }
                         icon: { type: boolean, description: "GET /img/sources/icon/{id} serves an extension's logo." }
                         address: { type: string, description: A site added by address only. }
+                        settings: { type: boolean, description: "A source pack, or an engine adapter that declares settings: its sheet offers them, and a pack's always holds Auto Update (GET /api/admin/sources/{id}/preferences). Absent otherwise." }
                         overLimit:
                           type: object
                           required: [limit]
@@ -15559,6 +15560,130 @@ paths:
           description: "Forbidden: token scope, account permission or age limit"
         "409":
           description: "`too_many`: 200 sources are rated Adult only already. With `message` and `messageSaid` (`rating.tooMany`)."
+  /api/admin/sources/{id}/preferences:
+    get:
+      tags:
+        - admin
+      summary: "A source pack's settings: its Auto Update switch, then the settings the pack declares."
+      operationId: getApiAdminSourcesIdPreferences
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. A source pack has
+        no engine, so its declarations come from the loaded adapter (`SourceAdapter.preferences`) and the values are
+        the server's (`source_settings`); a setting never saved here is left to the pack's own environment, `.uchi.env`
+        or in-file constant. Every pack answers, declared settings or not: `preferences` starts with the server's own
+        `autoUpdate` switch (the nightly sweep asks the source only while it is on; a Check on a series still does),
+        then the pack's declarations in its order. Each is the extension shape (GET
+        /api/admin/extensions/sources/{id}/preferences) plus `secret`, `set` (a value is stored here) and `unreadable`
+        (a stored value could not be decrypted, after a JWT_SECRET change: enter it again). An unset setting shows its
+        declared `default` as `value`; a `secret` setting's value is never answered (`value: null`). `siblings` is
+        always empty and `pkgName`/`extensionName` null. An engine adapter answers only when it declares settings of
+        its own.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: The pack's source id, as GET /api/admin/sources/overview lists it. An extension's `sw:` id is refused.
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "OK: { source { id, name, lang, pkgName: null, extensionName: null }, siblings: [], preferences, usedBy, renumbers }"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+        "404":
+          description: "`unknown_source`: no such source loaded, an extension's `sw:` id, or an engine adapter that declares no settings"
+    post:
+      tags:
+        - admin
+      summary: "Change one of a source pack's settings, or its Auto Update switch, addressed by key."
+      operationId: postApiAdminSourcesIdPreferences
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. `autoUpdate` takes a
+        boolean and switches the nightly sweep for this source, audited as `source.auto_update` {source, from, to}. Any
+        other key must be one the pack declares, and the value is checked against that declaration -- its type, a
+        list's own choices, 4096 characters for text -- before it is stored; a setting declared `secret` is stored
+        sealed (AES-256-GCM under JWT_SECRET) and never read back. A value that really changed drops the source's
+        cached chapter lists, and one declared `numbering` marks every series from this source that uses its numbers
+        for a remap, as an extension's numbering setting does (`remap` says how many). Audited as `source.pack_pref`,
+        a text or secret value by its length only. The pack reads the stored value on its next request; nothing is
+        reloaded.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, value]
+              properties:
+                key: { type: string, minLength: 1, maxLength: 128 }
+                value:
+                  description: A boolean (switch, checkbox, autoUpdate), a string (list, text) or a list of strings (multiselect).
+                  oneOf:
+                    - type: boolean
+                    - type: string
+                      maxLength: 4096
+                    - type: array
+                      maxItems: 200
+                      items: { type: string, maxLength: 512 }
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "OK: { ok, changed, applied: true, remap (series marked), preferences, usedBy, renumbers }"
+        "400":
+          description: "`bad_request`, `unknown_pref` (the pack declares no such key) or `bad_value` (not the setting's type, not one of its choices, or too long), the last two with `message` and `messageSaid` (Said, `setting.*`)"
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+        "404":
+          description: "`unknown_source`: as for GET"
+  /api/admin/sources/{id}/preferences/{key}:
+    delete:
+      tags:
+        - admin
+      summary: "Clear one of a source pack's stored settings, so the pack's own configuration applies again."
+      operationId: deleteApiAdminSourcesIdPreferencesKey
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. Drops the stored
+        value; the pack falls back to its environment, `.uchi.env` or in-file constant. A value that was there drops
+        the source's cached chapter lists and, for a setting declared `numbering`, queues the remap POST does; audited
+        as `source.pack_pref_reset`. `autoUpdate` is switched back on (audited as `source.auto_update_reset` when it was
+        off). `changed` is false when nothing was stored.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: key
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: "OK: { ok, changed, applied: true, remap, preferences, usedBy, renumbers }"
+        "400":
+          description: "`unknown_pref`: the pack declares no such key. With `message` and `messageSaid` (`setting.unknown`)."
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+        "404":
+          description: "`unknown_source`: as for GET"
   /api/admin/sources/{id}/{action}:
     post:
       tags:

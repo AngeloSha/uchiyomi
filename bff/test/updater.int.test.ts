@@ -1520,6 +1520,58 @@ test('a series whose every source is off is not asked: outcome off, no stamp, it
   }
 });
 
+test('a source with Auto Update off is not asked by the sweep: every copy paused reads off, and a cooling copy beside a paused one is blocked and scouted', { skip }, async () => {
+  // #481's per-source switch. A series whose every copy is paused is a choice, like one whose every source is off: no
+  // network, no scout. A paused copy beside one in a cooldown is not that choice: the copy that may be asked is cooling,
+  // and the series is blocked and put forward for the scout as it would be with the paused copy unfollowed.
+  // Reintroduce `blocked + pausedCount === followed.length` → off in visitSeries (lib/updater.ts): the second half reads
+  // off and finds no scout row.
+  const { registerAdapter } = await import('../src/lib/sources');
+  const { setSourceAutoUpdate } = await import('../src/lib/sourceHealth');
+  const ids = ['upd-aupmain', 'upd-aupfol'];
+  const main = countingSource(ids[0], [1, 2]);
+  const fol = countingSource(ids[1], [1, 2]);
+  registerAdapter(main.adapter as any);
+  registerAdapter(fol.adapter as any);
+  const listed = () => main.seen.listed + fol.seen.listed;
+  await mkSeries('aup', ids[0]);
+  await q('DELETE FROM lib_books WHERE series_id = $1', [S('aup')]);
+  await q(`INSERT INTO series_sources (series_id, source_id, source_series_id) VALUES ($1, $2, 'fol-aup') ON CONFLICT DO NOTHING`, [S('aup'), ids[1]]);
+  await q('DELETE FROM source_health WHERE source_id = ANY($1::text[])', [ids]);
+  // Monitored, and behind (never checked): the scout is asked for a behind series only.
+  const behind = () => q('UPDATE lib_series SET auto_update = true, deleted_at = NULL, merged_into = NULL, source_checked_at = NULL WHERE id = $1', [S('aup')]);
+  await behind();
+  await q('DELETE FROM series_scout WHERE series_id = $1', [S('aup')]);
+  const scout = async () => (await q('SELECT reason FROM series_scout WHERE series_id = $1', [S('aup')]))[0]?.reason ?? null;
+  try {
+    await setSourceAutoUpdate(ids[0], false);
+    await setSourceAutoUpdate(ids[1], false);
+    const off = await updateSeries(S('aup'), 5, { unattended: true });
+    assert.equal(off.outcome, 'off', 'every copy paused by its Auto Update switch');
+    assert.equal(off.asked, false);
+    assert.equal(listed(), 0, 'a paused source was asked by the sweep');
+    assert.equal(await scout(), null, 'a series paused on purpose was put forward for the scout');
+    // A person's Check is never narrowed by the switch: both copies are asked.
+    const check = await updateSeries(S('aup'), 0);
+    assert.equal(check.outcome, 'ok');
+    assert.equal(listed(), 2, 'a Check skipped a paused source');
+    await behind();
+
+    // The follower switched back on, and in a cooldown: the only copy that may be asked is cooling.
+    await setSourceAutoUpdate(ids[1], true);
+    await q(`INSERT INTO source_health (source_id, status, blocked_until) VALUES ($1, 'blocked', now() + interval '1 hour')
+      ON CONFLICT (source_id) DO UPDATE SET status = 'blocked', blocked_until = now() + interval '1 hour'`, [ids[1]]);
+    const r = await updateSeries(S('aup'), 5, { unattended: true });
+    assert.equal(r.outcome, 'blocked', 'a cooling copy beside a paused one read as switched off');
+    assert.equal(listed(), 2, 'nothing more was asked');
+    assert.equal(await scout(), 'stuck', 'a series whose only askable copy is cooling was not put forward for the scout');
+    assert.equal((await stamp('aup')).t, null, 'never asked, so never stamped');
+  } finally {
+    await q('DELETE FROM source_health WHERE source_id = ANY($1::text[])', [ids]);
+    await q('DELETE FROM series_scout WHERE series_id = $1', [S('aup')]);
+  }
+});
+
 test('queues follow the source a series is asked through', { skip }, async () => {
   // A main switched off and cooling down; s1 follows a source in a cooldown, s2 a fine one. Keyed on the main source,
   // both share its queue: s1 comes back blocked (its only askable source is cooling), the main's queue is parked, and
