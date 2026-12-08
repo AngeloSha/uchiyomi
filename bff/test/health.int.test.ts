@@ -460,6 +460,46 @@ test('a source you turned off is listed but never a warning', { skip: DSN ? fals
 });
 
 /**
+ * How many series use each source is its own query since #471 (one grouped pass, not a count per row), and a failure of
+ * it is never swallowed: answered as "no series", every row read "no series use it", and a source nothing uses is
+ * greyed -- so the card fell quiet about every source the library depends on, at the moment something was wrong. It
+ * fails the check the way the rows' own query does. Reintroduce by putting `.catch(() => [])` back on `usedBy` in
+ * sourceTrouble(): "a failed series count greyed every source" fails.
+ */
+test('a series count that fails fails the check, rather than greying every source', { skip: DSN ? false : 'set TEST_DATABASE_URL to run' }, async () => {
+  const { migrate } = await import('../src/lib/migrate');
+  const { q } = await import('../src/lib/db');
+  const { sourceTrouble } = await import('../src/lib/health');
+  const { allRows } = await import('../src/lib/healthKit');
+  await migrate();
+  const DOWN = 'hl-count-down', S = 's_health_count';
+  const row = async () => allRows(await sourceTrouble()).find((i) => i.title === DOWN);
+  await q('DELETE FROM source_health WHERE source_id = $1', [DOWN]);
+  await q('DELETE FROM lib_series WHERE id = $1', [S]);
+  await q(`INSERT INTO source_health (source_id, status, disabled) VALUES ($1, 'down', false)`, [DOWN]);
+  await q(`INSERT INTO lib_series (id, source, title, folder, books_count, source_id, source_series_id)
+           VALUES ($1, 'test', 'Count Fixture', $1, 3, $2, 'c1')`, [S, DOWN]);
+  try {
+    const before = await row();
+    assert.match(before?.detail ?? '', /1 series use it/, 'the fixture is not a source a series uses: what follows would prove nothing');
+    assert.notEqual(before?.info, true);
+    // series_sources is read by the count and nothing else in sourceTrouble(): without it, the count alone fails.
+    await q('ALTER TABLE series_sources RENAME TO series_sources_hl_away');
+    let outcome: unknown;
+    try {
+      outcome = await row().catch((e: unknown) => e);
+    } finally {
+      await q('ALTER TABLE series_sources_hl_away RENAME TO series_sources');
+    }
+    assert.ok(outcome instanceof Error,
+      `a failed series count greyed every source: the down source read "${(outcome as { detail?: string } | undefined)?.detail}"`);
+  } finally {
+    await q('DELETE FROM lib_series WHERE id = $1', [S]);
+    await q('DELETE FROM source_health WHERE source_id = $1', [DOWN]);
+  }
+});
+
+/**
  * A blocked source offers "Clear block" as well, and clearing is what also wipes the escalation memory
  * (consecutive), which is what makes the next cooldown fifteen minutes instead of seventy-five.
  *

@@ -1292,6 +1292,8 @@ export async function sourceTrouble(ctx: IgnoreCtx = noIgnores()): Promise<Healt
   // was the only one carrying ten series. One grouped pass rather than a correlated count per source.
   // ls.source_id, NOT ls.source: the former is the adapter id ('aqua'), the latter is the display name as it was
   // at add time ('Aqua Manga (EN)'), and comparing that to an id matched nothing.
+  // ⚠️ Never caught: a failed count read as "no series use it" on every row, and this check greys a source on exactly
+  // that, so every troubled source went quiet at once. Failing, it fails the check as the rows' own query does.
   const usedBy = new Map((await q<{ source_id: string; n: number }>(
     `SELECT x.source_id, count(DISTINCT x.series_id)::int AS n FROM (
        SELECT s.id AS series_id, s.source_id FROM lib_series s
@@ -1300,7 +1302,7 @@ export async function sourceTrouble(ctx: IgnoreCtx = noIgnores()): Promise<Healt
        SELECT ss.series_id, ss.source_id FROM series_sources ss JOIN lib_series s ON s.id = ss.series_id
         WHERE ${visibleToAll('s')} AND ss.source_id = ANY($1::text[])
      ) x GROUP BY x.source_id`, [rows.map((r) => r.source_id)],
-  ).catch(() => [])).map((r) => [r.source_id, Number(r.n)] as const));
+  )).map((r) => [r.source_id, Number(r.n)] as const));
   for (const row of rows) row.series = usedBy.get(row.source_id) ?? 0;
   // v0.49.1: how many series each source is the MAIN source of -- what Find other sources on its row would search for.
   const mainCounts = await mainSourceCounts(rows.map((r) => r.source_id)).catch(() => new Map<string, number>());
