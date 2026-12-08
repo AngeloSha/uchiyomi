@@ -208,3 +208,10 @@ test('the reader wires these: a caught fling, a flushed first tap, a pan, the ch
   assert.match(src, /useEffect\(\(\) => \{ if \(!chrome\) setScrubbing\(false\); \}, \[chrome\]\);/);
   assert.match(src, /onPointerCancel=\{\(\) => setScrubbing\(false\)\} onBlur=\{\(\) => setScrubbing\(false\)\}/);
 });
+
+test('a zoomed webtoon column can be dragged sideways by a finger, not only up and down', () => {
+  // Reported on a phone: zoomed in, the column moved up and down and never across. `touch-pan-y` alone forbids a touch
+  // from scrolling the box sideways whatever its overflow says. Reintroduce by dropping `touch-pan-x`: this fails.
+  const src = readFileSync(join(__dirname, '..', 'app/reader/page.tsx'), 'utf8');
+  assert.match(src, /touch-pan-y overflow-y-auto overscroll-contain \$\{zoom > 1 \? 'touch-pan-x overflow-x-auto' : 'overflow-x-hidden'\}/);
+});
