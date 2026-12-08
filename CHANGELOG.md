@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.111.1 — 2026-12-08
+
+**Keiyoushi extensions install again.** The extension engine now converts extensions built with R8, such as the Keiyoushi Runtime, into code Java accepts. Before, they failed at install with `java.lang.VerifyError`.
+
+### Sources
+
+- Every Docker setup (Compose, CasaOS, Unraid, and the `docker run` in Admin → Extensions) now runs `ghcr.io/angelosha/uchiyomi:engine-v2.4.2366`: the same Suwayomi-Server v2.4.2366, with a fix in dex2jar, the library it converts Android extensions with. R8 can remove a constructor that does nothing and call the superclass's directly, which Android allows and Java refuses; the fix adds the constructor back, so nothing runs that would not have run on Android. It was measured on the Keiyoushi Runtime: 8+ classes failed Java's check before, none of 80 after. The fix is in `engine/`, and was reported upstream with the patch ([Suwayomi/Suwayomi-Server#2612](https://github.com/Suwayomi/Suwayomi-Server/issues/2612)) ([#501](https://github.com/AngeloSha/uchiyomi/issues/501)).
+
+### Upgrading
+
+- Compose: take the new `docker-compose.yml`, or change only the engine's `image:` line to `ghcr.io/angelosha/uchiyomi:engine-v2.4.2366`, then `docker compose pull && docker compose up -d`. The engine's data is untouched: it is the same engine version, so you can switch back to `ghcr.io/suwayomi/suwayomi-server:v2.4.2366` on the same volume at any time.
+- CasaOS and Unraid: set the engine's image to `ghcr.io/angelosha/uchiyomi:engine-v2.4.2366`.
+- An extension that failed before has to be installed again once the engine is updated.
+- The desktop app still runs the unpatched engine; its fix comes in a later release.
+
 ## v0.111.0 — 2026-12-08
 
 **MangaDex covers load again, a page turn can be instant, a zoomed webtoon pans sideways, a chapter downloaded during a library scan shows up at once, and source packs get settings of their own, an Auto Update switch and whole-archive chapters.**
