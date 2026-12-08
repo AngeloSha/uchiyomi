@@ -225,7 +225,15 @@ test('the first page, chosen, keeps online art away -- and Reset to automatic gi
   const payload = (await app.inject({ method: 'GET', url: `/api/series/${id}`, headers: adminAuth })).json();
   assert.equal(payload.overrides?.cover, 'first_page', 'Edit details cannot tell the choice from a link');
   const { artOverview } = await import('../src/lib/seriesArt');
-  const tile = async () => (await artOverview()).find((t) => t.id === id);
+  // The tab answers a page at a time (#471), and puts an overridden series last: on a shared test database this one can
+  // be past the first page, so the tile is looked for page by page.
+  const tile = async () => {
+    for (let offset = 0; ; offset += 200) {
+      const page = await artOverview({ limit: 200, offset });
+      const found = page.content.find((t) => t.id === id);
+      if (found || offset + 200 >= page.total) return found;
+    }
+  };
   assert.deepEqual([(await tile())?.first_page, (await tile())?.override_cover], [true, true], 'Admin → Art cannot tell the choice from a link');
   assert.equal(await thumb(), 'green', 'the cover is not the first page');
   // Reintroduce by reading series_art for it in backdropRecipe: the stored banner is drawn, and this reads blue.
