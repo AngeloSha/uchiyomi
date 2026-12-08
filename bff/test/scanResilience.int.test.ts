@@ -316,6 +316,172 @@ test('a folder asked for during a full pass is indexed by that pass, which still
   assert.equal(scanCount() - n0, 1, 'a second scan ran for a folder the first one indexed');
 });
 
+/**
+ * A full pass held where the test wants it (#469 review), so a download can ask for its folder at a known point of
+ * a pass that is still running: a folder named `Zsr/Gate <n>` waits, the first time a pass indexes it, until the
+ * test opens gate n (an advisory lock it holds). The walk meets folders in the disk's order, not the alphabet's, so
+ * a test relies only on a gate in the library root (walked, and indexed, before every downloads folder), on one it
+ * asked for itself (taken in the order asked), or on one it has seen the pass waiting at.
+ */
+async function gates(...held: number[]) {
+  const { pool } = (await import('../src/lib/db')) as any;
+  await q(`CREATE OR REPLACE FUNCTION sr_gate() RETURNS trigger AS $$
+             BEGIN IF NEW.folder ~ '^Zsr/Gate [0-9]+$' THEN PERFORM pg_advisory_xact_lock(469, substring(NEW.folder from '[0-9]+$')::int); END IF; RETURN NEW; END
+           $$ LANGUAGE plpgsql`);
+  await q('DROP TRIGGER IF EXISTS sr_gate ON lib_series');
+  await q('CREATE TRIGGER sr_gate BEFORE INSERT ON lib_series FOR EACH ROW EXECUTE FUNCTION sr_gate()');
+  const client = await pool.connect();
+  for (const n of held) await client.query('SELECT pg_advisory_lock(469, $1)', [n]);
+  const open = async (n: number) => {
+    const at = held.indexOf(n);
+    if (at < 0) return;
+    held.splice(at, 1);
+    await client.query('SELECT pg_advisory_unlock(469, $1)', [n]);
+  };
+  return {
+    open,
+    /** Until the pass is waiting at gate n. */
+    async reached(n: number) {
+      for (const t0 = Date.now(); Date.now() - t0 < 20_000; await new Promise((r) => setTimeout(r, 20))) {
+        const waiting = await q(`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND classid = 469 AND objid = $1 AND NOT granted`, [n]);
+        if (waiting.length) return;
+      }
+      throw new Error(`the pass never reached gate ${n}`);
+    },
+    async close() {
+      for (const n of [...held]) await open(n);
+      client.release(true);
+      await q('DROP TRIGGER IF EXISTS sr_gate ON lib_series');
+    },
+  };
+}
+
+/** True when `p` settles within `ms`; false while it is still waiting (behind a gate the test holds, say). */
+async function answered(p: Promise<unknown>, ms = 15_000): Promise<boolean> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([p.then(() => true), new Promise<boolean>((r) => { timer = setTimeout(() => r(false), ms); })]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Off the disk, so the later tests' passes and the census never meet them. */
+const forget = (...folders: string[]) => {
+  for (const f of folders) for (const root of [DL, LIB_ROOT]) rmSync(join(root, f), { recursive: true, force: true });
+};
+
+test('a folder the running pass already indexed is listed again when a download asks, before the pass ends', { skip }, async () => {
+  // #469 review: a Fetch into a series the running full pass had already been through was answered at once, with
+  // its new chapter never listed and no pass queued for it -- the job card said "on disk but not in the library"
+  // until the next full pass. Reintroduce by answering, in takeAsked, a folder this pass has been through instead
+  // of listing it again (the first version did): `again` is answered with chapter 1 alone. Reintroduce by answering
+  // whoever has asked by the time a turn ends (`asks` for `t.seen` in endTurn): Gate 2's second chapter is missing.
+  const { scanCount, scanRunning } = (await import('../src/lib/library')) as any;
+  const target = 'Zsr/Landed Twice';
+  cbz(join(DL, target, 'Chapter 1.cbz'), 'Landed Twice');
+  cbz(join(LIB_ROOT, 'Zsr/Gate 1', 'Chapter 1.cbz'), 'Gate 1');
+  const gate = await gates(1, 2, 3);
+  const n0 = scanCount();
+  const full = persistScan();
+  try {
+    await gate.reached(1);
+    const first = persistScan(target);
+    // Asked for after the target, so taken after it: the pass is held again once it has been through the target.
+    cbz(join(DL, 'Zsr/Gate 2', 'Chapter 1.cbz'), 'Gate 2');
+    const gate2 = persistScan('Zsr/Gate 2');
+    await gate.open(1);
+    assert.ok(await answered(first), 'the download waited for the whole pass');
+    assert.deepEqual((await books(target)).map((b) => b.n), [1]);
+    await gate.reached(2);
+    // The download's next chapter lands in the folder the pass has been through, and the job asks -- twice, as its
+    // every-five-chapters scan and its last one can. And a chapter lands in Gate 2, whose turn is under way: that
+    // turn listed the folder before it landed.
+    cbz(join(DL, target, 'Chapter 2.cbz'), 'Landed Twice');
+    const again = Promise.all([persistScan(target), persistScan(target)]);
+    cbz(join(DL, 'Zsr/Gate 2', 'Chapter 2.cbz'), 'Gate 2');
+    const midTurn = persistScan('Zsr/Gate 2');
+    cbz(join(DL, 'Zsr/Gate 3', 'Chapter 1.cbz'), 'Gate 3');
+    const gate3 = persistScan('Zsr/Gate 3');
+    await gate.open(2);
+    assert.ok(await answered(Promise.all([again, midTurn])), 'a download that asked again waited for the whole pass');
+    assert.deepEqual((await books(target)).map((b) => b.n), [1, 2], 'answered with the chapter it asked for not indexed');
+    assert.deepEqual((await books('Zsr/Gate 2')).map((b) => b.n), [1, 2], 'answered by a turn that listed the folder before the chapter landed');
+    assert.ok(scanRunning(), 'precondition: answered while the pass is still running');
+    await gate.open(3);
+    await Promise.all([full, gate2, gate3]);
+    assert.equal(scanCount() - n0, 1, 'a second pass ran for folders the running one could take');
+  } finally {
+    await gate.close();
+    await full.catch(() => {});
+    forget(target, 'Zsr/Gate 1', 'Zsr/Gate 2', 'Zsr/Gate 3');
+  }
+});
+
+test('a folder the walk listed before the download asked is listed again, not indexed from that listing', { skip }, async () => {
+  // #469 review: a folder the walk had found and the pass not yet reached was left to its turn, which indexed the
+  // walk's listing -- taken before the chapter landed -- and answered the job: chapter 1 in the library, chapter 2 on
+  // disk and not. Reintroduce by taking the walk's listing for a fresh one (`asks` for `walkSeen` in listedAt):
+  // `asked` is answered with chapter 1 alone.
+  const { scanRunning } = (await import('../src/lib/library')) as any;
+  const target = 'Zsr/Listed Early';
+  cbz(join(DL, target, 'Chapter 1.cbz'), 'Listed Early');
+  cbz(join(LIB_ROOT, 'Zsr/Gate 4', 'Chapter 1.cbz'), 'Gate 4');
+  const gate = await gates(4, 5);
+  const full = persistScan();
+  try {
+    // Held in the library root: both roots are walked, the target listed with chapter 1, its turn still ahead.
+    await gate.reached(4);
+    cbz(join(DL, target, 'Chapter 2.cbz'), 'Listed Early');
+    const asked = persistScan(target);
+    cbz(join(DL, 'Zsr/Gate 5', 'Chapter 1.cbz'), 'Gate 5');
+    const gate5 = persistScan('Zsr/Gate 5');
+    await gate.open(4);
+    assert.ok(await answered(asked), 'the download waited for the whole pass');
+    assert.deepEqual((await books(target)).map((b) => b.n), [1, 2], 'indexed from the listing the walk took before the chapter landed');
+    assert.ok(scanRunning(), 'precondition: answered while the pass is still running');
+    await gate.open(5);
+    await Promise.all([full, gate5]);
+    assert.deepEqual((await books(target)).map((b) => b.n), [1, 2]);
+  } finally {
+    await gate.close();
+    await full.catch(() => {});
+    forget(target, 'Zsr/Gate 4', 'Zsr/Gate 5');
+  }
+});
+
+test('a folder that cannot be indexed answers the download that asked, with the reason, and is listed once', { skip }, async () => {
+  // A download's folder the database refuses must not leave its job waiting, and its card must say why: the refusal
+  // is kept for it (scanRefusal), as the report's `skipped` keeps it for a full pass. Asked for again in the same
+  // pass it is indexed -- and refused -- again, and is still one folder. Reintroduce by keeping every turn's counts
+  // in endTurn: the report lists the folder twice.
+  const { scanReasonFor } = await import('../src/lib/downloadCensus');
+  const refused = 'Zsr/Refused Midway';
+  cbz(join(DL, refused, 'Chapter 1.cbz'), 'Refused Midway');
+  cbz(join(LIB_ROOT, 'Zsr/Gate 6', 'Chapter 1.cbz'), 'Gate 6');
+  const gate = await gates(6, 7);
+  const full = persistScan();
+  try {
+    await gate.reached(6);
+    const asked = persistScan(refused);
+    cbz(join(DL, 'Zsr/Gate 7', 'Chapter 1.cbz'), 'Gate 7');
+    const gate7 = persistScan('Zsr/Gate 7');
+    await gate.open(6);
+    assert.ok(await answered(asked), 'the download was left waiting on a folder the pass could not index');
+    assert.match(scanReasonFor(refused) ?? '', /the library refused it: refused for the test/);
+    await gate.reached(7);
+    const again = persistScan(refused);
+    await gate.open(7);
+    assert.ok(await answered(again), 'the download that asked again was left waiting');
+    await Promise.all([full, gate7]);
+    assert.equal(lastScanReport().skipped.filter((s: any) => s.folder === refused).length, 1, 'a folder indexed twice in one pass is listed twice');
+  } finally {
+    await gate.close();
+    await full.catch(() => {});
+    forget(refused, 'Zsr/Gate 6', 'Zsr/Gate 7');
+  }
+});
+
 test('a Fetch whose download the scan never indexes ends as an error that says so', { skip }, async () => {
   // v0.48.0 checked only chapters it FOUND on disk. One that downloaded into a folder the scan never indexed
   // ended "done" -- the card green, the chapter nowhere. Reintroduce by checking `onDisk` alone in
