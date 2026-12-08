@@ -30,7 +30,7 @@
   },
   "devDependencies": {
     "@types/node": "24.19.4",
-    "electron": "45.5.0",
+    "electron": "45.6.1",
     "electron-builder": "26.18.0",
     "puppeteer-core": "25.19.0",
     "tsx": "4.23.15",
