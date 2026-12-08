@@ -6,7 +6,8 @@
 // Suwayomi's own integer ids, and fetchMangaAndChapters/fetchChapterPages take those integer ids rather than any
 // source-native identifier. So a series' sourceId here is Suwayomi's manga id. That is stable for as long as
 // Suwayomi's database lives; wiping it orphans the routing, same as uninstalling an extension would.
-import { UNNUMBERED, type SourceAdapter, type SourceSeries, type SourceChapter } from '../types';
+import { GALLERY, UNNUMBERED, type SourceAdapter, type SourceSeries, type SourceChapter } from '../types';
+import { postingSequence } from '../../postingOrder';
 import { taggedContentRating } from '../../ageRating';
 import { gql as defaultGql, suwayomiUrl, suwayomiImageHeaders, onEngineOrigin, EngineRefusedError, type Gql, type GqlError } from './client';
 import { EngineAuthError } from './auth';
@@ -204,17 +205,18 @@ function toChapter(c: RemoteChapter, position: number, assigned?: number): Sourc
 }
 
 /**
- * Unnumbered rows (a gallery and its parts) as chapters 1..n, oldest first. The engine's order is the
- * posting order; an engine that counts from the newest is caught by the dates at the two ends, as in
- * lib/postingOrder.ts postingSequence.
+ * Unnumbered rows (a gallery and its parts) as chapters 1..n, oldest first. The ordering is
+ * lib/postingOrder.ts postingSequence itself, not a second copy of it: the engine's sourceOrder when every row
+ * has one -- turned round when the dates at the two ends say it counted from the newest -- else date then listing.
+ * (The private copy this replaced mixed ordered and unordered rows in one gallery.)
  */
 function galleryChapters(rows: RemoteChapter[]): SourceChapter[] {
-  const seq = rows.map((c, i) => ({ c, i, order: typeof c.sourceOrder === 'number' && c.sourceOrder > 0 ? c.sourceOrder : i + 1,
-    t: Number(c.uploadDate) > 0 ? Number(c.uploadDate) : null }));
-  seq.sort((a, b) => a.order - b.order || a.i - b.i);
-  const dated = seq.filter((r) => r.t != null);
-  if (dated.length >= 2 && (dated[0].t as number) > (dated[dated.length - 1].t as number)) seq.reverse();
-  return seq.map((r, k) => toChapter(r.c, r.i + 1, k + 1)).filter((c): c is SourceChapter => !!c);
+  const seq = rows
+    .map((c, i) => toChapter(c, i + 1, i + 1)) // assigned: a gallery row has no number, and toChapter drops those
+    .filter((c): c is SourceChapter => !!c);
+  return postingSequence(seq).map((c, k) => ({ ...c, number: k + 1,
+    // toChapter names an unnamed row after the number it was given; that was its position, not its place now.
+    title: c.title === `Chapter ${c.number}` ? `Chapter ${k + 1}` : c.title }));
 }
 
 /**
@@ -366,11 +368,27 @@ export function makeSuwayomiAdapter(remote: RemoteSource, gqlRun: Gql = defaultG
         .map((c, i) => toChapter(c, i + 1))
         .filter((c): c is SourceChapter => !!c)
         .sort((a, b) => a.number - b.number);
-      // A single gallery, or the parts of an NSFW gallery, may have no chapter numbers at all.
-      // Assign posting-order numbers only when no usable number exists. Mixed lists and multi-row
-      // SFW lists keep dropping unnumbered notices rather than inventing chapters for them.
+      // A single gallery, or the parts of an NSFW gallery, may have no chapter numbers at all. Assign
+      // posting-order numbers only when no usable number exists. Mixed lists and multi-row SFW lists keep
+      // dropping unnumbered notices rather than inventing chapters for them.
       const rows = list.filter((c) => c?.id != null);
-      if (!out.length && rows.length && (rows.length === 1 || remote.isNsfw)) out = galleryChapters(rows);
+      const unnumbered = !out.length;
+      if (unnumbered && rows.length && (rows.length === 1 || remote.isNsfw)) out = galleryChapters(rows);
+      // GALLERY (#294): the parts of ONE adult gallery -- two rows or more, every one of them unnumbered (numbered
+      // just above) or every one posted as "0", which survives toChapter, so its parts collided on chapter 0. The
+      // mark says these numbers are no more than an order; the numbers themselves stay what they always were here,
+      // because what to do about it depends on the series, which an adapter does not have (lib/numbering.ts): an
+      // add into an empty folder numbers a marked listing by posting order and keeps those numbers, while a series
+      // a library already holds keeps the chapter 0 its file is at. Reintroduce by numbering the parts here: "an
+      // adult gallery already in a library at chapter 0" in galleryNumbering.int.test.ts downloads every one again.
+      // ⚠️ Never one row, and never a safe source. One row at 0, or with no number, is far more often a prologue or
+      // a oneshot than a gallery, and the mark would put the series in posting order for good: its real chapter 1
+      // would be stored as 2. A multi-row SFW list of 0s is as unlike a gallery as a list of -1s. Reintroduce by
+      // marking one row: "a new series whose only row is a prologue" in galleryNumbering.int.test.ts finds it in
+      // posting order.
+      if (remote.isNsfw && rows.length >= 2 && out.length === rows.length && (unnumbered || out.every((c) => c.number === 0))) {
+        Object.defineProperty(out, GALLERY, { value: true });
+      }
       // How many rows toChapter dropped for having no usable number (#115): on the FINAL array, after the sort,
       // so the smoke test can tell "no numbers" from "no chapters". Non-enumerable (types.ts UNNUMBERED).
       const dropped = list.filter((c) => c?.id != null).length - out.length;

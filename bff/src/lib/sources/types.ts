@@ -100,6 +100,19 @@ export const unnumberedOf = (list: unknown): number => {
   return typeof n === 'number' && n > 0 ? n : 0;
 };
 
+/**
+ * Optional adapter metadata on a `listChapters` answer: this listing is the parts of ONE gallery (an artbook's
+ * parts, two rows or more), not numbered chapters. Its numbers carry no meaning beyond their order -- assigned by
+ * the adapter, or the 0 every part was posted as -- and the adapter leaves them as they are. An add into an empty
+ * folder then numbers it by posting order (#294, lib/numbering.ts addNumbering), so the numbers are stored in
+ * series_post_numbers and a part deleted at the source leaves a hole instead of renumbering the rest; from there
+ * the series is numbered so by its stored `numbering`, not by this mark. ⚠️ A series a library already holds is
+ * never renumbered for it, and one row is never marked: a lone row is a prologue as often as a gallery.
+ * Non-enumerable like UNNUMBERED, so spreads and JSON are unaffected.
+ */
+export const GALLERY: unique symbol = Symbol.for('uchiyomi.gallery');
+export const galleryOf = (list: unknown): boolean => (list as { [GALLERY]?: unknown } | null)?.[GALLERY] === true;
+
 export type CreatorField = 'author' | 'artist';
 
 export interface SourceAdapter {

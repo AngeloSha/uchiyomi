@@ -33,7 +33,7 @@
 import { randomBytes } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { q, one, tx } from './db';
-import type { SourceChapter } from './sources/types';
+import { galleryOf, type SourceChapter } from './sources/types';
 import { getSource, withTimeout } from './sources';
 import { budgetFor } from './sources/budget';
 import { isSwAdapterId, SW_PREFIX } from './sources/suwayomi/sources';
@@ -118,7 +118,11 @@ export function numberingFor<T extends SourceChapter>(raw: readonly T[], want: N
   { chapters: T[]; detect: SharedNumbering; titles: TitleNumbering; applied: NumberingMode; assignment?: PostingAssignment<T> } {
   const detect = detectSharedNumbering(raw);
   const titles = detectTitleNumbering(raw);
-  const posting = raw.length > 0 && (want === 'posting_order' || (want === 'auto' && detect.verdict === 'strong'));
+  // A gallery's numbers mean nothing but their order (the adapter says so with GALLERY), so adding one is adding
+  // a posting-ordered series: 1..K stored in series_post_numbers, and a part that goes leaves its hole (#294).
+  // Nobody has a series row here, so nothing is on disk to keep: addNumbering asks that before it follows the mark.
+  const posting = raw.length > 0
+    && (want === 'posting_order' || (want === 'auto' && (detect.verdict === 'strong' || galleryOf(raw))));
   if (!posting) {
     if (raw.length > 0 && (want === 'titles' || (want === 'auto' && titles.verdict === 'strong'))) {
       return { chapters: titleNumbered(raw), detect, titles, applied: 'titles' };
@@ -126,7 +130,21 @@ export function numberingFor<T extends SourceChapter>(raw: readonly T[], want: N
     return { chapters: [...raw], detect, titles, applied: 'source' };
   }
   const assignment = assignPostingNumbers(postingSequence(raw));
-  return { chapters: assignment.numbered, detect, titles, applied: 'posting_order', assignment };
+  return { chapters: galleryNames(raw, assignment.numbered), detect, titles, applied: 'posting_order', assignment };
+}
+
+/**
+ * A gallery's part the source left unnamed is called after the number it was listed under: "Chapter 0" on every
+ * part of an all-zero gallery (the adapter's toChapter). Numbered by posting order, that name would contradict the
+ * number on every part but one -- "Ch. 3 · Chapter 0" -- so it is named for its own number, as the adapter always
+ * named an unnumbered gallery's parts. Only the listing the library sees: series_post_numbers keeps the source's
+ * title, which is what a post is found again by. A named part, and any listing not marked GALLERY, is untouched.
+ * Reintroduce by returning `numbered`: "a new adult gallery posted all at 0" in galleryNumbering.int.test.ts reads
+ * "Chapter 0" on chapter 1.
+ */
+function galleryNames<T extends SourceChapter>(raw: readonly SourceChapter[], numbered: T[]): T[] {
+  if (!galleryOf(raw)) return numbered;
+  return numbered.map((c) => (c.sourceNumber != null && c.title === `Chapter ${c.sourceNumber}` ? { ...c, title: `Chapter ${c.number}` } : c));
 }
 
 const isoOf = (v: unknown): string | null => {
@@ -214,7 +232,7 @@ export async function numberedChapters<T extends SourceChapter>(
     await savePostNumbers(q, ctx.seriesId, ctx.sourceId, a.rows, stored, a.rekeyed)
       .catch((e) => console.warn(`[numbering] ${ctx.seriesId}: the posting numbers were not saved: ${(e as Error)?.message || e}`));
   }
-  return a.numbered;
+  return galleryNames(raw, a.numbered);
 }
 
 /**
@@ -1015,8 +1033,17 @@ export async function addNumbering<T extends SourceChapter>(
   const stored = ctx.existingId ? await storedPosts(ctx.existingId, ctx.sourceId).catch(() => []) : [];
   const books = !!(await one<{ n: number }>(
     'SELECT 1 AS n FROM lib_books b JOIN lib_series s ON s.id = b.series_id WHERE s.folder = $1 LIMIT 1', [ctx.folder]).catch(() => null));
+  // A gallery says its numbers mean nothing but their order (GALLERY), so an add numbers it by posting order and
+  // keeps those numbers in series_post_numbers -- the same as numberingFor -- but only into a folder with no books.
+  // ⚠️ A folder that holds books keeps the numbers its files have, gallery or not. A gallery added before the mark
+  // existed holds its part at chapter 0: following the mark there would send it for a renumber review nobody asked
+  // for, and listing its parts 1..n beside that 0 would fetch them all again. The updater never reads the mark for
+  // the same reason; an admin who wants such a series in posting order asks for it (requestNumbering). A manual
+  // choice on a revived row outranks the mark, as it outranks the detector. Reintroduce by dropping `!books`: "an
+  // adult gallery added back over its chapter 0" in galleryNumbering.int.test.ts finds it waiting for a review.
+  const gallery = galleryOf(raw) && !books && row?.numbering_by !== 'manual';
   const posting = raw.length > 0 && (want === 'posting_order'
-    || (want === 'auto' && (row?.numbering === 'posting_order' || (row?.numbering_by !== 'manual' && detect.verdict === 'strong'))));
+    || (want === 'auto' && (gallery || row?.numbering === 'posting_order' || (row?.numbering_by !== 'manual' && detect.verdict === 'strong'))));
   const kept = { numbering: row?.numbering ?? null, by: row?.numbering_by ?? null };
   if (posting) {
     if (books && (!stored.length || (row?.numbering_source && row.numbering_source !== ctx.sourceId))) {
@@ -1026,7 +1053,7 @@ export async function addNumbering<T extends SourceChapter>(
     }
     const a = assignPostingNumbers(postingSequence(raw), stored);
     return {
-      chapters: a.numbered, applied: 'posting_order', detect,
+      chapters: galleryNames(raw, a.numbered), applied: 'posting_order', detect,
       decision: { numbering: 'posting_order', by: want === 'posting_order' ? 'manual' : (row?.numbering_by ?? 'auto'), source: ctx.sourceId, pending: null, note, rows: a.rows, stored },
     };
   }
