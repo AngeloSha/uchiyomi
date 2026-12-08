@@ -258,16 +258,16 @@ test('an archive past the entry cap is refused before any entry is read', { skip
   assert.deepEqual(leftovers(), []);
 });
 
-test('an archive that inflates past the size cap is refused, however small the download', { skip }, async () => {
-  // A few hundred KB on the wire, past MAX_ARCHIVE_BYTES once inflated: each entry is under the page cap, the sum is
-  // not. Reintroduce by dropping the total: the archive is stored, and rebuilding it holds all of it in memory.
-  const zeros = Buffer.alloc(60 * 1024 * 1024);
+test('a gallery that inflates past 128 MiB is refused, however small the download', { skip }, async () => {
+  // A few hundred KB on the wire and 129 MiB inflated: each entry under the page cap, the sum over MAX_ARCHIVE_BYTES,
+  // which is what bounds the memory a rebuild holds (lib/archiveCaps.ts). Reintroduce the 512 MB cap, or drop the
+  // total: the gallery is stored, and rebuilding it held about three times its size.
+  const zeros = Buffer.alloc(43 * 1024 * 1024);
   const entry = { data: deflateRawSync(zeros), size: zeros.length, crc: crc32(zeros) };
   assert.ok(entry.size <= MAX_PAGE_BYTES, 'premise: every entry alone is a legal page');
-  const n = Math.floor(MAX_ARCHIVE_BYTES / entry.size) + 1;
-  const bomb = rawZip(Array.from({ length: n }, (_, i) => ({ name: `${i}.png`, deflated: entry })));
+  const bomb = rawZip(Array.from({ length: 3 }, (_, i) => ({ name: `${i}.png`, deflated: entry })));
   assert.ok(bomb.length < 1024 * 1024, 'premise: the download itself is small');
-  await assert.rejects(() => fetchHostile('bomb', bomb), chapterFailure(/MiB uncompressed/));
+  await assert.rejects(() => fetchHostile('bomb', bomb), chapterFailure(/128 MiB uncompressed/));
   assert.equal(existsSync(stored('bomb')), false);
   assert.deepEqual(leftovers(), []);
 });
@@ -308,6 +308,7 @@ test('a normal archive keeps every page under its own name, with one ComicInfo: 
   assert.ok(zip.readFile('頁3.png')!.equals(PIXEL), 'page bytes are kept as they were');
   assert.equal(zip.readAsText('notes.txt'), 'hello');
   assert.equal(zip.readAsText('api.json'), API);
+  assert.equal(zip.getEntry('001.png')!.header.method, 0, 'a page is stored, not deflated a second time');
   const xml = zip.readAsText('ComicInfo.xml');
   assert.match(xml, /<PageCount>3<\/PageCount>/);
   assert.match(xml, /<Series>Secret<\/Series>/);

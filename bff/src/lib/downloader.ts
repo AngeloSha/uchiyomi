@@ -913,12 +913,15 @@ async function fetchArchive(
 
     // Each entry inflated with a byte count, and the archive's total held to MAX_ARCHIVE_BYTES as it inflates, not
     // only as declared: the most this ever holds is that, plus what adm-zip makes of it (archiveCaps.ts).
+    //
+    // Stored, not deflated again. The site's pages are images, already compressed: deflating them gains nothing and
+    // toBuffer does it synchronously, so a 120 MiB gallery held the event loop for 2.5 s (140 ms stored, measured).
     const zip = new AdmZip();
     let bytes = 0;
     for (const name of site.names) {
       const data = await site.read(name, MAX_ARCHIVE_BYTES - bytes);
       bytes += data.length;
-      zip.addFile(name, data);
+      zip.addFile(name, data).header.method = 0;
     }
     for (const s of sidecars) zip.addFile(s.name, s.data);
     await site.close();
