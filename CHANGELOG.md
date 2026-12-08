@@ -1,5 +1,41 @@
 # Changelog
 
+## v0.111.0 — 2026-12-08
+
+**MangaDex covers load again, a page turn can be instant, a zoomed webtoon pans sideways, a chapter downloaded during a library scan shows up at once, and source packs get settings of their own, an Auto Update switch and whole-archive chapters.**
+
+### Reader
+
+- A switch in the reader's settings turns the page-turn animation off, so every turn and column step jumps straight there ([#462](https://github.com/AngeloSha/uchiyomi/pull/462), **harshbhx**, for [#461](https://github.com/AngeloSha/uchiyomi/issues/461) by **Lrdnykon**). It stays on unless you switch it off, and e-ink still always jumps.
+- A zoomed webtoon column can be dragged sideways with a finger, not only up and down ([#496](https://github.com/AngeloSha/uchiyomi/pull/496), **ziubelluu**).
+
+### Library
+
+- A chapter downloaded while a library scan is running is indexed straight away. It could wait as "on disk but not in the library" until the next full scan ([#469](https://github.com/AngeloSha/uchiyomi/pull/469), **Baine**).
+- An adult gallery whose posts are all numbered 0 is numbered 1, 2, 3… by posting order when it is added, and keeps those numbers as parts come and go ([#470](https://github.com/AngeloSha/uchiyomi/pull/470), **Baine**). A single post is never taken for a gallery, and series already in your library keep their numbers.
+- The Edit details genre box no longer offers the same genre twice in different spellings, and adding a known genre uses your library's spelling ([#503](https://github.com/AngeloSha/uchiyomi/pull/503), **Calvin-Davidson**).
+
+### Sources
+
+- MangaDex covers load again: its image server had started refusing the browser user-agent sent with them ([#475](https://github.com/AngeloSha/uchiyomi/pull/475), **Baine**).
+- A source pack can declare settings an admin fills in on its sheet (secrets are stored sealed), and every pack source has an **Auto Update** switch that keeps unattended updates off it ([#481](https://github.com/AngeloSha/uchiyomi/pull/481), **Baine**).
+- A source pack can hand over a chapter as the site's own archive. It is checked before anything is stored: at most 2,000 entries and 128 MiB, plain file names only, no links ([#477](https://github.com/AngeloSha/uchiyomi/pull/477), **Baine**).
+- A source pack can fetch through an HTTP proxy of its choosing ([#482](https://github.com/AngeloSha/uchiyomi/pull/482), **Baine**).
+
+### Admin
+
+- Stats, Health's source counts, the Art tab and the Libraries dialog stop walking the whole library on every request, and the Art tab loads in pages ([#471](https://github.com/AngeloSha/uchiyomi/pull/471), **Baine**).
+
+### Faster on phones
+
+- Offline badges read the downloads store once per page, and Home refetches only after a scan ran ([#476](https://github.com/AngeloSha/uchiyomi/pull/476), **MiguelLopesDel**). Keep reading moves as soon as a chapter's progress is saved.
+
+### Upgrading
+
+- The embedded database is sized to its machine instead of Postgres's toy defaults ([#472](https://github.com/AngeloSha/uchiyomi/pull/472), **Baine**): `shared_buffers` a quarter of the memory (the container's limit when it has one; 128MB–1GB), `effective_cache_size` half (512MB–4GB), `work_mem` an eighth of `/dev/shm` (4–32MB). `PG_SHARED_BUFFERS`, `PG_WORK_MEM` and `PG_EFFECTIVE_CACHE_SIZE` pin them, and they win over the same settings in the data directory's `postgresql.conf`. See [CONFIGURATION](docs/CONFIGURATION.md).
+- Failed-attempt limits trip one attempt earlier, with the rate-limit security fix in the server's dependency updates: after ten bad Komga API keys from one address, that address waits out the window even with a good key.
+- Two additive migrations (a column and a table); nothing is rewritten. The Umbrel package pins the published v0.110.0. Dependency updates for the server, web app and desktop app are included (Next.js 16.5, Electron 45.6, web-push 4).
+
 ## v0.110.0 — 2026-12-06
 
 **Health stops flagging web comics whose chapters are always one image, a double spread zooms as one picture, Discover's Newest wall keeps going past page 5, and a blocked group's chapters can be removed for good.**
