@@ -49,7 +49,7 @@ export const fileableChapters = (list: SourceChapter[]): SourceChapter[] => {
   const dropped = unnumberedOf(list) + list.length - out.length;
   if (dropped > 0) Object.defineProperty(out, UNNUMBERED, { value: dropped });
   // Same for GALLERY (lib/sources/types.ts): the add numbers a gallery by posting order, and losing the mark
-  // here would number it by its adapter-assigned 1..n as if the source had said so.
+  // here would add it by its adapter-assigned 1..n, or with every part at 0, as if the source had said so.
   if (galleryOf(list)) Object.defineProperty(out, GALLERY, { value: true });
   return out;
 };

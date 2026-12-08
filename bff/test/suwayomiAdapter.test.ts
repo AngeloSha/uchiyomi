@@ -548,11 +548,13 @@ test('gallery numbering preserves existing handling: a numbered list, and a mult
   assert.deepEqual(await sfw.listChapters('5'), []);
 });
 
-test('a gallery posted as chapter 0 is one gallery, numbered by order and marked GALLERY (#294)', async () => {
-  // Reintroduce by dropping the `zeroed` half of the branch: three rows all called 0 reach the library as one
-  // chapter 0 apiece, and the add numbers them 0,0,0 -- not 1,2,3 -- because the source number is "usable".
+test('the parts of an adult gallery posted as chapter 0 are marked GALLERY, and keep the numbers the source gave (#294)', async () => {
+  // Reintroduce by dropping the all-zero half of the mark: three parts all called 0 are added as one chapter 0 and two
+  // versions of it that never download. By numbering them 1..n here instead: a series a library holds at chapter 0
+  // lists 1..n beside it and fetches every part again ("an adult gallery already in a library" in
+  // galleryNumbering.int.test.ts) -- the add numbers a marked listing, lib/numbering.ts, where the series is known.
   const { makeSuwayomiAdapter } = await load();
-  const { galleryOf } = await import('../src/lib/sources/types');
+  const { galleryOf, unnumberedOf } = await import('../src/lib/sources/types');
   const zero = makeSuwayomiAdapter({ ...LOCAL, isNsfw: true }, fakeGql({
     fetchChapters: { fetchMangaAndChapters: { manga: { sourceId: String(LOCAL.id) }, chapters: [
       { id: 12, chapterNumber: 0, sourceOrder: 2, uploadDate: '1700000200000', pageCount: 6 },
@@ -560,9 +562,18 @@ test('a gallery posted as chapter 0 is one gallery, numbered by order and marked
     ] } },
   }));
   const rows = await zero.listChapters('5');
-  assert.deepEqual(rows.map((c) => [c.sourceId, c.number, c.title]), [['11', 1, 'Chapter 1'], ['12', 2, 'Chapter 2']]);
+  assert.deepEqual(rows.map((c) => [c.sourceId, c.number, c.order]), [['12', 0, 2], ['11', 0, 1]]);
   assert.equal(galleryOf(rows), true);
-  // One row is not: "one row is never a gallery" below.
+  assert.equal(unnumberedOf(rows), 0);
+  // An adult gallery's unnumbered parts are numbered 1..n here, as they always were, and marked too.
+  const parts = makeSuwayomiAdapter({ ...LOCAL, isNsfw: true }, fakeGql({
+    fetchChapters: { fetchMangaAndChapters: { manga: { sourceId: String(LOCAL.id) }, chapters: [
+      { id: 52, chapterNumber: -1, sourceOrder: 2 }, { id: 51, chapterNumber: -1, sourceOrder: 1 },
+    ] } },
+  }));
+  const p = await parts.listChapters('5');
+  assert.deepEqual(p.map((c) => [c.sourceId, c.number, c.title]), [['51', 1, 'Chapter 1'], ['52', 2, 'Chapter 2']]);
+  assert.equal(galleryOf(p), true);
 });
 
 test('one row is never a gallery, and neither is a safe source\'s list of 0s', async () => {

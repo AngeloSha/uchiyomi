@@ -1,9 +1,11 @@
 // Galleries (#294) against a real library: the real Suwayomi adapter over an in-process engine, the add route and the
 // sweep. galleryNumbering.test.ts holds the pure half.
 //
-// One row is never a gallery. A prologue at 0, or with no number, is added by the source's numbers, so the real
-// chapter 1 is stored as 1 when it comes, not as 2; and a series a library already holds at chapter 0 keeps it
-// there, so the first sweep after an upgrade fetches nothing again under a new number.
+// A listing marked GALLERY -- two or more rows of an adult extension, every one unnumbered or every one posted as 0 --
+// is added as a posting-ordered series, 1..n kept in series_post_numbers. The mark changes nothing for a series
+// already in a library: its parts stay where its files are (chapter 0), so the first sweep after an upgrade fetches
+// nothing again under a new number. And one row is never a gallery: a prologue at 0, or with no number, is added by
+// the source's numbers, so the real chapter 1 is stored as 1 when it comes, not as 2.
 //
 // Skipped automatically unless TEST_DATABASE_URL is set.
 import test, { before, after } from 'node:test';
@@ -151,6 +153,37 @@ test('a series already in a library whose one chapter is numbered 0 keeps it the
   assert.deepEqual(await numberingOf(id), { numbering: null, numbering_pending: null });
 });
 
+test('an adult gallery already in a library at chapter 0 is not fetched again as chapters 1 to n', { skip }, async () => {
+  // Reintroduce by numbering the parts 1..n in the adapter (galleryChapters for an all-zero listing, as #470 first did):
+  // the sweep lists 1, 2, 3 beside the 0 on disk and downloads every part again.
+  mangas.set(102, { title: 'Old Gallery', rows: [row(1023, 0, 3), row(1022, 0, 2), row(1021, 0, 1)] });
+  const id = 's_gal_old';
+  const folder = await seedHeld(id, ADULT, ADULT_NAME, 102);
+  pagesAsked = 0;
+  const r = await updater.updateSeries(id, 5);
+  assert.equal(r.outcome, 'ok', JSON.stringify(r));
+  assert.equal(r.added, 0);
+  assert.equal(pagesAsked, 0, 'no part was downloaded under a new number');
+  assert.deepEqual(await listed(id), [0], 'no rows at 1..n beside chapter 0');
+  for (const n of [1, 2, 3]) assert.equal(existsSync(join(DL, folder, `Chapter ${n}.cbz`)), false, `Chapter ${n}.cbz`);
+  assert.deepEqual(await storedPosts(id), [], 'and no posting numbers stored for it');
+  assert.deepEqual(await numberingOf(id), { numbering: null, numbering_pending: null }, 'its numbering is left as it was');
+});
+
+test('an adult gallery added back over its chapter 0 keeps it, and is not sent for review', { skip }, async () => {
+  // Reintroduce by honouring the mark over a folder that holds books (drop `!books` from addNumbering's gallery): the
+  // series comes back waiting for a renumber review it never asked for, listing nothing it can fetch.
+  mangas.set(103, { title: 'Removed Gallery', rows: [row(1032, 0, 2), row(1031, 0, 1)] });
+  const id = 's_gal_back';
+  await seedHeld(id, ADULT, ADULT_NAME, 103, { removed: true });
+  const r = await add(ADULT, 103);
+  assert.equal(r.statusCode, 200, r.body);
+  assert.equal(r.json().seriesId, id, 'PREMISE: the removed row is the one brought back');
+  assert.deepEqual(await numberingOf(id), { numbering: null, numbering_pending: null });
+  assert.deepEqual(await listed(id), [0], 'listed as its file is numbered');
+  assert.deepEqual(await storedPosts(id), []);
+});
+
 test('a new series whose only row is a prologue is added by the source\'s numbers, so its chapter 1 is stored as 1', { skip }, async () => {
   // Reintroduce by marking a one-row listing GALLERY (`rows.length >= 1` in the adapter's gate): the adult prologue is
   // added in posting order for good, it becomes 1 and the real chapter 1 is stored as 2.
@@ -178,4 +211,36 @@ test('a new series whose only row is a prologue is added by the source\'s number
     assert.equal(u.outcome, 'ok', JSON.stringify(u));
     assert.deepEqual(await listed(id), [0, 1], `${name} ${manga}: chapter 1 is chapter 1`);
   }
+});
+
+test('a new adult gallery posted all at 0 is numbered 1 to n by posting order, and keeps those numbers', { skip }, async () => {
+  // The intent of #470. Reintroduce by dropping the mark (no GALLERY in the adapter): the add lists one chapter 0 and the
+  // other parts are versions of it that never download.
+  // Listed newest first, as an engine that counts from the top answers; unnamed, as the engine sends a bare gallery.
+  mangas.set(107, { title: 'New Gallery', rows: [row(1073, 0, 3), row(1072, 0, 2), row(1071, 0, 1)] });
+  const d = await app.inject({ method: 'GET', url: `/api/sources/detail?source=sw:${ADULT}&sourceId=107`, headers: { authorization: token } });
+  assert.equal(d.statusCode, 200, d.body);
+  const detail = d.json();
+  assert.deepEqual({ count: detail.count, first: detail.first, last: detail.last }, { count: 3, first: 1, last: 3 }, 'the dialog counts the parts');
+  assert.equal(detail.numbering.applied, 'posting_order');
+  assert.deepEqual(detail.numbering.biggest, { number: 0, posts: 3 }, 'and says why: three posts all numbered 0');
+  assert.deepEqual(detail.numbering.alt, { count: 1, first: 0, last: 0 }, 'the source\'s own reading, for the switch');
+
+  const r = await add(ADULT, 107);
+  assert.equal(r.statusCode, 200, r.body);
+  const id = r.json().seriesId;
+  assert.deepEqual(await numberingOf(id), { numbering: 'posting_order', numbering_pending: null });
+  assert.deepEqual(await storedPosts(id), [['1071', 1, false], ['1072', 2, false], ['1073', 3, false]], 'oldest first, kept');
+  const rows = await q('SELECT number::float8 AS n, copies FROM series_listing WHERE series_id = $1 ORDER BY number', [id]);
+  assert.deepEqual(rows.map((x: any) => [Number(x.n), x.copies.length, x.copies[0]?.title]),
+    [[1, 1, 'Chapter 1'], [2, 1, 'Chapter 2'], [3, 1, 'Chapter 3']], 'one post per number, each named for its own number');
+
+  // The source deletes the second part and posts a fourth: the others keep their numbers and the second leaves a hole.
+  mangas.get(107)!.rows = [row(1074, 0, 3), row(1073, 0, 2), row(1071, 0, 1)];
+  const u = await updater.updateSeries(id, 5);
+  assert.equal(u.outcome, 'ok', JSON.stringify(u));
+  assert.deepEqual(await listed(id), [1, 3, 4]);
+  assert.deepEqual(await storedPosts(id), [['1071', 1, false], ['1072', 2, true], ['1073', 3, false], ['1074', 4, false]]);
+  const named = await q('SELECT number::float8 AS n, copies FROM series_listing WHERE series_id = $1 AND number = 4', [id]);
+  assert.equal(named[0]?.copies?.[0]?.title, 'Chapter 4', 'a part numbered by the sweep is named for its number too');
 });

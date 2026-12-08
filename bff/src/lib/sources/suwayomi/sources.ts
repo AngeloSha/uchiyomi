@@ -375,16 +375,18 @@ export function makeSuwayomiAdapter(remote: RemoteSource, gqlRun: Gql = defaultG
       const unnumbered = !out.length;
       if (unnumbered && rows.length && (rows.length === 1 || remote.isNsfw)) out = galleryChapters(rows);
       // GALLERY (#294): the parts of ONE adult gallery -- two rows or more, every one of them unnumbered (numbered
-      // just above) or every one posted as "0", which survives toChapter, so its parts collided on chapter 0 until
-      // they are numbered here too. The mark tells the add to store posting numbers (lib/numbering.ts).
+      // just above) or every one posted as "0", which survives toChapter, so its parts collided on chapter 0. The
+      // mark says these numbers are no more than an order; the numbers themselves stay what they always were here,
+      // because what to do about it depends on the series, which an adapter does not have (lib/numbering.ts): an
+      // add into an empty folder numbers a marked listing by posting order and keeps those numbers, while a series
+      // a library already holds keeps the chapter 0 its file is at. Reintroduce by numbering the parts here: "an
+      // adult gallery already in a library at chapter 0" in galleryNumbering.int.test.ts downloads every one again.
       // ⚠️ Never one row, and never a safe source. One row at 0, or with no number, is far more often a prologue or
-      // a oneshot than a gallery: the mark would put the series in posting order for good, so its real chapter 1
-      // would be stored as 2, and a series a library already holds at chapter 0 would list it as 1 and fetch the
-      // same post again. A multi-row SFW list of 0s is as unlike a gallery as a list of -1s. Reintroduce by marking
-      // one row: "a new series whose only row is a prologue" in galleryNumbering.int.test.ts finds it in posting order.
-      const zeroed = out.length === rows.length && out.every((c) => c.number === 0);
-      if (remote.isNsfw && rows.length >= 2 && (unnumbered || zeroed)) {
-        if (zeroed) out = galleryChapters(rows);
+      // a oneshot than a gallery, and the mark would put the series in posting order for good: its real chapter 1
+      // would be stored as 2. A multi-row SFW list of 0s is as unlike a gallery as a list of -1s. Reintroduce by
+      // marking one row: "a new series whose only row is a prologue" in galleryNumbering.int.test.ts finds it in
+      // posting order.
+      if (remote.isNsfw && rows.length >= 2 && out.length === rows.length && (unnumbered || out.every((c) => c.number === 0))) {
         Object.defineProperty(out, GALLERY, { value: true });
       }
       // How many rows toChapter dropped for having no usable number (#115): on the FINAL array, after the sort,
