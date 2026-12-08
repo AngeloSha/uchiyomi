@@ -178,12 +178,14 @@ mem_mb="$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo 2>/dev/null)
 case "$mem_mb" in ''|*[!0-9]*) mem_mb=2048 ;; esac
 # ⚠️ /proc/meminfo is the host's. A container started with a memory limit would size shared_buffers from the
 # host's RAM and be OOM-killed once the cache fills, so the cgroup's limit (v2, then v1) wins when it is lower.
-lim="$(cat /sys/fs/cgroup/memory.max 2>/dev/null || cat /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null)"
-case "$lim" in ''|*[!0-9]*) ;; *) [ $((lim / 1048576)) -lt "$mem_mb" ] && mem_mb=$((lim / 1048576)) ;; esac
+# ⚠️ `|| true` and an `if`, never a bare failing read or `&&`: this script runs under `set -e`, and a host with neither
+# file (no cgroup namespace, or an unusual runtime) would otherwise stop the container before Postgres starts.
+lim="$(cat /sys/fs/cgroup/memory.max 2>/dev/null || cat /sys/fs/cgroup/memory/memory.limit_in_bytes 2>/dev/null || true)"
+case "$lim" in ''|*[!0-9]*) ;; *) if [ $((lim / 1048576)) -lt "$mem_mb" ]; then mem_mb=$((lim / 1048576)); fi ;; esac
 # ⚠️ A parallel hash join keeps up to work_mem x hash_mem_multiplier (2) per participant (3) in /dev/shm, and
 # Docker's default /dev/shm is 64MB: at 32MB a big join fails with "could not resize shared memory segment".
 # work_mem stays within an eighth of /dev/shm unless the operator pins it.
-shm_mb="$(df -Pm /dev/shm 2>/dev/null | awk 'NR==2 { print $2 }')"
+shm_mb="$(df -Pm /dev/shm 2>/dev/null | awk 'NR==2 { print $2 }' || true)"
 case "$shm_mb" in ''|*[!0-9]*) shm_mb=64 ;; esac
 PG_SHARED_BUFFERS="${PG_SHARED_BUFFERS:-$(clamp_mb $((mem_mb / 4)) 128 1024)MB}"
 PG_WORK_MEM="${PG_WORK_MEM:-$(clamp_mb $((shm_mb / 8)) 4 32)MB}"
