@@ -29,7 +29,11 @@ const SOURCE_ID = /^[^\s<>"/]{1,200}$/;
 
 const refusal = (error: string, said: Part) => ({ error, message: said.text, messageSaid: saidOf(said) });
 
-/** The one preference the server owns: every pack has it, whether its file declares settings or not. */
+/**
+ * The one preference the server owns: every pack has it, whether its file declares settings or not. ⚠️ These English
+ * words are the API's: the web sheet words this switch itself, by its key, in the reader's language (web
+ * lib/sourcePrefs.ts prefWords). Changing them here changes no screen.
+ */
 const autoPref = (on: boolean) => ({
   key: AUTO_UPDATE_KEY,
   type: 'switch' as const,

@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ru",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4832
+    "strings": 4834
   },
   "1 check found something": "1 проверка нашла проблему",
   "1 member": "1 участник",
@@ -4835,5 +4835,7 @@
   "These settings belong to this source. A setting left unset falls back to the pack’s own configuration.": "Эти настройки принадлежат этому источнику. Незаданная настройка берётся из собственной конфигурации пакета.",
   "Stored. Enter a new value to replace it.": "Сохранено. Введите новое значение, чтобы заменить его.",
   "The stored value could not be read. Enter it again.": "Не удалось прочитать сохранённое значение. Введите его снова.",
-  "Could not load these settings.": "Не удалось загрузить эти настройки."
+  "Could not load these settings.": "Не удалось загрузить эти настройки.",
+  "Auto Update?": "Обновлять автоматически?",
+  "Let the nightly sweep fetch new chapters from this source.": "Разрешить ночному обходу глав загружать новые главы из этого источника."
 }

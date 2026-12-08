@@ -38,8 +38,8 @@ import { Switch } from '@/components/Switch';
 import { useToast } from '@/components/Toast';
 import { errorNoticeOf } from '@/components/ConfirmDialog';
 import {
-  needsRenumberConfirm, prefControl, prefErrorText, prefSummary, toggleChoice,
-  type PrefValue, type PrefWriteAnswer, type SourcePref, type SourcePrefsAnswer,
+  needsRenumberConfirm, prefControl, prefErrorText, prefWords, toggleChoice,
+  type PrefsKind, type PrefValue, type PrefWriteAnswer, type SourcePref, type SourcePrefsAnswer,
 } from '@/lib/sourcePrefs';
 import { joinSentences, sentenceGap } from '@/lib/jobs';
 import { extSourceOptionLabel, sourcesAreSites } from '@/lib/extensions';
@@ -51,7 +51,6 @@ export type SettingsTarget = { sourceId: string; name?: string } | { pkgName: st
 interface Pending { pref: SourcePref; value: PrefValue }
 
 /** Where a kind's settings live: an extension's under its engine, a pack's under its source id. */
-export type PrefsKind = 'extension' | 'pack';
 const prefsBase = (kind: PrefsKind) => (kind === 'pack' ? '/api/admin/sources' : '/api/admin/extensions/sources');
 
 /** One source's settings, as both the sheet below and an extension's sheet read them. */
@@ -199,14 +198,15 @@ export function ExtensionSettingsBody({ sourceId, onSourceId, note = false, kind
       <div className="divide-y divide-ink-800/70" data-ext-settings>
         {prefs.map((p) => {
           const control = prefControl(p);
-          const summary = prefSummary(p);
+          // A pack's Auto Update is the server's switch, worded here in the reader's language (lib/sourcePrefs.ts).
+          const { title, summary } = prefWords(p, kind);
           const busy = saving === p.key;
           const off = !p.enabled || busy || !!pending;
           return (
             <div key={p.key} className="py-3" data-pref={p.key}>
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <p className="text-sm text-fog-100">{p.title || p.key}</p>
+                  <p className="text-sm text-fog-100">{title}</p>
                   {summary && <p className="mt-0.5 text-[11px] leading-relaxed text-fog-500">{summary}</p>}
                   {!p.enabled && <p className="mt-0.5 text-[11px] text-fog-600">{tr('Not available in this version of the extension.')}</p>}
                   {p.set && kind === 'pack' && (
@@ -217,11 +217,11 @@ export function ExtensionSettingsBody({ sourceId, onSourceId, note = false, kind
                   )}
                 </div>
                 {control === 'switch' && (
-                  <Switch on={p.value === true} disabled={off} label={p.title || p.key} onChange={(v) => change(p, v)} />
+                  <Switch on={p.value === true} disabled={off} label={title} onChange={(v) => change(p, v)} />
                 )}
               </div>
               {control === 'select' && (
-                <select value={typeof p.value === 'string' ? p.value : ''} disabled={off} aria-label={p.title || p.key}
+                <select value={typeof p.value === 'string' ? p.value : ''} disabled={off} aria-label={title}
                   onChange={(e) => change(p, e.target.value)} className="field mt-2">
                   {typeof p.value !== 'string' && <option value="" disabled>{tr('Not set')}</option>}
                   {(p.entryValues ?? []).map((v, i) => <option key={v} value={v}>{p.entries?.[i] ?? v}</option>)}
@@ -229,7 +229,7 @@ export function ExtensionSettingsBody({ sourceId, onSourceId, note = false, kind
               )}
               {control === 'checks' && (
                 <fieldset className="mt-2 space-y-1.5" disabled={off}>
-                  <legend className="sr-only">{p.dialogTitle || p.title || p.key}</legend>
+                  <legend className="sr-only">{p.dialogTitle || title}</legend>
                   {(p.entryValues ?? []).map((v, i) => (
                     <label key={v} className="flex items-center gap-2 text-xs text-fog-200">
                       <input type="checkbox" className="h-4 w-4 accent-[rgb(var(--accent))]"
@@ -247,7 +247,7 @@ export function ExtensionSettingsBody({ sourceId, onSourceId, note = false, kind
                   <div className="mt-2">
                     {p.dialogMessage && <p className="mb-1 text-[11px] text-fog-500">{p.dialogMessage}</p>}
                     <div className="flex gap-2">
-                      <input value={draft} disabled={off} aria-label={p.dialogTitle || p.title || p.key}
+                      <input value={draft} disabled={off} aria-label={p.dialogTitle || title}
                         maxLength={kind === 'pack' ? 4096 : 2000}
                         type={p.secret ? 'password' : 'text'}
                         placeholder={p.unreadable ? tr('The stored value could not be read. Enter it again.')

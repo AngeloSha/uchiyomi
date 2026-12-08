@@ -15,7 +15,13 @@ import {
   CHECKING_NOW, addNoticeHeading, addNumberingView, noticeKind, numberingOutcome, planCounts, planErrorText, numLabel, pendingLine, refusalText,
   titlesLine, type DetailNumbering, type NumberingSummary, type RenumberPlan,
 } from '../lib/numbering';
-import { prefControl, prefErrorText, prefSummary, toggleChoice, needsRenumberConfirm, entryLabel, extensionSettingsHref } from '../lib/sourcePrefs';
+import {
+  prefControl, prefErrorText, prefSummary, prefWords, toggleChoice, needsRenumberConfirm, entryLabel, extensionSettingsHref,
+  type SourcePref, type SourcePrefsAnswer,
+} from '../lib/sourcePrefs';
+import { setActiveDict } from '../lib/i18n';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ExtensionSettingsBody } from '../components/ExtensionSettings';
 import { copyTitlesDiffer, postsShareNumber, normCopyTitle } from '../lib/versions';
 
 // Under tsx the components compile to the classic `React.createElement`, looked up as a global.
@@ -369,6 +375,43 @@ test('the settings sheet writes by key, warns in the row, and asks its second wo
   assert.match(src, /\{tr\('Settings for'\)\}<\/span>\s*<select [^\n]*data-ext-settings-for>/, 'the language picker does not say it picks whose settings these are');
   assert.match(src, /sites \? tr\('Each source keeps its own settings\.'\) : tr\('Each language keeps its own settings\.'\)/);
   assert.doesNotMatch(src, /tr\('Source'\)/, 'the settings picker is labelled "Source" again');
+});
+
+test('a source pack\'s Auto Update switch is in the reader\'s language; the pack\'s own settings are as it sent them', () => {
+  // The server owns this switch and sends its words in English (bff routes/sourceSettings.ts autoPref), so a sheet
+  // drawing `p.title` read "Auto Update?" in all eight languages. Reintroduce by drawing the row's title from
+  // `p.title || p.key` again: the German below reads "Auto Update?".
+  const row = (key: string, type: SourcePref['type'], title: string, summary: string, value: SourcePref['value']): SourcePref => ({
+    key, type, title, summary, visible: true, enabled: true, value, default: value, numbering: false, secret: false, set: false, unreadable: false,
+  });
+  const auto = row('autoUpdate', 'switch', 'Auto Update?', 'Let the nightly sweep fetch new chapters from this source.', true);
+  const own = row('UA', 'text', 'User agent', 'Sent with every request.', 'Mozilla');
+  const answer: SourcePrefsAnswer = {
+    source: { id: 'pack-x', name: 'Pack X', lang: 'en', pkgName: null, extensionName: null },
+    siblings: [], preferences: [auto, own], usedBy: 0, renumbers: 0,
+  };
+  setActiveDict({
+    'Auto Update?': 'Automatisch aktualisieren?',
+    'Let the nightly sweep fetch new chapters from this source.': 'Lass den nächtlichen Kapiteldurchlauf neue Kapitel von dieser Quelle holen.',
+  });
+  try {
+    const qc = new QueryClient();
+    qc.setQueryData(['source-prefs', 'pack', 'pack-x'], answer);
+    const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: qc },
+      createElement(ExtensionSettingsBody, { sourceId: 'pack-x', onSourceId: () => {}, kind: 'pack' })));
+    assert.match(html, /<p class="[^"]*">Automatisch aktualisieren\?<\/p>/, 'the switch\'s title is not translated');
+    assert.match(html, /Lass den nächtlichen Kapiteldurchlauf/, 'the switch\'s summary is not translated');
+    assert.match(html, /aria-label="Automatisch aktualisieren\?"/, 'the switch is announced in English');
+    assert.doesNotMatch(html, /Auto Update\?|Let the nightly sweep/, 'the server\'s English words are on the sheet');
+    // A pack's own setting is the pack's words, shown as sent, like an extension's.
+    assert.match(html, /User agent/);
+    assert.match(html, /Sent with every request\./);
+    // Only a pack's: an extension's own setting that happens to be keyed `autoUpdate` is the extension's.
+    assert.equal(prefWords(auto, 'extension').title, 'Auto Update?');
+    assert.equal(prefWords(auto, 'pack').title, 'Automatisch aktualisieren?');
+  } finally {
+    setActiveDict({});
+  }
 });
 
 test("the plan sheet's title wraps onto a second line rather than being cut", () => {
