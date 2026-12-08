@@ -62,7 +62,7 @@ const named = (ev: CloudflareEvidence[]) => ({ names: ev.slice(0, 5).map((e) => 
 const titled = (p: Part) => ({ title: p.text, titleSaid: saidOf(p) });
 
 /** The engine's image at a version: what each platform's step names, never translated (it is a parameter). */
-export const engineImage = (version: string) => `ghcr.io/suwayomi/suwayomi-server:${version}`;
+export const engineImage = (version: string) => `ghcr.io/angelosha/uchiyomi:engine-${version}`;
 /** The engine's service in every shipped compose file, and its container on Unraid and CasaOS. */
 const SERVICE = 'uchiyomi-suwayomi';
 /** Where the Unraid template and the CasaOS add-on keep the engine's data (templates/, deploy/casaos/). */

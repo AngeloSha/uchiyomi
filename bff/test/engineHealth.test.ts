@@ -296,7 +296,7 @@ test('a refusal is Not compatible, never Not answering: one finding quotes the e
   // Newer than tested: update Uchiyomi, or go back -- and only ever with a backup.
   assert.match(f.detail, /The engine is newer than this Uchiyomi\. Update Uchiyomi; until a release supports this engine, v2\.3\.2243 is the version that works\./);
   assert.match(f.detail, /Back up the engine’s data first/);
-  assert.match(f.detail, /In docker-compose\.yml, set the engine’s image to ghcr\.io\/suwayomi\/suwayomi-server:v2\.3\.2243, then run docker compose up -d uchiyomi-suwayomi\./);
+  assert.match(f.detail, /In docker-compose\.yml, set the engine’s image to ghcr\.io\/angelosha\/uchiyomi:engine-v2\.3\.2243, then run docker compose up -d uchiyomi-suwayomi\./);
   assert.match(c.note ?? '', /Restarting it does not help/);
   // The version row comes along for a newer engine, as a greyed line that says going back needs a backup.
   const v = c.items.find((i) => i.title === 'Engine version');
@@ -319,12 +319,12 @@ test('each platform gets its own step, with the image, service and path as param
   // Reintroduce one step for all (stepOther everywhere): Unraid's names no Repository field and no appdata folder.
   const { extensionEngine } = await import('../src/lib/engineHealth');
   const step = (platform: Deps['platform']) => findings(extensionEngine(base({ state: 'incompatible', version: 'v2.2.2100', refused: REFUSED, platform }))!)[0];
-  const image = 'ghcr.io/suwayomi/suwayomi-server:v2.3.2243';
+  const image = 'ghcr.io/angelosha/uchiyomi:engine-v2.3.2243';
   const compose = step('compose');
   assert.match(compose.detail, /docker compose up -d uchiyomi-suwayomi/);
-  assert.match(step('unraid').detail, /On the Docker tab, edit uchiyomi-suwayomi, set its Repository to ghcr\.io\/suwayomi\/suwayomi-server:v2\.3\.2243 and apply\. Its data stays in \/mnt\/user\/appdata\/uchiyomi-suwayomi\./);
-  assert.match(step('casaos').detail, /In CasaOS, edit the uchiyomi-suwayomi app, set its image to ghcr\.io\/suwayomi\/suwayomi-server:v2\.3\.2243 and save\. Its data stays in \/DATA\/AppData\/uchiyomi-suwayomi\./);
-  assert.match(step('unknown').detail, /Run ghcr\.io\/suwayomi\/suwayomi-server:v2\.3\.2243 in place of the engine you have, on the same data\./);
+  assert.match(step('unraid').detail, /On the Docker tab, edit uchiyomi-suwayomi, set its Repository to ghcr\.io\/angelosha\/uchiyomi:engine-v2\.3\.2243 and apply\. Its data stays in \/mnt\/user\/appdata\/uchiyomi-suwayomi\./);
+  assert.match(step('casaos').detail, /In CasaOS, edit the uchiyomi-suwayomi app, set its image to ghcr\.io\/angelosha\/uchiyomi:engine-v2\.3\.2243 and save\. Its data stays in \/DATA\/AppData\/uchiyomi-suwayomi\./);
+  assert.match(step('unknown').detail, /Run ghcr\.io\/angelosha\/uchiyomi:engine-v2\.3\.2243 in place of the engine you have, on the same data\./);
   const desk = step('desktop');
   assert.match(desk.detail, /Quit and reopen Uchiyomi\. If Admin → Sources then offers to download the extension engine, download it/);
   assert.doesNotMatch(desk.detail, /docker|compose|container|ghcr/i, 'a desktop is sent to Docker');

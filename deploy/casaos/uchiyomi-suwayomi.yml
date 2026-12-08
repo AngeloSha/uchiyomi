@@ -23,7 +23,7 @@ services:
   uchiyomi-suwayomi:
     container_name: uchiyomi-suwayomi
     hostname: uchiyomi-suwayomi
-    image: ghcr.io/suwayomi/suwayomi-server:v2.4.2366
+    image: ghcr.io/angelosha/uchiyomi:engine-v2.4.2366
     # A JVM with no limit sizes its heap from the whole machine's memory. The heap cap is JAVA_TOOL_OPTIONS below;
     # this ceiling turns what the heap cap does not cover (Java's native memory, and the Chromium and Xvfb this image
     # runs) into a restart. That part came to 770 MB beside a 630 MB heap with 45 extensions (#275): keep the ceiling

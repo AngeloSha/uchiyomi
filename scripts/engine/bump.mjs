@@ -85,7 +85,7 @@ export async function bump(tag, o = {}) {
   /** Everything to write, gathered first: nothing is written unless every rewrite found its place. */
   const writes = new Map();
   const edit = (file, fn) => writes.set(file, fn(writes.get(file) ?? readFileSync(at(file), 'utf8')));
-  const oldImage = new RegExp(`(ghcr\\.io/suwayomi/suwayomi-server:)${escape(old)}(?![\\w.-])`, 'g');
+  const oldImage = new RegExp(`(ghcr\\.io/(?:suwayomi/suwayomi-server:|angelosha/uchiyomi:engine-))${escape(old)}(?![\\w.-])`, 'g');
   for (const f of pins.images) edit(f, (t) => must(t, oldImage, `$1${tag}`, f));
 
   edit(pins.pack, (t) => {

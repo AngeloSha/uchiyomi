@@ -8,7 +8,8 @@
     "docker-compose.yml",
     "deploy/casaos/uchiyomi-suwayomi.yml",
     "templates/uchiyomi-suwayomi.xml",
-    "web/lib/engineSetup.ts"
+    "web/lib/engineSetup.ts",
+    "engine/Dockerfile"
   ],
   "pack": "desktop/engine/pack.mjs",
   "workflow": ".github/workflows/desktop.yml",

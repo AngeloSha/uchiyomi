@@ -30,7 +30,7 @@ function copyRepo(): string {
   const dir = mkdtempSync(join(tmpdir(), 'engine-bump-'));
   const files = [
     'scripts/engine/pins.json', 'scripts/engine/bump.mjs', PINS.pin, PINS.pack, PINS.workflow, PINS.tested, PINS.fake,
-    ...PINS.images, `${PINS.schemas}/suwayomi-${PIN}-schema.json`, PINS.solverDtos.test, `${PINS.solverDtos.dir}/suwayomi-${PIN}-FlareSolverDtos.kt`,
+    ...PINS.images, '.github/workflows/engine-image.yml', `${PINS.schemas}/suwayomi-${PIN}-schema.json`, PINS.solverDtos.test, `${PINS.solverDtos.dir}/suwayomi-${PIN}-FlareSolverDtos.kt`,
   ];
   for (const f of files) {
     mkdirSync(dirname(join(dir, f)), { recursive: true });
@@ -63,7 +63,7 @@ test('bump.mjs moves every pin to the new engine, and the pin test passes on the
 
     const pins = await run(['--import', 'tsx', '--test', 'test/enginePins.test.ts'], { cwd: join(REPO, 'bff'), env: { ENGINE_PINS_REPO: dir } });
     assert.equal(pins.code, 0, `the pin test fails on the bumped copy:\n${pins.out}`);
-    assert.match(pins.out, /ℹ pass 8/, 'PREMISE: every pin test ran on the copy');
+    assert.match(pins.out, /ℹ pass 9/, 'PREMISE: every pin test ran on the copy');
 
     const at = (p: string) => readFileSync(join(dir, p), 'utf8');
     assert.match(at(PINS.pack), new RegExp(`name: 'Suwayomi-Server-${NEXT}-windows-x64\\.zip', sha256: '${'1'.repeat(64)}'`), "the pack's hashes are the release's own");
@@ -88,7 +88,7 @@ test('bump.mjs writes nothing when one pin cannot be found', async () => {
   const dir = copyRepo();
   try {
     const casa = join(dir, 'deploy/casaos/uchiyomi-suwayomi.yml');
-    writeFileSync(casa, readFileSync(casa, 'utf8').replaceAll(`suwayomi-server:${PIN}`, 'suwayomi-server:latest'));
+    writeFileSync(casa, readFileSync(casa, 'utf8').replaceAll(`engine-${PIN}`, 'engine-latest'));
     const schema = JSON.parse(read(`${PINS.schemas}/suwayomi-${PIN}-schema.json`));
     writeFileSync(join(dir, 'schema.json'), JSON.stringify({ ...schema, engine: { ...schema.engine, version: NEXT } }));
     writeFileSync(join(dir, 'Checksums.sha256'), CHECKSUMS);

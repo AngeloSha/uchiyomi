@@ -23,7 +23,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)), '..', '..');
 /** Read by something other than the startup script. */
 export const NOT_THE_SCRIPTS = new Set(['JAVA_TOOL_OPTIONS', 'MALLOC_ARENA_MAX', 'TZ']);
-const ENGINE_IMAGE = /ghcr\.io\/suwayomi\/suwayomi-server:/;
+const ENGINE_IMAGE = /ghcr\.io\/(?:suwayomi\/suwayomi-server:|angelosha\/uchiyomi:engine-)/;
 
 /** The engine service of a compose file (the one running the engine image), or null. */
 function engineService(doc) {

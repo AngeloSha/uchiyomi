@@ -18,8 +18,8 @@
 -->
 <Container version="2">
   <Name>uchiyomi-suwayomi</Name>
-  <Repository>ghcr.io/suwayomi/suwayomi-server:v2.4.2366</Repository>
-  <Registry>https://github.com/Suwayomi/Suwayomi-Server/pkgs/container/suwayomi-server</Registry>
+  <Repository>ghcr.io/angelosha/uchiyomi:engine-v2.4.2366</Repository>
+  <Registry>https://github.com/AngeloSha/uchiyomi/pkgs/container/uchiyomi</Registry>
   <Network>bridge</Network>
   <Shell>bash</Shell>
   <Privileged>false</Privileged>

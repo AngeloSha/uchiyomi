@@ -51,12 +51,29 @@ test('the desktop pin is a Suwayomi release tag', () => {
  */
 test('every engine image is the pinned version', () => {
   for (const file of IMAGE_FILES) {
-    const tags = [...read(file).matchAll(/ghcr\.io\/suwayomi\/suwayomi-server:([^\s"'<]+)/g)].map((m) => m[1]);
+    const tags = [...read(file).matchAll(/ghcr\.io\/(?:suwayomi\/suwayomi-server:|angelosha\/uchiyomi:engine-)([^\s"'<]+)/g)].map((m) => m[1]);
     assert.ok(tags.length > 0, `${file} no longer names the engine image; if it moved, update this list`);
     for (const tag of tags) {
       assert.equal(tag, PIN, `${file} runs suwayomi-server:${tag}, but the pin is ${PIN}: that engine would migrate the shared data ahead of (or behind) every other setup`);
     }
   }
+});
+
+/**
+ * Every setup runs the patched engine (engine/, #501), not upstream's image: upstream's dex2jar turns R8-built
+ * extensions such as the Keiyoushi Runtime into classes the JVM refuses (VerifyError at install). engine/Dockerfile
+ * is the one file that names upstream's image, as the base it patches. Reintroduce by pointing a compose file back
+ * at ghcr.io/suwayomi/suwayomi-server: that setup can no longer install those extensions, and this names the file.
+ */
+test('every setup runs the patched engine image', () => {
+  for (const file of IMAGE_FILES.filter((f) => f !== 'engine/Dockerfile')) {
+    assert.doesNotMatch(read(file), /ghcr\.io\/suwayomi\/suwayomi-server:/, `${file} runs upstream's engine image, without the dex2jar fix in engine/`);
+    assert.match(read(file), /ghcr\.io\/angelosha\/uchiyomi:engine-/, `${file} does not run the patched engine image`);
+  }
+  assert.match(read('engine/Dockerfile'), /^ARG SUWAYOMI_IMAGE=ghcr\.io\/suwayomi\/suwayomi-server:/m, 'engine/Dockerfile no longer builds on the pinned upstream image');
+  // The workflow publishes under the tag the compose files pull.
+  const wf = read('.github/workflows/engine-image.yml');
+  assert.match(wf, /tags: ghcr\.io\/angelosha\/uchiyomi:engine-\$\{\{ steps\.pin\.outputs\.version \}\}/, 'engine-image.yml publishes under another tag than the one every setup pulls');
 });
 
 test("the desktop app's engine pack is built from the pinned release", () => {

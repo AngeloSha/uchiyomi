@@ -305,7 +305,7 @@ test('the Unraid engine template is the bundled engine', () => {
   const file = 'templates/uchiyomi-suwayomi.xml';
   const x = read(file);
   assertParsableTemplate(x, file);
-  assert.match(x, /<Repository>ghcr\.io\/suwayomi\/suwayomi-server:v[\d.]+<\/Repository>/, 'the engine image is not pinned (enginePins.test.ts holds the version)');
+  assert.match(x, /<Repository>ghcr\.io\/angelosha\/uchiyomi:engine-v[\d.]+<\/Repository>/, 'the engine image is not pinned (enginePins.test.ts holds the version)');
   assert.match(x, /<ExtraParams>[^<]*--memory=\d+[mg]\b[^<]*<\/ExtraParams>/, 'no memory ceiling: a JVM sizes its heap from the whole server');
   assert.match(configOf(x, 'JAVA_TOOL_OPTIONS')?.value ?? '', /-Xmx\d+[mMgG]/, "the engine's heap is not capped");
   const ceiling = x.match(/<ExtraParams>[^<]*--memory=(\d+)([mg])\b/);

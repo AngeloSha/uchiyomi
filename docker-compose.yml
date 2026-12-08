@@ -223,7 +223,7 @@ services:
   # It is a JVM and sits around 800MB of RAM. Do not want it? EXTENSION_ENGINE=0 in .env, then
   # `docker compose up -d`.
   yomi-suwayomi:
-    image: ghcr.io/suwayomi/suwayomi-server:v2.4.2366
+    image: ghcr.io/angelosha/uchiyomi:engine-v2.4.2366
     container_name: yomi-suwayomi
     # The switch. EXTENSION_ENGINE=0 in .env, then `docker compose up -d`: this container is not run, and the app
     # (which reads the same variable) treats extensions as off. Its data stays in the volume; delete the line and
