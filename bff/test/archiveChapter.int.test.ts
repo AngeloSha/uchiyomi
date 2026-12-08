@@ -314,3 +314,22 @@ test('a normal archive keeps every page under its own name, with one ComicInfo: 
   assert.match(xml, /<Series>Secret<\/Series>/);
   assert.deepEqual(leftovers(), []);
 });
+
+test('a pack\'s sidecar is added only under a plain file name, and one that will not come costs nothing', { skip }, async () => {
+  // The name goes into the CBZ as a path. Reintroduce by adding `f.name` as the pack gave it: '../escape.json' and
+  // 'a/b.json' land in the file, and '004.png' is counted as a page. A sidecar whose request fails is skipped as a
+  // 404 is -- the archive is already in hand -- where the first version lost the chapter to it.
+  const site = rawZip([{ name: '001.png', data: PIXEL }, { name: '002.png', data: PIXEL }, { name: 'notes.txt', data: Buffer.from('hello') }]);
+  const sidecar = (name: string) => ({ name, url: `https://archive.example.invalid/side/${encodeURIComponent(name)}` });
+  const names = ['api.json', '../escape.json', 'a/b.json', '.hidden', 'ComicInfo.xml', '004.png', 'notes.txt', 'uchiyomi-partial.json', 'gone.json'];
+  const extra: Record<string, string | (() => Response)> = Object.fromEntries(names.map((n) => [sidecar(n).url, `sidecar ${n}`]));
+  extra[sidecar('gone.json').url] = () => { throw new TypeError('fetch failed'); };
+  const r = await fetchHostile('sidecars', site, names.map(sidecar), extra);
+  assert.equal(r.pages, 2);
+  const zip = new AdmZip(await readFile(stored('sidecars')));
+  assert.deepEqual(zip.getEntries().map((e) => e.entryName).sort(), ['001.png', '002.png', 'ComicInfo.xml', 'api.json', 'notes.txt']);
+  assert.equal(zip.readAsText('api.json'), 'sidecar api.json');
+  assert.equal(zip.readAsText('notes.txt'), 'hello', "the archive's own file wins over a sidecar of the same name");
+  assert.match(zip.readAsText('ComicInfo.xml'), /<PageCount>2<\/PageCount>/);
+  assert.deepEqual(leftovers(), []);
+});

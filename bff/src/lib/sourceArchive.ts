@@ -56,6 +56,19 @@ export function safeEntryName(name: string, directory = false): boolean {
   return path.split('/').every((part) => part !== '' && part !== '.' && part !== '..');
 }
 
+/** A sidecar's name: one plain file at the archive's root, `api.json`. Not hidden, not a path. */
+const SIDECAR_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+
+/**
+ * May a pack add a sidecar under `name`. One plain file name, and not one the library reads for itself: a page
+ * (counted, and served as one), a ComicInfo or the partial-chapter manifest (lib/partial.ts).
+ */
+export function safeSidecarName(name: unknown): name is string {
+  return typeof name === 'string' && SIDECAR_NAME.test(name)
+    && !COMICINFO.test(name) && name !== PARTIAL_MANIFEST
+    && zipPageNames({ [name]: { isDirectory: false } }).length === 0;
+}
+
 /** Refuse one entry as the central directory names it, before its data is anything but a claim. */
 function checkEntry(e: ZipEntry): void {
   if (!safeEntryName(e.name, e.isDirectory)) throw new ArchiveRefused(`archive entry ${shown(e.name)} is not a plain relative path`);

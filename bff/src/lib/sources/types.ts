@@ -132,7 +132,8 @@ export interface SourceAdapter {
    * client-side, so those "pages" existed only inside that process. A pack cannot return them from getPageUrls --
    * that is a list of image URLs -- so a source with such downloads declares them here and the downloader stores
    * the archive itself, with the chapter's ComicInfo. `files` are small sidecars (the site's own api.json) to add
-   * when the archive lacks them. Returning null means "not this chapter", and the page path runs as usual.
+   * when the archive lacks them; each `name` is one plain file name (letters, digits, `.`, `_`, `-`, not a page or a
+   * ComicInfo), or it is skipped. Returning null means "not this chapter", and the page path runs as usual.
    *
    * The archive must be a plain zip of files within MAX_ARCHIVE_BYTES and MAX_ARCHIVE_ENTRIES (lib/archiveCaps.ts), or
    * that chapter's download fails (lib/sourceArchive.ts).

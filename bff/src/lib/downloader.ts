@@ -20,9 +20,9 @@ import { drawGap } from './archivePace';
 import { pageName, placeholderPng, PARTIAL_MANIFEST, type PartialManifest } from './partial';
 import { realContainedPath } from './fsGuard';
 import { adultSourceSeries } from './ageRating';
-import { MAX_ARCHIVE_BYTES, MAX_META_BYTES, MAX_PAGE_BYTES } from './archiveCaps';
+import { MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_META_BYTES, MAX_PAGE_BYTES } from './archiveCaps';
 import { fetchFollowingPublic, readCapped, ResponseTooLarge, saveCapped } from './safeFetch';
-import { openSourceArchive, type SourceArchive } from './sourceArchive';
+import { openSourceArchive, safeSidecarName, type SourceArchive } from './sourceArchive';
 import { isSwAdapterId } from './sources/suwayomi/sources';
 import { numKey } from './postingOrder';
 import { onEngineOrigin, suwayomiFetch } from './sources/suwayomi/client';
@@ -904,11 +904,26 @@ async function fetchArchive(
     // Sidecars first, while nothing else is held: small, and fetched before the pages are, not on top of them.
     const have = new Set(site.names.map((n) => n.toLowerCase()));
     const sidecars: { name: string; data: Buffer }[] = [];
+    let sideBytes = 0;
     for (const f of archived.files ?? []) {
-      if (have.has(f.name.toLowerCase())) continue;
-      const fr = await fetchFollowingPublic(f.url, { headers, signal: AbortSignal.timeout(45000) }, { exemptFirst: (t) => !!src.localImages });
-      // A sidecar that will not come is not a lost chapter: the archive itself is already in hand.
-      if (fr.ok) sidecars.push({ name: f.name, data: await readCapped(fr, MAX_META_BYTES) });
+      // ⚠️ The name comes from the pack and goes into the CBZ as a path: one plain file name or nothing (sourceArchive.ts
+      // safeSidecarName). Reintroduce by adding `f.name` as given: "a pack's sidecar is added only under a plain file
+      // name" in archiveChapter.int.test.ts finds 'a/b.json' stored and '004.png' counted as a page.
+      if (!safeSidecarName(f?.name)) {
+        console.warn(`[download] ${input.sourceId}: sidecar ${JSON.stringify(String(f?.name).slice(0, 80))} is not a plain file name; skipped`);
+        continue;
+      }
+      if (have.has(f.name.toLowerCase()) || site.names.length + sidecars.length >= MAX_ARCHIVE_ENTRIES || sideBytes >= MAX_META_BYTES) continue;
+      // A sidecar that will not come is not a lost chapter: the archive itself is already in hand. Together they are
+      // metadata, so MAX_META_BYTES between them.
+      try {
+        const fr = await fetchFollowingPublic(f.url, { headers, signal: AbortSignal.timeout(45000) }, { exemptFirst: (t) => !!src.localImages });
+        if (!fr.ok) { await fr.body?.cancel().catch(() => {}); continue; }
+        const data = await readCapped(fr, MAX_META_BYTES - sideBytes);
+        sidecars.push({ name: f.name, data });
+        sideBytes += data.length;
+        have.add(f.name.toLowerCase());
+      } catch { /* skipped, as a refused one is */ }
     }
 
     // Each entry inflated with a byte count, and the archive's total held to MAX_ARCHIVE_BYTES as it inflates, not
