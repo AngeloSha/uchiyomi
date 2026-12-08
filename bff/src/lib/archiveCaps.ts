@@ -19,11 +19,17 @@ import { join } from 'path';
  */
 export const MAX_PAGE_BYTES = 64 * 1024 * 1024;
 /**
- * The largest one-chapter archive a source may hand over whole (an `archive` source's chapter). AdmZip holds the
- * buffer, so this is memory as much as disk: far above the biggest gallery seen on this install (112 MB) and far
- * below what would take the process down.
+ * The largest chapter a source may hand over as one archive (SourceAdapter.archive): the download, and its entries
+ * inflated, together. The download streams to a file, but the CBZ that is stored is rebuilt in memory, so this is
+ * memory as much as disk: far above the biggest gallery seen on this install (112 MB).
  */
 export const MAX_ARCHIVE_BYTES = 512 * 1024 * 1024;
+/**
+ * The most entries such an archive may hold, directories included: the page cleanup's limit (lib/pageCleanupFiles.ts),
+ * far above a real chapter. Counted while node-stream-zip reads the central directory (lib/sourceArchive.ts), because a crafted one
+ * lists millions of empty entries in a file well under the byte cap and each becomes an object before any check.
+ */
+export const MAX_ARCHIVE_ENTRIES = 2000;
 /** ComicInfo.xml, an EPUB's container, package and chapter documents, a partial chapter's manifest. */
 export const MAX_META_BYTES = 4 * 1024 * 1024;
 

@@ -133,6 +133,9 @@ export interface SourceAdapter {
    * that is a list of image URLs -- so a source with such downloads declares them here and the downloader stores
    * the archive itself, with the chapter's ComicInfo. `files` are small sidecars (the site's own api.json) to add
    * when the archive lacks them. Returning null means "not this chapter", and the page path runs as usual.
+   *
+   * The archive must be a plain zip of files within MAX_ARCHIVE_BYTES and MAX_ARCHIVE_ENTRIES (lib/archiveCaps.ts), or
+   * that chapter's download fails (lib/sourceArchive.ts).
    */
   archive?(chapterId: string): Promise<{ url: string; files?: readonly { name: string; url: string }[] } | null>;
   /** optional: browse the source's newest / recently-updated series (no search query). `page` is 1-based. */

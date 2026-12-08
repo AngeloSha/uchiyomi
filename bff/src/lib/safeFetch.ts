@@ -8,6 +8,7 @@
 //      shared process hold.
 import { isIP } from 'node:net';
 import { lookup } from 'node:dns/promises';
+import { open } from 'node:fs/promises';
 import { BlockedAddress, isBlockedHost, isPrivateAddress } from './ssrfGuard';
 import { fetchPublicHop } from './publicConnection';
 
@@ -53,6 +54,45 @@ export async function readCapped(r: Response, max: number): Promise<Buffer> {
     reader.releaseLock();
   }
   return Buffer.concat(chunks, n);
+}
+
+/**
+ * readCapped for a body too big to hold in memory (a source's whole-chapter archive, lib/downloader.ts): written to a
+ * new file as it arrives, and refused as soon as it passes `max` decoded bytes. Created with `wx`, so never through a
+ * name that is already there; whatever was written before a refusal or a failure is the caller's to remove. Returns the
+ * byte count. Reintroduce `readCapped` for the archive: "a download past the byte cap is stopped as it streams" in
+ * archiveChapter.int.test.ts reads it whole first.
+ */
+export async function saveCapped(r: Response, file: string, max: number): Promise<number> {
+  const declared = Number(r.headers.get('content-length') || 0);
+  if (!r.headers.get('content-encoding') && declared > max) {
+    await r.body?.cancel().catch(() => {});
+    throw new ResponseTooLarge(max);
+  }
+  const out = await open(file, 'wx', 0o600);
+  let n = 0;
+  try {
+    if (!r.body) return 0;
+    const reader = r.body.getReader();
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        n += value.byteLength;
+        if (n > max) {
+          await reader.cancel().catch(() => {});
+          throw new ResponseTooLarge(max);
+        }
+        // writeFile on a handle writes at its position and finishes a short write itself.
+        await out.writeFile(value);
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  } finally {
+    await out.close();
+  }
+  return n;
 }
 
 export interface PublicFetch {
