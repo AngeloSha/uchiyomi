@@ -2,7 +2,7 @@
   "_meta": {
     "language": "zh",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4826
+    "strings": 4828
   },
   "1 check found something": "1 项检查发现问题",
   "1 member": "1 位成员",
@@ -2441,6 +2441,8 @@
   "Other sources are not followed for a series numbered by posting order: their chapter numbers do not line up.": "按发布顺序编号的系列不会关注其他来源：它们的章节编号对不上。",
   "1 chapter by posting order · {m} by the source’s own numbers": "按发布顺序 1 话 · 按来源自身编号 {m} 话",
   "{n} chapters by posting order · {m} by the source’s own numbers": "按发布顺序 {n} 话 · 按来源自身编号 {m} 话",
+  "1 entry with no chapter number will not be added": "有 1 个条目没有章节编号，不会被添加",
+  "{n} entries with no chapter number will not be added": "有 {n} 个条目没有章节编号，不会被添加",
   "Saved. 1 series is waiting for you to review the renumbering.": "已保存。有 1 个系列等待你审核重新编号。",
   "Saved. {n} series are waiting for you to review the renumbering.": "已保存。有 {n} 个系列等待你审核重新编号。",
   "1 unchanged": "1 章不变",

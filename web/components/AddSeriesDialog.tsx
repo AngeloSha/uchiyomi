@@ -794,7 +794,9 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
             )}
             {!!detail.unnumbered && (
               <p className="mt-1.5 text-xs text-fog-400">
-                {tr('{n} entries with no chapter number will not be added', { n: detail.unnumbered })}
+                {detail.unnumbered === 1
+                  ? tr('1 entry with no chapter number will not be added')
+                  : tr('{n} entries with no chapter number will not be added', { n: detail.unnumbered })}
               </p>
             )}
             {/* The series page's Translated by section, compressed to what fits a dialog: the five busiest

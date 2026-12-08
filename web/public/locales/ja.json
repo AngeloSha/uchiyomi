@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ja",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4826
+    "strings": 4828
   },
   "1 check found something": "1 件のチェックで問題を検出",
   "1 member": "メンバー 1 人",
@@ -2441,6 +2441,8 @@
   "Other sources are not followed for a series numbered by posting order: their chapter numbers do not line up.": "投稿順で番号を付けたシリーズでは、他のソースはフォローしません。話数が一致しないためです。",
   "1 chapter by posting order · {m} by the source’s own numbers": "投稿順で 1 話 · ソース独自の番号で {m} 話",
   "{n} chapters by posting order · {m} by the source’s own numbers": "投稿順で {n} 話 · ソース独自の番号で {m} 話",
+  "1 entry with no chapter number will not be added": "話数のない 1 件の項目は追加されません",
+  "{n} entries with no chapter number will not be added": "話数のない {n} 件の項目は追加されません",
   "Saved. 1 series is waiting for you to review the renumbering.": "保存しました。1 シリーズが番号の振り直しの確認を待っています。",
   "Saved. {n} series are waiting for you to review the renumbering.": "保存しました。{n} シリーズが番号の振り直しの確認を待っています。",
   "1 unchanged": "1 話は変更なし",

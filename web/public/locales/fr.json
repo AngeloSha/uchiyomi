@@ -2,7 +2,7 @@
   "_meta": {
     "language": "fr",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4826
+    "strings": 4828
   },
   "1 check found something": "1 vérification a trouvé quelque chose",
   "1 member": "1 membre",
@@ -2441,6 +2441,8 @@
   "Other sources are not followed for a series numbered by posting order: their chapter numbers do not line up.": "Les autres sources ne sont pas suivies pour une série numérotée dans l’ordre de publication : leurs numéros de chapitre ne correspondent pas.",
   "1 chapter by posting order · {m} by the source’s own numbers": "1 chapitre dans l’ordre de publication · {m} avec les numéros de la source",
   "{n} chapters by posting order · {m} by the source’s own numbers": "{n} chapitres dans l’ordre de publication · {m} avec les numéros de la source",
+  "1 entry with no chapter number will not be added": "1 élément sans numéro de chapitre ne sera pas ajouté",
+  "{n} entries with no chapter number will not be added": "{n} éléments sans numéro de chapitre ne seront pas ajoutés",
   "Saved. 1 series is waiting for you to review the renumbering.": "Enregistré. 1 série attend que vous vérifiiez la renumérotation.",
   "Saved. {n} series are waiting for you to review the renumbering.": "Enregistré. {n} séries attendent que vous vérifiiez la renumérotation.",
   "1 unchanged": "1 inchangé",
