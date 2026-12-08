@@ -36,6 +36,7 @@ import { SeriesCard } from '@/components/cards';
 import { motion, useReducedMotion } from 'framer-motion';
 import { t as tr } from '@/lib/i18n';
 import { bustCover } from '@/lib/coverBust';
+import { afterArtChange, type ArtChange } from '@/lib/artReview';
 import type { HealthCheck, Series } from '@/lib/types';
 import { bridge, isDesktop, type UpdateStatus } from '@/lib/desktop';
 import { SourcesPanel } from '@/components/SourcesPanel';
@@ -835,14 +836,19 @@ function ArtReview() {
         </div>
       )}
       {/* The row as the gallery has it now, not as it was when the picker opened: after Use the first page or a reset the
-          picker's keys follow what the series has. */}
+          picker's keys follow what the series has. ⚠️ A change can take the series out of the chip on screen (a banner
+          chosen under Missing banner), and then the gallery has no row for it: `open` carries the change itself
+          (lib/artReview.ts), or the picker showed the series as it was when it opened. */}
       {open && <ArtPicker row={rows.find((r) => r.id === open.id) ?? open} onClose={() => setOpen(null)}
-        onApplied={() => { bustCover(open.id); setBust((b) => ({ ...b, [open.id]: Date.now() })); qc.invalidateQueries({ queryKey: ['admin-art'] }); }} />}
+        onApplied={(change) => {
+          setOpen((o) => (o ? afterArtChange(o, change) : o));
+          bustCover(open.id); setBust((b) => ({ ...b, [open.id]: Date.now() })); qc.invalidateQueries({ queryKey: ['admin-art'] });
+        }} />}
     </div>
   );
 }
 
-function ArtPicker({ row, onClose, onApplied }: { row: ArtRow; onClose: () => void; onApplied: () => void }) {
+function ArtPicker({ row, onClose, onApplied }: { row: ArtRow; onClose: () => void; onApplied: (change: ArtChange) => void }) {
   // A dialog on the notices' layer stack (lib/layers.ts): it toasts while open ("Failed to apply").
   useLayer('dialog');
   const toast = useToast();
@@ -858,14 +864,14 @@ function ArtPicker({ row, onClose, onApplied }: { row: ArtRow; onClose: () => vo
     try {
       await api(`/api/admin/series/${row.id}/art`, { method: 'PUT', json: { kind, mode: 'url', url } });
       toast(kind === 'banner' ? tr('Banner updated') : tr('Cover updated'), 'success');
-      onApplied();
+      onApplied(kind);
     } catch { toast(kind === 'banner' ? tr('Could not change the banner') : tr('Could not change the cover'), 'error'); }
     setBusy(false);
   };
   const reset = async (kind: 'cover' | 'banner') => {
     if (busy) return;
     setBusy(true);
-    try { await api(`/api/admin/series/${row.id}/art`, { method: 'PUT', json: { kind, mode: 'reset' } }); toast(kind === 'banner' ? tr('Banner reset to automatic') : tr('Cover reset to automatic'), 'success'); onApplied(); }
+    try { await api(`/api/admin/series/${row.id}/art`, { method: 'PUT', json: { kind, mode: 'reset' } }); toast(kind === 'banner' ? tr('Banner reset to automatic') : tr('Cover reset to automatic'), 'success'); onApplied(kind === 'banner' ? 'reset_banner' : 'reset_cover'); }
     catch (error) { toast(actionFailure(error, kind === 'banner' ? tr('Could not reset the banner.') : tr('Could not reset the cover.')), 'error'); }
     setBusy(false);
   };
@@ -873,7 +879,7 @@ function ArtPicker({ row, onClose, onApplied }: { row: ArtRow; onClose: () => vo
   const firstPage = async () => {
     if (busy) return;
     setBusy(true);
-    try { await api(`/api/admin/series/${row.id}/art`, { method: 'PUT', json: { kind: 'cover', mode: 'first_page' } }); toast(tr('Cover updated'), 'success'); onApplied(); }
+    try { await api(`/api/admin/series/${row.id}/art`, { method: 'PUT', json: { kind: 'cover', mode: 'first_page' } }); toast(tr('Cover updated'), 'success'); onApplied('first_page'); }
     catch { toast(tr('Could not change the cover'), 'error'); }
     setBusy(false);
   };
