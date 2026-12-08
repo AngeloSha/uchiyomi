@@ -21,9 +21,7 @@ if (DSN) {
 }
 const skip = DSN ? false : 'set TEST_DATABASE_URL to run';
 
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const webpush = require('web-push');
-const realSend = webpush.sendNotification;
+let realSend: typeof import('../src/lib/push').transport.sendNotification;
 let sent: Array<{ endpoint: string; body: string }> = [];
 let q: any, pool: any, app: any, push: typeof import('../src/lib/push');
 let fenced = '', open = '';
@@ -34,7 +32,8 @@ before(async () => {
   ({ q, pool } = (await import('../src/lib/db')) as any);
   await (await import('../src/lib/migrate')).migrate();
   push = await import('../src/lib/push');
-  webpush.sendNotification = async (sub: { endpoint: string }, body: string) => { sent.push({ endpoint: sub.endpoint, body }); };
+  realSend = push.transport.sendNotification;
+  push.transport.sendNotification = async (sub: { endpoint: string }, body: string) => { sent.push({ endpoint: sub.endpoint, body }); };
   await q(`DELETE FROM lib_series WHERE id LIKE 's_pg_%'`);
   await q(`DELETE FROM libraries WHERE owner_user_id IN (SELECT id FROM users WHERE username LIKE 'pg-%')`);
   await q(`DELETE FROM users WHERE username LIKE 'pg-%'`);
@@ -53,7 +52,7 @@ before(async () => {
 });
 
 after(async () => {
-  webpush.sendNotification = realSend;
+  if (push) push.transport.sendNotification = realSend;
   if (DSN) {
     await app?.close();
     await q(`DELETE FROM lib_series WHERE id LIKE 's_pg_%'`).catch(() => {});

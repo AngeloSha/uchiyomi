@@ -83,3 +83,16 @@ export function neverSofter(before: number | undefined, now: number): number {
   if (before === 0 || now === 0) return 0;
   return Math.max(before, now);
 }
+
+/**
+ * How far a zoomed paged slide may be dragged each way from centre, in CSS pixels, on a track `view` big (#483).
+ *
+ * A single page keeps the reach it always had: the zoom's growth of the screen, `(zoom - 1) * view / 2`. A two-page
+ * slide is zoomed as one picture -- its shared wrapper scaled once, the pages at scale 1 inside it -- and reaches as far
+ * as that picture's SCALED size, `scaled`, overhangs the screen: to its edges, and not at all on an axis it still fits.
+ * Scaling each page about its own centre instead pushed the pair into each other at the gutter.
+ */
+export function panReach(zoom: number, view: { w: number; h: number }, scaled?: { w: number; h: number }): { x: number; y: number } {
+  if (!scaled) return { x: ((zoom - 1) * view.w) / 2, y: ((zoom - 1) * view.h) / 2 };
+  return { x: Math.max(0, (scaled.w - view.w) / 2), y: Math.max(0, (scaled.h - view.h) / 2) };
+}

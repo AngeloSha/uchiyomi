@@ -17,6 +17,7 @@
 import { q, one } from './db';
 import { visibleToAll, visibleIds, SHARED_CTX, type ViewCtx } from './visibility';
 import { nameKey, namesMatch } from './onlineMatch';
+import { authorNames, lineKeys, nameKeys } from './authorNames';
 import { namesOfMany } from './altTitles';
 import { effectiveLang } from './seriesLang';
 import { runtime } from './runtime';
@@ -28,12 +29,14 @@ type Log = { info: (m: string) => void; warn: (m: string) => void };
 
 /** A library series an item points at: the entry a card opens, its language, and the work it is part of (`lib:` key). */
 export interface Held { id: string; lang: string; work: string }
-/** An item as this module reads it: which source, which series on it, and the name it goes by there. */
-export interface ItemRef { source: string; sourceId: string; title: string }
+/** An item as this module reads it: which source, which series on it, the name it goes by there, and who made it. */
+export interface ItemRef { source: string; sourceId: string; title: string; author?: string | null }
 
 export interface LibraryIndex {
   byPair: Map<string, Held[]>;
   byName: Map<string, Held[]>;
+  /** A title with its leading `[creator]` set aside, keyed with each creator name it carries. */
+  byBare: Map<string, Held[]>;
   byWork: Map<string, Held[]>;
 }
 
@@ -52,6 +55,24 @@ export function pairKey(source: string, id: string): string {
     } catch { /* not a link after all: kept as given */ }
   }
   return `${source}\u0001${v}`;
+}
+
+/**
+ * A title without its leading `[creator]` group: the name a source that lists the bare title goes by. CCDC06 stores its
+ * files under `[Artist] Title (Publisher)`; the author field is often empty, so the bracket is the creator there.
+ */
+const LEADING_BRACKET = /^\s*\[[^\]]*\]\s*/;
+const BRACKET_CONTENT = /^\s*\[([^\]]*)\]/;
+export function bareKey(title: string): string {
+  return nameKey(title.replace(LEADING_BRACKET, ''));
+}
+
+/** The names a series' creator goes by: its author line, and the one inside the leading `[..]` of a prefixed title. */
+export function creatorKeys(author: string | null | undefined, title: string): Set<string> {
+  const keys = lineKeys(author);
+  const bracket = BRACKET_CONTENT.exec(title);
+  if (bracket) for (const name of authorNames(bracket[1])) for (const k of nameKeys(name)) keys.add(k);
+  return keys;
 }
 
 // ---- which work a name is (title_works) ----------------------------------------------------------------------------
@@ -121,7 +142,7 @@ function fullLibraryIndex(): Promise<LibraryIndex> {
 /** Cached identity data never implies permission to reveal that a title is held. */
 export async function libraryIndex(ctx: ViewCtx = SHARED_CTX): Promise<LibraryIndex> {
   const index = await fullLibraryIndex();
-  const ids = [...new Set([...index.byName.values()].flat().map(row => row.id))];
+  const ids = [...new Set([...index.byName.values(), ...index.byBare.values()].flat().map(row => row.id))];
   // Preserve the existing shared-catalog duplicate fact. Naming its ID still uses nameableFor.
   // Private ownership is enforced before even that fact is derived.
   const allowed = await visibleIds(ids, {...ctx,libraryIds:null,maxAgeRating:null,hideAdultLibraries:false});
@@ -132,13 +153,13 @@ export function filterLibraryIndex(index: LibraryIndex, allowed: ReadonlySet<str
     const visible = rows.filter(row => allowed.has(row.id));
     return visible.length ? [[key, visible] as [string, Held[]]] : [];
   }));
-  return { byName: filter(index.byName), byPair: filter(index.byPair), byWork: filter(index.byWork) };
+  return { byName: filter(index.byName), byPair: filter(index.byPair), byBare: filter(index.byBare), byWork: filter(index.byWork) };
 }
 
 async function buildIndex(): Promise<LibraryIndex> {
   await worksReady();
-  const series = await q<{ id: string; lang: string | null; source_id: string | null; source_series_id: string | null; work_id: string | null; title: string }>(
-    `SELECT s.id, s.lang, s.source_id, s.source_series_id, s.work_id::text AS work_id, s.title
+  const series = await q<{ id: string; lang: string | null; source_id: string | null; source_series_id: string | null; work_id: string | null; title: string; author: string | null }>(
+    `SELECT s.id, s.lang, s.source_id, s.source_series_id, s.work_id::text AS work_id, s.title, s.author
        FROM lib_series s WHERE ${visibleToAll('s')} ORDER BY s.id`,
   );
   const held = new Map<string, Held>();
@@ -146,6 +167,7 @@ async function buildIndex(): Promise<LibraryIndex> {
   for (const s of series) held.set(s.id, { id: s.id, lang: effectiveLang(s.lang, s.source_id), work: `lib:${s.work_id ?? s.id}` });
   const byPair = new Map<string, Held[]>();
   const byName = new Map<string, Held[]>();
+  const byBare = new Map<string, Held[]>();
   const byWork = new Map<string, Held[]>();
   const add = (m: Map<string, Held[]>, k: string, h: Held | undefined) => {
     if (!k || !h) return;
@@ -156,6 +178,10 @@ async function buildIndex(): Promise<LibraryIndex> {
   for (const s of series) {
     if (s.source_id && s.source_series_id) add(byPair, pairKey(s.source_id, s.source_series_id), held.get(s.id));
     add(byName, nameKey(s.title), held.get(s.id));
+    // The same title with its `[creator]` group set aside, under every name the creator goes by: a source that lists
+    // the bare title (and names the creator) then finds the series the CCDC06 import stored under the prefixed one.
+    const bare = bareKey(s.title);
+    if (bare) for (const c of creatorKeys(s.author, s.title)) add(byBare, `${bare}\u0001${c}`, held.get(s.id));
   }
   // Each followed source: the series it follows there, and the name it goes by there -- often not the main source's.
   const followers = await q<{ series_id: string; source_id: string; source_series_id: string | null; title: string | null }>(
@@ -197,7 +223,7 @@ async function buildIndex(): Promise<LibraryIndex> {
     const w = workForKey(k);
     if (w && !w.startsWith('n:')) for (const h of hs) add(byWork, w, h);
   }
-  return { byPair, byName, byWork };
+  return { byPair, byName, byBare, byWork };
 }
 
 /**
@@ -212,6 +238,16 @@ export function heldFor(idx: LibraryIndex, it: ItemRef): Held[] {
   if (!k) return [];
   const byName = idx.byName.get(k);
   if (byName?.length) return withoutConflictingPairs(idx, it, byName);
+  // The bare title, when a creator on both sides agrees: `[Aohimo Familia] This Is Common Sense in the Countryside!`
+  // and `This Is Common Sense in the Countryside!` are the same gallery, but a bare title alone is not enough.
+  const bare = bareKey(it.title);
+  if (bare) {
+    const found = new Map<string, Held>();
+    for (const c of creatorKeys(it.author, it.title)) {
+      for (const h of idx.byBare.get(`${bare}\u0001${c}`) ?? []) found.set(h.id, h);
+    }
+    if (found.size) return withoutConflictingPairs(idx, it, [...found.values()]);
+  }
   const w = workForKey(k);
   return withoutConflictingPairs(idx, it, (w && idx.byWork.get(w)) || []);
 }
@@ -253,7 +289,7 @@ export function workOf(idx: LibraryIndex, it: ItemRef, held: Held[] = heldFor(id
 export async function nameableFor(idx: LibraryIndex, ctx: ViewCtx): Promise<(id: string) => boolean> {
   if (ctx.libraryIds === null && ctx.maxAgeRating === null) return () => true;
   const ids = new Set<string>();
-  for (const m of [idx.byPair, idx.byName, idx.byWork]) for (const hs of m.values()) for (const h of hs) ids.add(h.id);
+  for (const m of [idx.byPair, idx.byName, idx.byBare, idx.byWork]) for (const hs of m.values()) for (const h of hs) ids.add(h.id);
   if (!ids.size) return () => false;
   const ok = await visibleIds([...ids], ctx);
   return (id) => ok.has(id);
@@ -261,7 +297,7 @@ export async function nameableFor(idx: LibraryIndex, ctx: ViewCtx): Promise<(id:
 
 /** An index of nothing: what a response falls back to when the library cannot be read -- nothing reads as held. */
 export function noIndex(): LibraryIndex {
-  return { byPair: new Map(), byName: new Map(), byWork: new Map() };
+  return { byPair: new Map(), byName: new Map(), byBare: new Map(), byWork: new Map() };
 }
 
 /**

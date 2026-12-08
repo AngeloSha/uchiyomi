@@ -29,6 +29,29 @@ let q: <T = any>(sql: string, params?: any[]) => Promise<T[]>;
 
 const IDS = ['t-once', 't-throws', 't-concurrent', 't-work'];
 
+test('manual uploads are unmonitored once and later monitoring choices survive migration', { skip }, async () => {
+  const ids = ['t-upload-local', 't-upload-main', 't-upload-followed', 't-upload-other'];
+  await q('DELETE FROM lib_series WHERE id = ANY($1)', [ids]);
+  try {
+    for (const id of ids) {
+      await q(`INSERT INTO lib_series (id, source, title, folder, auto_update)
+        VALUES ($1, $2, $1, $1, true)`, [id, id === 't-upload-other' ? 'Other' : 'Uploads']);
+    }
+    await q(`UPDATE lib_series SET source_id = 'upload-main', source_series_id = '1' WHERE id = $1`, [ids[1]]);
+    await q(`INSERT INTO series_sources (series_id, source_id, source_series_id) VALUES ($1, 'upload-followed', '1')`, [ids[2]]);
+    await q(`DELETE FROM schema_migrations WHERE id = 'manual-uploads-unmonitored-default'`);
+    await migrate();
+    const read = async () => Object.fromEntries((await q<{ id: string; auto_update: boolean }>(
+      'SELECT id, auto_update FROM lib_series WHERE id = ANY($1)', [ids])).map(r => [r.id, r.auto_update]));
+    assert.deepEqual(await read(), Object.fromEntries(ids.map((id, i) => [id, i !== 0])));
+    await q('UPDATE lib_series SET auto_update = true WHERE id = $1', [ids[0]]);
+    await migrate();
+    assert.deepEqual(await read(), Object.fromEntries(ids.map(id => [id, true])), 're-enabling monitoring survives the next startup');
+  } finally {
+    await q('DELETE FROM lib_series WHERE id = ANY($1)', [ids]);
+  }
+});
+
 before(async () => {
   if (!DSN) return;
   ({ runOnce, migrate } = await import('../src/lib/migrate'));

@@ -183,6 +183,11 @@ const EN = {
   'short.specialNote': () =>
     "A chapter whose title names a special (a Q&A, a giveaway, an announcement, an author's note, bonus art) is " +
     'left out too: those are meant to be short.',
+  // #495: a series whose chapters are mostly one or two pages (a web comic of single-image strips).
+  'short.usual': ({ n }: { n: number }) => `${n} chapter${s(n, '', 's')} left out from series where short chapters are normal`,
+  'short.usualNote': () =>
+    'So is every chapter of a series whose chapters are mostly one or two pages, such as a web comic posted as single ' +
+    'images: short is normal there.',
 
   // ---- Chapters that would not download
   'failures.live': ({ n, m }: { n: number; m: number }) => `${n} chapter${s(n, '', 's')} across ${m} source${s(m, '', 's')} keep failing`,
