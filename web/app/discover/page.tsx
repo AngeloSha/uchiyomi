@@ -19,7 +19,7 @@ import { isDesktop } from '@/lib/desktop';
 import { pollAfter, type Recommendations } from '@/lib/recommendations';
 import { mergePicks, type Pick, type ReadPick } from '@/lib/forYou';
 import { SourcePicker, SourceLatest, Src, SrcState } from '@/components/SourcePicker';
-import { aloneEmpty, answeredPage, budgetForMode, creatorSearchBudget, supportsCreatorSearch, discoverSources, WALL_IN_FLIGHT, type ListMode, type SrcExtension, type StackSource } from '@/lib/sourceGroups';
+import { aloneEmpty, answeredPage, budgetForMode, wallHasMore, WALL_MAX_PAGES, creatorSearchBudget, supportsCreatorSearch, discoverSources, WALL_IN_FLIGHT, type ListMode, type SrcExtension, type StackSource } from '@/lib/sourceGroups';
 import { normTitle } from '@/lib/normTitle';
 import { applyWorks, foldByWork, followWorks, mergeGroups, unknownWorks, workKey, type WallProvider } from '@/lib/wall';
 import { useLiveWorks } from '@/lib/useLiveWorks';
@@ -211,6 +211,11 @@ function DiscoverInner() {
   // The furthest page each source has answered, by the same `${listMode}:${id}` keys (v0.58.0): the gate and the paging
   // go by the page being fetched, so page 2 asks four at a time as page 1 does.
   const [upTo, setUpTo] = useState<Record<string, number>>({});
+  // The furthest page on which each source brought a row not already on the wall, by the same keys (#491): the wall pages
+  // on while any source shown still does, and stops once every one answers a page with nothing new.
+  const [grew, setGrew] = useState<Record<string, number>>({});
+  // What each key has put on the wall, kept beside `byId` so a settle can tell at once whether its page added anything.
+  const seenRows = useRef<Record<string, Set<string>>>({});
   const [seed, setSeed] = useState<AddSeed | null>(null);
   /**
    * What this visit added, by work (v0.56.0; by title before): off the wall at once, and "In library" in a search, with
@@ -279,6 +284,10 @@ function DiscoverInner() {
   const budgetIds = useMemo(() => budget.slice(0, HERO_FIND_SOURCES).map((s) => s.id), [budget]);
 
   const onSettled = useCallback((id: string, items: SourceItem[], ok: boolean, at = 1) => {
+    const seenHere = seenRows.current[id] ?? (seenRows.current[id] = new Set());
+    let brought = false;
+    for (const it of items) { const key = `${it.source}:${it.sourceId}`; if (!seenHere.has(key)) { seenHere.add(key); brought = true; } }
+    if (ok && brought) setGrew((prev) => ((prev[id] ?? 0) >= at ? prev : { ...prev, [id]: at }));
     setById((prev) => {
       const have = prev[id] ?? [];
       const seen = new Set(have.map((it) => `${it.source}:${it.sourceId}`));
@@ -545,11 +554,14 @@ function DiscoverInner() {
   // The next page once every source has answered this one (v0.58.0: once each had answered at all, so a page could
   // start while the last one was still being asked -- and with the gate counting by page, the sources it had not
   // reached yet would have been skipped).
-  const canPage = tab === 'sources' && mode === 'newest' && answered >= budget.length && budget.length > 0 && page < 5;
+  const canPage = tab === 'sources' && mode === 'newest' && answered >= budget.length && budget.length > 0
+    // On while a source shown still brings new rows, to a ceiling of WALL_MAX_PAGES (#491: a fixed five stopped every
+    // source at page five). Only the one browsed alone counts when one is.
+    && wallHasMore((selected ? [selected] : budget.map((s) => s.id)).map(kOf), grew, page);
   useEffect(() => {
     const el = sentinel.current;
     if (!el || !canPage) return;
-    const io = new IntersectionObserver((e) => { if (e[0].isIntersecting) setPage((p) => Math.min(5, p + 1)); }, { rootMargin: '800px' });
+    const io = new IntersectionObserver((e) => { if (e[0].isIntersecting) setPage((p) => Math.min(WALL_MAX_PAGES, p + 1)); }, { rootMargin: '800px' });
     io.observe(el);
     return () => io.disconnect();
   }, [canPage]);

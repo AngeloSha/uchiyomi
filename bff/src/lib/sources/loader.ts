@@ -6,13 +6,27 @@ import { readdirSync } from 'fs';
 import { join } from 'path';
 import { GALLERY, UNNUMBERED, galleryOf, unnumberedOf, type SourceAdapter, type SourceChapter, type SourceHost } from './types';
 import { cfGet, cfPost, cfSession } from './flaresolverr';
+import { ProxyAgent, Dispatcher1Wrapper } from 'undici';
 import { learnImageHosts } from './imageHosts';
 
 const registry = new Map<string, SourceAdapter>();
 /** The ids a source pack in SOURCES_DIR registered (v0.54.0): what the sources overview calls a pack's source. */
 const fromPack = new Set<string>();
 // host services injected into a plugin's register(host) so plugins never import core internals by path.
-const host: SourceHost = { cfGet, cfPost, cfSession };
+// One ProxyAgent per proxy URL, so a pack that fetches per request does not build a new connection pool each time.
+// ⚠️ Node's own fetch, not the package's: the package's fetch sends a global FormData as "[object FormData]" and
+// answers with its own Response class. Node 24's fetch takes the v1 handler API, hence the wrapper, and HTTP/1.1 only
+// for the content-encoding reason publicConnection.ts gives.
+const proxyAgents = new Map<string, Dispatcher1Wrapper>();
+const agentFor = (proxy: string) => {
+  let agent = proxyAgents.get(proxy);
+  if (!agent) { agent = new Dispatcher1Wrapper(new ProxyAgent({ uri: proxy, allowH2: false })); proxyAgents.set(proxy, agent); }
+  return agent;
+};
+const host: SourceHost = {
+  cfGet, cfPost, cfSession,
+  proxyFetch: (proxy, url, init) => fetch(url, { ...init, dispatcher: agentFor(proxy) as unknown as NonNullable<RequestInit['dispatcher']> }),
+};
 
 function isAdapter(x: any): x is SourceAdapter {
   return !!x && typeof x.id === 'string' && typeof x.name === 'string' &&

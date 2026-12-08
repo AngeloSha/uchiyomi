@@ -18,6 +18,14 @@ if (enabled) {
   } catch { /* bad keys → leave disabled at send time */ }
 }
 
+/**
+ * The one dial-out, as a mutable seam. web-push 4 is ESM: require() hands back its frozen module namespace, so a test
+ * can no longer swap `sendNotification` on the module itself. Tests replace `transport.sendNotification` instead.
+ */
+export const transport: { sendNotification: (sub: { endpoint: string; keys: { p256dh: string; auth: string } }, body: string) => Promise<unknown> } = {
+  sendNotification: (sub, body) => webpush.sendNotification(sub, body),
+};
+
 export function pushEnabled(): boolean { return enabled; }
 export function vapidPublicKey(): string { return env.VAPID_PUBLIC_KEY; }
 
@@ -70,7 +78,7 @@ async function sendToUser(userId: string, payload: object): Promise<void> {
   await Promise.all(subs.map(async (s) => {
     try {
       await assertPushEndpoint(s.endpoint); // a refused endpoint throws here and is never dialled
-      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, body);
+      await transport.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, body);
     } catch (e: any) {
       // 404/410 = subscription gone → prune it so we stop trying.
       // A refused endpoint (BlockedAddress) is skipped and left in place, never deleted: assertPublicHost throws it for a
