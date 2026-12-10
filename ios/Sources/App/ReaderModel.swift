@@ -16,12 +16,15 @@ final class ReaderModel: ObservableObject {
     @Published var profiles: [ServerProfile] = []
     @Published var serverStatuses: [UUID: ServerAvailability] = [:]
     @Published var selectedID: UUID?
-    @Published var showingServers = false
+    @Published var showingServers = false {
+        didSet { if showingServers { serverSignIn?.cancel() } }
+    }
     @Published var addingServer = false
     @Published private(set) var showServerFallback = false
     @Published private(set) var navigation: ReaderNavigationPresentation?
     private(set) var navigationBridge: NativeNavigationBridge?
     private(set) var appActions: NativeAppActionsBridge?
+    private var serverSignIn: ServerSignInBridge?
     private var appControlsReady = false
     private var appControlsDocument = UUID()
     private var appControlsFallbackTask: Task<Void, Never>?
@@ -165,6 +168,7 @@ final class ReaderModel: ObservableObject {
         readerID = UUID(); activeUI = nil
         appControlsFallbackTask?.cancel(); appControlsFallbackTask = nil
         appControlsDocument = UUID(); appControlsReady = false; showServerFallback = false
+        serverSignIn?.retire(); serverSignIn = nil
         appActions?.retire(); appActions = nil
         navigationBridge?.retire(); navigationBridge = nil; navigation = nil
         dismissStatus()
@@ -259,7 +263,17 @@ final class ReaderModel: ObservableObject {
             }
             self.navigationBridge = navigationBridge
             self.appActions = appActions
-            let view = try await NativeWebView.make(profile: selected, policy: gateway.policy, appActions: appActions, navigation: navigationBridge) { [weak self] in
+            let signIn = ServerSignInBridge(profile: selected, client: remote, isActive: { [weak self] in
+                guard let self else { return false }
+                return self.readerID == readerID && self.profile?.id == selected.id && !self.showingServers && !self.busy
+            }) { [weak self] succeeded in
+                guard let self, self.readerID == readerID else { return }
+                let message = "Couldn’t finish signing in. Try signing in to your server again."
+                if !succeeded { self.status = message }
+                else if self.status == message { self.status = nil }
+            }
+            serverSignIn = signIn
+            let view = try await NativeWebView.make(profile: selected, policy: gateway.policy, appActions: appActions, navigation: navigationBridge, serverSignIn: signIn) { [weak self] in
                 Task { await self?.confirmUI(readerID: readerID) }
             }
             serverName = selected.origin.host ?? "Uchiyomi"
@@ -292,6 +306,7 @@ final class ReaderModel: ObservableObject {
 
     func readerDocumentStarted(_ view: WKWebView) {
         guard webView === view else { return }
+        serverSignIn?.cancel()
         appActions?.reset()
         navigationBridge?.reset()
         appControlsDocument = UUID(); appControlsReady = false; showServerFallback = false

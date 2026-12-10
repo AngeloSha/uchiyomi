@@ -9,7 +9,7 @@ import { providerOnly, type AuthConfig } from '@/lib/authConfig';
 import { ART } from '@/lib/art';
 import { Mark, Wordmark } from './Brand';
 import { t as tr } from '@/lib/i18n';
-import { acknowledgeNativeAppControls, hasNativeAppActions, requestNativeAppAction } from '@/lib/native';
+import { acknowledgeNativeAppControls, hasNativeAppActions, nativeSignInHost, requestNativeAppAction } from '@/lib/native';
 
 /**
  * Why the OIDC callback could not sign someone in, by the reason it sends back. A function, so each sentence is
@@ -33,7 +33,7 @@ const ssoError = (reason: string): string => {
   }
 };
 
-export function LoginScreen() {
+export function LoginScreen({ beforeProviderSignIn, cancelHref }: { beforeProviderSignIn?: () => boolean; cancelHref?: string } = {}) {
   const { login, firstRunSetup, register, signedOutWhy, resumeProfile, pickProfile } = useAuth();
   const [nativeServers, setNativeServers] = useState(false);
   useEffect(() => { setNativeServers(hasNativeAppActions()); acknowledgeNativeAppControls(); }, []);
@@ -44,7 +44,6 @@ export function LoginScreen() {
   const [username, setUsername] = useState('');
   const [pw, setPw] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [code, setCode] = useState('');
   const [needTotp, setNeedTotp] = useState(false);
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState('');
@@ -61,6 +60,7 @@ export function LoginScreen() {
   const [canRegister, setCanRegister] = useState(false);
   // /auth/config's answer (v0.63.0): read for `rescue`, the password form reopened for one admin in SSO-only mode.
   const [config, setConfig] = useState<AuthConfig | null>(null);
+  const signInHost = nativeSignInHost(config?.mobileSignIn);
   const err = !!errMsg;
   // globals.css kills CSS animation under prefers-reduced-motion, but it cannot reach framer-motion, so
   // this screen's backdrop ignored the setting until now.
@@ -99,7 +99,9 @@ export function LoginScreen() {
     const reason = new URLSearchParams(window.location.search).get('sso_error');
     if (reason) {
       setErrMsg(ssoError(reason));
-      window.history.replaceState({}, '', window.location.pathname);
+      const url = new URL(window.location.href);
+      url.searchParams.delete('sso_error');
+      window.history.replaceState({}, '', url);
     }
     // A profile that opens at home, used from outside it (bff lib/auth.ts authenticate): nothing was ended, and back home
     // it opens again. Said, so the sign-in form does not read as a sign-out nobody asked for.
@@ -108,15 +110,28 @@ export function LoginScreen() {
     void api<{ content: typeof ring }>('/auth/pick').then((r) => setReaders(r.content ?? []), () => {});
   }, []);
 
-  const submit = async (e: React.FormEvent) => {
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (busy || (needTotp ? !code.trim() : !pw)) return;
+    if (busy) return;
+    // Password managers can fill the DOM without notifying React. Read the visible fields at submit.
+    const form = e.currentTarget;
+    const fields = new FormData(form);
+    const name = needTotp ? username : String(fields.get('username') ?? '').trim();
+    const password = needTotp ? pw : String(fields.get('password') ?? '');
+    const code = needTotp ? String(fields.get('code') ?? '').trim() : undefined;
+    if (!password || (needTotp && !code)) return;
     setBusy(true);
     setErrMsg('');
-    const r = await login(username.trim() || 'admin', pw, needTotp ? code.trim() : undefined, remember);
+    const r = await login(name || 'admin', password, code, remember);
     if (!r.ok) {
-      if (r.totp) { setNeedTotp(true); setCode(''); }
-      else { setErrMsg(r.error || tr('Login failed — please try again.')); setCode(''); if (!needTotp) setPw(''); }
+      setUsername(name);
+      if (r.totp) { setPw(password); setNeedTotp(true); }
+      else {
+        setErrMsg(r.error || tr('Login failed — please try again.'));
+        const field = form.elements.namedItem(needTotp ? 'code' : 'password');
+        if (field instanceof HTMLInputElement) field.value = '';
+        if (!needTotp) setPw('');
+      }
     }
     setBusy(false);
   };
@@ -251,11 +266,17 @@ export function LoginScreen() {
             {...{ username, setUsername, pw, setPw, confirm, setConfirm, busy, errMsg, inputCls, labelCls }} />
         )}
 
+        {signInHost && !needTotp && (mode === 'login' || mode === 'sso') && (
+          <button type="button" data-uchiyomi-server-sign-in className="btn-accent mb-4 w-full">
+            {tr('Sign in on {server}', { server: `\u2068${signInHost}\u2069` })}
+          </button>
+        )}
+
         {/* SSO-only (v0.63.0): the provider's button and nothing else -- this server takes no password. Reintroduce the
             form here and "an SSO-only server's screen is its provider's button alone" in web/test/ssoOnly.test.ts fails. */}
         {mode === 'sso' && (
           <div className="glass grad-border rounded-3xl p-5 shadow-lift" data-sso-only>
-            <a href="/auth/oidc/start" className="btn-accent block w-full text-center">
+            <a href="/auth/oidc/start" onClick={(event) => { if (beforeProviderSignIn?.() === false) event.preventDefault(); }} className="btn-accent block w-full text-center">
               {tr('Continue with {name}', { name: `\u2068${sso.name}\u2069` })}
             </a>
             {errMsg && <p className="mt-3 text-sm text-red-400">{errMsg}</p>}
@@ -265,7 +286,7 @@ export function LoginScreen() {
 
         {/* Normal sign-in */}
         {mode === 'login' && (
-          <form onSubmit={submit} className="glass grad-border rounded-3xl p-5 shadow-lift">
+          <form method="post" onSubmit={submit} className="glass grad-border rounded-3xl p-5 shadow-lift">
             {(['ring', 'pick'] as const).map((how) => {
               const list = how === 'ring' ? ring : readers.filter((p) => !ring.some((r) => r.id === p.id));
               return list.length > 0 && !needTotp && (
@@ -289,16 +310,16 @@ export function LoginScreen() {
             )}
             {!needTotp ? (
               <>
-                <label className={labelCls}>{tr('Username')}</label>
+                <label htmlFor="login-username" className={labelCls}>{tr('Username')}</label>
                 <input
-                  type="text" autoCapitalize="none" autoCorrect="off" autoFocus
-                  value={username} onChange={(e) => setUsername(e.target.value)} placeholder={tr('admin')}
+                  id="login-username" name="username" type="text" autoComplete="username" autoCapitalize="none" autoCorrect="off" autoFocus
+                  defaultValue={username} onChange={(e) => setUsername(e.target.value)} placeholder={tr('admin')}
                   className={`mb-4 ${inputCls}`}
                 />
-                <label className={labelCls}>{tr('Passcode')}</label>
+                <label htmlFor="login-password" className={labelCls}>{tr('Passcode')}</label>
                 <input
-                  type="password" inputMode="text"
-                  value={pw} onChange={(e) => setPw(e.target.value)} placeholder="••••••••"
+                  id="login-password" name="password" type="password" autoComplete="current-password" required
+                  defaultValue={pw} placeholder="••••••••"
                   className={inputCls}
                 />
                 <label className="mt-3 flex items-center gap-2 text-xs text-fog-400">
@@ -308,21 +329,21 @@ export function LoginScreen() {
               </>
             ) : (
               <>
-                <label className={labelCls}>{tr('Authentication code')}</label>
+                <label htmlFor="login-code" className={labelCls}>{tr('Authentication code')}</label>
                 <input
-                  type="text" inputMode="numeric" autoComplete="one-time-code" autoFocus
-                  value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456"
+                  key="code" id="login-code" name="code" type="text" inputMode="numeric" autoComplete="one-time-code" autoFocus required
+                  placeholder="123456"
                   className={`text-center text-2xl tracking-[0.3em] ${inputCls}`}
                 />
                 <p className="mt-2 text-xs text-fog-500">{tr('Enter the 6-digit code from your authenticator app, or a recovery code.')}</p>
               </>
             )}
             {errMsg && <p className="mt-2 text-sm text-red-400">{errMsg}</p>}
-            <button type="submit" disabled={busy || (needTotp ? !code.trim() : !pw)} className="btn-accent mt-4 w-full disabled:opacity-50">
+            <button type="submit" disabled={busy} className="btn-accent mt-4 w-full disabled:opacity-50">
               {busy ? (needTotp ? tr('Verifying…') : tr('Opening…')) : needTotp ? tr('Verify') : tr('Open Uchiyomi')}
             </button>
             {needTotp && (
-              <button type="button" onClick={() => { setNeedTotp(false); setErrMsg(''); setCode(''); }} className="mt-3 w-full text-center text-xs text-fog-500 hover:text-fog-300">‹ {tr('Back')}</button>
+              <button type="button" onClick={() => { setNeedTotp(false); setErrMsg(''); }} className="mt-3 w-full text-center text-xs text-fog-500 hover:text-fog-300">‹ {tr('Back')}</button>
             )}
             {sso.enabled && !needTotp && (
               <>
@@ -331,7 +352,7 @@ export function LoginScreen() {
                   <span className="text-[11px] uppercase tracking-wider text-fog-600 rtl:tracking-normal">{tr('or')}</span>
                   <span className="h-px flex-1 bg-ink-700" />
                 </div>
-                <a href="/auth/oidc/start" className="block w-full rounded-xl border border-ink-700 bg-ink-850/60 py-2.5 text-center text-sm text-fog-100 transition hover:border-accent hover:text-white">
+                <a href="/auth/oidc/start" onClick={(event) => { if (beforeProviderSignIn?.() === false) event.preventDefault(); }} className="block w-full rounded-xl border border-ink-700 bg-ink-850/60 py-2.5 text-center text-sm text-fog-100 transition hover:border-accent hover:text-white">
                   {tr('Continue with {name}', { name: `\u2068${sso.name}\u2069` })}
                 </a>
               </>
@@ -347,6 +368,7 @@ export function LoginScreen() {
           </form>
         )}
 
+        {cancelHref && <a href={cancelHref} className="mt-4 block text-center text-sm text-fog-400">{tr('Cancel')}</a>}
         {nativeServers && <button type="button" onClick={() => { requestNativeAppAction('servers'); }}
           className="mt-6 w-full rounded-xl py-3 text-center text-sm text-fog-400 transition hover:bg-ink-800 hover:text-fog-100 focus-visible:outline-2 focus-visible:outline-accent" data-native-servers>
           {tr('Manage servers')}

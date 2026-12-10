@@ -8,6 +8,8 @@ This experimental source beta integrates the SwiftUI/WKWebView client from [PR #
 
 Requires iOS/iPadOS 17+, a trusted HTTPS origin, password sign-in (including TOTP), and a frontend/backend built together from this integration. External/SSO-only sign-in, URL subpaths, client certificates, native background downloads, native push and App Store distribution are outside this candidate.
 
+On a compatible server, tap **Sign in on** followed by your server's hostname. iOS opens that HTTPS site in a system sign-in sheet, where Passwords can suggest credentials saved for the site. Complete any two-factor prompt, check the account shown under **Continue as**, and tap to return to the reader. An existing browser session can take you directly to the account confirmation. Cancelling returns you to the app's sign-in page. Older servers still offer the inline username and password fields.
+
 `npm --prefix web run build` generates public `/mobile-assets.json` with native protocol **2**, offline database schema **2**, the web version, static files, byte sizes, hashes and deterministic build identity. A missing manifest returns JSON 404, never the HTML fallback. Both the BFF and split nginx static server support this route.
 
 Protocol 2 requires v0.107's owner fencing and private-response contract. A protocol-1 frontend or older saved generation is refused, including during recovery; UI rollback never downgrades the offline database or the privacy contract. Frontend/backend versions must stay matched.

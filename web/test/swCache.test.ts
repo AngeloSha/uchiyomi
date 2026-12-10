@@ -68,6 +68,16 @@ function loadSw(owner: string | null = 'test-owner') {
 }
 const runtimeCaches=(store:Map<string,Map<string,any>>)=>[...store].filter(([name])=>/^yomi-(?:api|img)-/.test(name)).map(([,cache])=>cache);
 
+test('mobile approval and OIDC navigations go straight to the network, without changing the saved Home page', () => {
+  const { handlers } = loadSw(null);
+  for (const path of ['/mobile-sign-in/?state=test', '/auth/oidc/start', '/auth/oidc/callback?code=test']) {
+    handlers.fetch({
+      request: { url: 'https://yomi.test' + path, method: 'GET', mode: 'navigate' },
+      respondWith: () => assert.fail('sign-in navigation entered the service worker cache'),
+    });
+  }
+});
+
 test('private responses purge implicit caches and never enter the runtime store', async () => {
   const { handlers, store, ctx } = loadSw();
   await doFetch(handlers, 'https://yomi.test/api/home');

@@ -2,7 +2,7 @@
   "_meta": {
     "language": "pt-BR",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4840
+    "strings": 4846
   },
   "1 check found something": "1 verificação encontrou algo",
   "1 member": "1 membro",
@@ -4843,5 +4843,11 @@
   "The stored value could not be read. Enter it again.": "Não foi possível ler o valor salvo. Digite-o novamente.",
   "Could not load these settings.": "Não foi possível carregar estas configurações.",
   "Auto Update?": "Atualizar automaticamente?",
-  "Let the nightly sweep fetch new chapters from this source.": "Deixe a varredura noturna de capítulos baixar os capítulos novos desta fonte."
+  "Let the nightly sweep fetch new chapters from this source.": "Deixe a varredura noturna de capítulos baixar os capítulos novos desta fonte.",
+  "Sign in on {server}": "Entrar em {server}",
+  "Sign in to the Uchiyomi app?": "Entrar no aplicativo Uchiyomi?",
+  "Continue as {name}": "Continuar como {name}",
+  "Open sign-in again from the Uchiyomi app.": "Inicie o login novamente pelo aplicativo Uchiyomi.",
+  "Connect to the server to sign in.": "Conecte-se ao servidor para entrar.",
+  "Sign in with your password or sign-in provider to continue.": "Entre com sua senha ou pelo seu provedor de identidade para continuar."
 }

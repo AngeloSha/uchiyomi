@@ -4,6 +4,7 @@ export interface NativeHost {
   protocolVersion: 2;
   serverOrigin: string;
   ready?: () => void;
+  serverSignIn?: { version: 1 };
   appActions?: { version: 1; request: (action: NativeAppAction | 'controls-ready' | 'controls-unavailable') => void };
 }
 
@@ -34,6 +35,16 @@ export function nativeHost(): NativeHost | null {
   // Protocol 2 requires the v0.107 account fence and private-response contract. Older shells/UI
   // must not silently become the fallback for a server whose content can now be private.
   return host?.platform === 'ios' && host.protocolVersion === 2 ? host : null;
+}
+
+/** A server advertises this separately from the regular app action bridge. */
+export function nativeSignInHost(enabled?: boolean): string | null {
+  const host = nativeHost();
+  if (enabled !== true || host?.serverSignIn?.version !== 1) return null;
+  try {
+    const url = new URL(host.serverOrigin);
+    return url.protocol === 'https:' && url.origin === host.serverOrigin ? url.host : null;
+  } catch { return null; }
 }
 
 export function usesNativeCache(): boolean {

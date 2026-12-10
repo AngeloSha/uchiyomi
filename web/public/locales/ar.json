@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ar",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4840
+    "strings": 4846
   },
   "1 check found something": "فحص واحد وجد شيئًا",
   "1 member": "عضو واحد",
@@ -4843,5 +4843,11 @@
   "The stored value could not be read. Enter it again.": "تعذّرت قراءة القيمة المحفوظة. أدخلها مرة أخرى.",
   "Could not load these settings.": "تعذّر تحميل هذه الإعدادات.",
   "Auto Update?": "التحديث التلقائي؟",
-  "Let the nightly sweep fetch new chapters from this source.": "اسمح لجولة فحص الفصول الليلية بجلب الفصول الجديدة من هذا المصدر."
+  "Let the nightly sweep fetch new chapters from this source.": "اسمح لجولة فحص الفصول الليلية بجلب الفصول الجديدة من هذا المصدر.",
+  "Sign in on {server}": "تسجيل الدخول على {server}",
+  "Sign in to the Uchiyomi app?": "هل تريد تسجيل الدخول إلى تطبيق Uchiyomi؟",
+  "Continue as {name}": "المتابعة باسم {name}",
+  "Open sign-in again from the Uchiyomi app.": "افتح شاشة تسجيل الدخول مجددًا من تطبيق Uchiyomi.",
+  "Connect to the server to sign in.": "اتصل بالخادم لتسجيل الدخول.",
+  "Sign in with your password or sign-in provider to continue.": "سجّل الدخول بكلمة المرور أو عبر موفّر تسجيل الدخول للمتابعة."
 }

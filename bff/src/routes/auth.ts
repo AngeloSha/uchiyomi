@@ -41,6 +41,7 @@ import { randomBytes } from 'crypto';
 import { SESSION_COOKIE as KOMGA_SESSION_COOKIE } from '../lib/komgaSession';
 import { desktopFailAudit, desktopSecretMatches, isDesktop, isLoopback } from '../lib/desktop';
 import { desktopUserId, ensureDesktopUser } from '../lib/desktopUser';
+import { authorizeMobileSignIn, exchangeMobileSignIn } from '../lib/mobileSignIn';
 import { authMode, bootstrapSub, mayBootstrap, rescueAdmin, ssoOnly } from '../lib/authMode';
 import { applyMemberDefaults } from '../lib/memberDefaults';
 import { talkOn } from '../lib/comments';
@@ -321,6 +322,7 @@ export default async function authRoutes(app: FastifyInstance) {
       // Desktop has one person and no sign-up form, whatever a restored server database says; SSO-only mode (v0.63.0)
       // has no sign-up route at all.
       allowRegistration: !isDesktop() && local && !!s?.allow_registration,
+      ...(!isDesktop() ? { mobileSignIn: true } : {}),
       oidc: oidcEnabled() ? { enabled: true, name: oidcName() } : { enabled: false, name: '' },
       // v0.63.0 (#208): `oidc-only` is a sign-in screen with the provider's button alone, and `rescue` the password form
       // beside it while AUTH_RESCUE_ADMIN reopens it for one admin (components/LoginScreen.tsx).
@@ -329,6 +331,44 @@ export default async function authRoutes(app: FastifyInstance) {
       // What a browser tab pointed at the desktop app's port sees instead of a sign-in form (LoginScreen.tsx).
       ...(isDesktop() ? { desktop: true as const } : {}),
     };
+  });
+
+  const browserState = z.string().regex(/^[A-Za-z0-9_-]{22,128}$/);
+  const codeOrChallenge = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+  const authorizeBody = z.object({ state: browserState, codeChallenge: codeOrChallenge });
+  app.post('/auth/mobile/authorize', { preHandler: [authenticate, requireCredentialSession], config: SIGN_IN_LIMIT }, async (req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const body = authorizeBody.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: 'bad_request' });
+    if (req.headers['sec-fetch-site'] === 'cross-site' || (req.user as { tokenScopes?: string[] }).tokenScopes) {
+      return reply.code(403).send({ error: 'credential_required' });
+    }
+    const refresh = req.cookies[REFRESH_COOKIE];
+    const session = refresh ? await validateRefreshToken(refresh) : null;
+    if (!session || session.userId !== userIdOf(req)) return reply.code(401).send({ error: 'no_session' });
+    const code = await authorizeMobileSignIn(session, body.data.codeChallenge);
+    if (!code) return reply.code(403).send({ error: 'credential_required' });
+    return { code, state: body.data.state };
+  });
+
+  const exchangeBody = z.object({
+    code: codeOrChallenge, codeVerifier: z.string().regex(/^[A-Za-z0-9._~-]{43,128}$/),
+    deviceId: z.string().max(128).optional(), deviceName: z.string().max(128).optional(),
+  });
+  app.post('/auth/mobile/exchange', { config: SIGN_IN_LIMIT }, async (req, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    if (req.headers['sec-fetch-site'] === 'cross-site') return reply.code(403).send({ error: 'forbidden' });
+    const body = exchangeBody.safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: 'bad_request' });
+    const { code, codeVerifier, deviceId, deviceName } = body.data;
+    const session = await exchangeMobileSignIn(code, codeVerifier, {
+      deviceId, deviceName, ip: clientIp(req), userAgent: req.headers['user-agent'] ?? null,
+    });
+    if (!session) return reply.code(400).send({ error: 'invalid_grant' });
+    reply.setCookie(REFRESH_COOKIE, session.token, cookieOptions());
+    setImgCookie(app, reply, session.userId);
+    await logAudit('login.mobile', { userId: session.userId, req });
+    return reply.code(204).send();
   });
 
   /**

@@ -359,7 +359,7 @@ private struct ReaderWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { model.navigationFailed(webView, error: error) }
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
             guard model.webView === webView else { return }
-            model.appActions?.reset()
+            model.readerDocumentStarted(webView)
             Task { await model.reload() }
         }
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { model.navigationFailed(webView, error: error) }

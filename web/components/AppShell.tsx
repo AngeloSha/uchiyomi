@@ -27,6 +27,7 @@ import { AdultBanner } from './AdultToggle';
 import { usePrefetchSeriesOnClick } from '@/lib/seriesPrefetch';
 import { scrollMemory } from '@/lib/scrollMemory';
 import { acknowledgeNativeAppControls } from '@/lib/native';
+import { providerReturnURL } from '@/lib/mobileSignIn';
 import { useNativeNavigationLayout, usesSideNavigation } from '@/lib/nativeLayout';
 
 function Splash() {
@@ -71,6 +72,15 @@ function OfflineBanner({ name }: { name: string }) {
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
+  const path = usePathname();
+  useEffect(() => {
+    if (!['/', '/login', '/login/'].includes(path)) return;
+    try {
+      const resume = providerReturnURL(window.sessionStorage, new URL(window.location.href));
+      if (resume) window.location.replace(resume);
+    } catch { /* The browser may disable storage. Ordinary sign-in still works. */ }
+  }, [path]);
+  if (path === '/mobile-sign-in' || path === '/mobile-sign-in/') return <>{children}</>;
   return <><HostNavigation /><AppShellContent>{children}</AppShellContent></>;
 }
 
