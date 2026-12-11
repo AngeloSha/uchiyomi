@@ -13,6 +13,19 @@ struct MobileSignInTests {
     let server = URL(string: "https://reader.example:8443")!
     let code = String(repeating: "X", count: 43)
 
+    @Test func capabilityDistinguishesAnOldServerFromAnUnusableResponse() {
+        func availability(_ json: String, status: Int = 200) -> ServerSignInAvailability {
+            .from(HTTPResponse(status: status, headers: ["Content-Type": "application/json"], body: Data(json.utf8)))
+        }
+        #expect(availability(#"{"mode":"local","mobileSignIn":true}"#) == .available)
+        #expect(availability(#"{"mode":"local"}"#) == .updateRequired)
+        #expect(availability(#"{"mode":"local","mobileSignIn":false}"#) == .updateRequired)
+        for malformed in ["", "{}", "<html>", #"{"mode":"local","mobileSignIn":"true"}"#, #"{"mode":"local","mobileSignIn":null}"#] {
+            #expect(availability(malformed) == .unavailable)
+        }
+        #expect(availability(#"{"mode":"local"}"#, status: 503) == .unavailable)
+    }
+
     @Test func challengeIsBoundToTheSelectedOriginAndNeverContainsTheVerifier() throws {
         let first = try MobileSignIn(origin: server)
         let second = try MobileSignIn(origin: server)

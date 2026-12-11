@@ -79,10 +79,21 @@ struct ReaderView: View {
                 if model.progress != nil {
                     ReaderLoadingView(model: model)
                 } else if let webView = model.webView {
-                    if #available(iOS 27.1, *) {
-                        ReaderAdaptiveViewport(view: webView, model: model).id(ObjectIdentifier(webView))
-                    } else {
-                        ReaderWebView(view: webView, model: model).id(ObjectIdentifier(webView))
+                    ZStack {
+                        Group {
+                            if #available(iOS 27.1, *) {
+                                ReaderAdaptiveViewport(view: webView, model: model)
+                            } else {
+                                ReaderWebView(view: webView, model: model)
+                            }
+                        }
+                        .id(ObjectIdentifier(webView))
+                        .opacity(model.signInAvailability == nil ? 1 : 0)
+                        .accessibilityHidden(model.signInAvailability != nil)
+                        .allowsHitTesting(model.signInAvailability == nil)
+                        if let availability = model.signInAvailability {
+                            ReaderSignInView(model: model, availability: availability)
+                        }
                     }
                 } else {
                     ServerConnectionView(model: model)
@@ -123,7 +134,7 @@ struct ReaderView: View {
                 }
             }
             .overlay(alignment: .bottomTrailing) {
-                if model.webView != nil && model.showServerFallback {
+                if model.webView != nil && model.showServerFallback && model.signInAvailability == nil {
                     Button("Servers") { model.showingServers = true }
                         .font(.footnote.weight(.semibold)).foregroundStyle(ReaderTheme.accent)
                         .padding(.horizontal, 16).padding(.vertical, 12)
@@ -136,6 +147,42 @@ struct ReaderView: View {
             .navigationDestination(isPresented: $model.showingServers) { ServerManagementView(model: model) }
         }
         .tint(ReaderTheme.accent).preferredColorScheme(.dark)
+    }
+}
+
+private struct ReaderSignInView: View {
+    @ObservedObject var model: ReaderModel
+    let availability: ServerSignInAvailability
+
+    var body: some View {
+        ZStack {
+            ReaderBackground()
+            ViewThatFits(in: .vertical) {
+                controls
+                ScrollView { controls }
+            }
+        }
+    }
+
+    private var controls: some View {
+        VStack(spacing: 24) {
+            ReaderBrand()
+            switch availability {
+            case .available:
+                Button("Sign in on \(model.signInHost)") { model.serverSignIn?.start() }
+                    .buttonStyle(ReaderPrimaryButton())
+            case .checking:
+                ProgressView("Checking server…")
+            case .updateRequired, .unavailable:
+                Text(availability == .updateRequired
+                     ? "This server needs an update before you can sign in with the iOS app."
+                     : "Couldn’t reach or verify the sign-in settings for this server.")
+                    .multilineTextAlignment(.center)
+                Button("Try again") { model.serverSignIn?.checkAvailability() }.buttonStyle(ReaderPrimaryButton())
+            }
+            Button("Manage servers") { model.showingServers = true }
+        }
+        .padding(24).frame(maxWidth: 420)
     }
 }
 
@@ -319,7 +366,10 @@ private struct ReaderWebView: UIViewRepresentable {
         if model.webView === view {
             model.navigationBridge?.setAvailable(navigationLayout == .side)
             model.appActions?.setNavigationLayout(navigationLayout)
-            if !view.isLoading { model.appActions?.documentDidFinish(); model.navigationBridge?.documentDidFinish() }
+            if !view.isLoading {
+                model.appActions?.documentDidFinish(); model.navigationBridge?.documentDidFinish()
+                model.serverSignIn?.documentDidFinish()
+            }
         }
         return view
     }
@@ -338,6 +388,7 @@ private struct ReaderWebView: UIViewRepresentable {
             guard model.webView === webView else { return }
             model.appActions?.documentDidFinish()
             model.navigationBridge?.documentDidFinish()
+            model.serverSignIn?.documentDidFinish()
         }
         func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
             guard model.webView === webView, navigationAction.targetFrame == nil, let url = navigationAction.request.url else { return nil }

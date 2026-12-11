@@ -24,7 +24,9 @@ final class ReaderModel: ObservableObject {
     @Published private(set) var navigation: ReaderNavigationPresentation?
     private(set) var navigationBridge: NativeNavigationBridge?
     private(set) var appActions: NativeAppActionsBridge?
-    private var serverSignIn: ServerSignInBridge?
+    private(set) var serverSignIn: ServerSignInBridge?
+    @Published private(set) var signInAvailability: ServerSignInAvailability?
+    var signInHost: String { profile.map { String($0.origin.absoluteString.dropFirst("https://".count)) } ?? serverName }
     private var appControlsReady = false
     private var appControlsDocument = UUID()
     private var appControlsFallbackTask: Task<Void, Never>?
@@ -168,7 +170,7 @@ final class ReaderModel: ObservableObject {
         readerID = UUID(); activeUI = nil
         appControlsFallbackTask?.cancel(); appControlsFallbackTask = nil
         appControlsDocument = UUID(); appControlsReady = false; showServerFallback = false
-        serverSignIn?.retire(); serverSignIn = nil
+        serverSignIn?.retire(); serverSignIn = nil; signInAvailability = nil
         appActions?.retire(); appActions = nil
         navigationBridge?.retire(); navigationBridge = nil; navigation = nil
         dismissStatus()
@@ -266,6 +268,10 @@ final class ReaderModel: ObservableObject {
             let signIn = ServerSignInBridge(profile: selected, client: remote, isActive: { [weak self] in
                 guard let self else { return false }
                 return self.readerID == readerID && self.profile?.id == selected.id && !self.showingServers && !self.busy
+            }, availabilityChanged: { [weak self] availability in
+                guard let self, self.readerID == readerID else { return }
+                self.signInAvailability = availability
+                if availability != nil { self.webView?.endEditing(true) }
             }) { [weak self] succeeded in
                 guard let self, self.readerID == readerID else { return }
                 let message = "Couldn’t finish signing in. Try signing in to your server again."
@@ -306,7 +312,7 @@ final class ReaderModel: ObservableObject {
 
     func readerDocumentStarted(_ view: WKWebView) {
         guard webView === view else { return }
-        serverSignIn?.cancel()
+        serverSignIn?.resetDocument()
         appActions?.reset()
         navigationBridge?.reset()
         appControlsDocument = UUID(); appControlsReady = false; showServerFallback = false

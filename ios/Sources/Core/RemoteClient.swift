@@ -24,6 +24,40 @@ extension ServerAvailability {
     }
 }
 
+enum ServerSignInAvailability: Equatable {
+    case checking, available, updateRequired, unavailable
+
+    static func check(_ origin: URL) async -> Self {
+        do {
+            let client = try RemoteClient(origin: origin, vault: ProbeCookieVault(), resourceTimeout: 5)
+            defer { client.cancel() }
+            let response = try await client.fetch("/auth/config", maxBytes: 64 * 1024, timeout: 5)
+            return from(response)
+        } catch { return .unavailable }
+    }
+
+    static func from(_ response: HTTPResponse) -> Self {
+        struct Config: Decodable {
+            let mode: String
+            let desktop: Bool?
+            let mobileSignIn: Bool?
+            enum CodingKeys: String, CodingKey { case mode, desktop, mobileSignIn }
+
+            init(from decoder: Decoder) throws {
+                let values = try decoder.container(keyedBy: CodingKeys.self)
+                mode = try values.decode(String.self, forKey: .mode)
+                desktop = try values.decodeIfPresent(Bool.self, forKey: .desktop)
+                mobileSignIn = values.contains(.mobileSignIn) ? try values.decode(Bool.self, forKey: .mobileSignIn) : nil
+            }
+        }
+        guard response.status == 200,
+              response.headers["Content-Type"]?.lowercased().split(separator: ";").first == "application/json",
+              let config = try? JSONDecoder().decode(Config.self, from: response.body),
+              config.mode == "local", config.desktop != true else { return .unavailable }
+        return config.mobileSignIn == true ? .available : .updateRequired
+    }
+}
+
 struct KeychainCookieVault: CookieVault {
     let profileID: UUID
     private var query: [String: Any] {

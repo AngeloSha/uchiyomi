@@ -1,24 +1,55 @@
 import AuthenticationServices
 import WebKit
 
-/// Only a trusted tap in the current local main document can present a browser for this profile.
+/// Web content can report a signed-out screen. Only the native button can start authentication.
 @MainActor
 final class ServerSignInBridge: NSObject, WKScriptMessageHandler {
     static let world = WKContentWorld.world(name: "UchiyomiServerSignIn")
     static let handler = "serverSignIn"
-    static let gestureScript = """
-        const documentID = crypto.randomUUID();
-        globalThis.signInDocumentID = documentID;
-        document.addEventListener('click', event => {
-          if (!event.isTrusted || event.button !== 0) return;
-          const button = event.target.closest?.('button[type="button"][data-uchiyomi-server-sign-in]');
-          if (button && !button.disabled) window.webkit.messageHandlers.serverSignIn.postMessage(documentID);
-        }, true);
+    static let observationScript = """
+        (() => {
+          const documentID = crypto.randomUUID();
+          const marker = '[data-uchiyomi-hosted-sign-in]';
+          const wall = 'img[src="/art/login-wall.webp"]';
+          // Protocol-2 exports before the explicit marker share this anonymous LoginScreen backdrop,
+          // including first-run setup, registration, and the second-factor step.
+          function signedOutRoot() {
+            const explicit = document.querySelector(marker);
+            if (explicit) return explicit;
+            const root = document.querySelector(wall)?.parentElement?.parentElement;
+            return root?.matches('.min-h-screen-d') && root.querySelector(':scope > .fx-grain') &&
+                root.querySelector(':scope > .fx-vignette') ? root : null;
+          }
+          globalThis.uchiyomiSignInDocument = () => signedOutRoot() ? documentID : null;
+          let last = null;
+          function update() {
+            const root = signedOutRoot();
+            if (root === last) return;
+            if (last) last.inert = false;
+            last = root;
+            if (root) root.inert = true;
+            window.webkit.messageHandlers.serverSignIn.postMessage(documentID);
+          }
+          const selector = marker + ',' + wall;
+          new MutationObserver(records => {
+            if (last || records.some(r => r.type === 'attributes' ? r.target.matches(selector) :
+                [...r.addedNodes].some(n => n.nodeType === 1 && (n.matches(selector) || n.querySelector(selector))))) update();
+          }).observe(document, {subtree: true, childList: true, attributes: true, attributeFilter: ['src', 'data-uchiyomi-hosted-sign-in']});
+          update();
+        })();
         """
 
     private let profile: ServerProfile
     private let client: RemoteClient
     private let isActive: () -> Bool
+    private let probe: (URL) async -> ServerSignInAvailability
+    private let availabilityChanged: (ServerSignInAvailability?) -> Void
+    private var availability: ServerSignInAvailability? {
+        didSet { if oldValue != availability { availabilityChanged(availability) } }
+    }
+    private var document: String?
+    private var observation = UUID()
+    private var probeTask: Task<Void, Never>?
     private let didFinish: (Bool) -> Void
     private weak var webView: WKWebView?
     private var attemptID: UUID?
@@ -26,16 +57,20 @@ final class ServerSignInBridge: NSObject, WKScriptMessageHandler {
     private var anchor: BrowserAnchor?
     private var task: Task<Void, Never>?
 
-    init(profile: ServerProfile, client: RemoteClient, isActive: @escaping () -> Bool, didFinish: @escaping (Bool) -> Void) {
+    init(profile: ServerProfile, client: RemoteClient, isActive: @escaping () -> Bool,
+         probe: @escaping (URL) async -> ServerSignInAvailability = { await ServerSignInAvailability.check($0) },
+         availabilityChanged: @escaping (ServerSignInAvailability?) -> Void, didFinish: @escaping (Bool) -> Void) {
         self.profile = profile
         self.client = client
+        self.probe = probe
+        self.availabilityChanged = availabilityChanged
         self.isActive = isActive
         self.didFinish = didFinish
     }
 
     func install(in controller: WKUserContentController) {
         controller.add(self, contentWorld: Self.world, name: Self.handler)
-        controller.addUserScript(WKUserScript(source: Self.gestureScript, injectionTime: .atDocumentStart,
+        controller.addUserScript(WKUserScript(source: Self.observationScript, injectionTime: .atDocumentStart,
                                                forMainFrameOnly: true, in: Self.world))
     }
 
@@ -50,7 +85,12 @@ final class ServerSignInBridge: NSObject, WKScriptMessageHandler {
         anchor = nil
     }
 
-    func retire() { cancel(); webView = nil }
+    func resetDocument() {
+        observation = UUID()
+        setDocument(nil)
+    }
+
+    func retire() { resetDocument(); webView = nil }
 
     private func isLocal(_ url: URL?) -> Bool {
         guard let url else { return false }
@@ -60,17 +100,58 @@ final class ServerSignInBridge: NSObject, WKScriptMessageHandler {
     private func isCurrent(_ id: UUID, document: String) async -> Bool {
         guard attemptID == id, isActive(), let webView, isLocal(webView.url), !webView.isLoading else { return false }
         let current = try? await webView.callAsyncJavaScript("""
-            return globalThis.signInDocumentID === documentID &&
-                !!document.querySelector('button[type="button"][data-uchiyomi-server-sign-in]:enabled');
+            return globalThis.uchiyomiSignInDocument?.() === documentID;
             """, arguments: ["documentID": document], in: nil, contentWorld: Self.world)
         return current as? Bool == true && attemptID == id && isActive() && self.webView === webView &&
             isLocal(webView.url) && !webView.isLoading
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard attemptID == nil, isActive(), let webView, message.webView === webView, message.world == Self.world,
+        guard let webView, message.webView === webView, message.world == Self.world,
               message.frameInfo.isMainFrame, isLocal(message.frameInfo.request.url), isLocal(webView.url),
-              !webView.isLoading, let document = message.body as? String, UUID(uuidString: document) != nil else { return }
+              let document = message.body as? String, UUID(uuidString: document) != nil else { return }
+        // A message wakes us up; it never tells us which document is signed out.
+        documentDidFinish()
+    }
+
+    func documentDidFinish() {
+        guard let webView, isLocal(webView.url), !webView.isLoading else { return }
+        let observation = UUID()
+        self.observation = observation
+        Task { [weak self, weak webView] in
+            guard let self, let webView else { return }
+            let current = try? await webView.callAsyncJavaScript(
+                "return globalThis.uchiyomiSignInDocument?.() ?? null",
+                arguments: [:], in: nil, contentWorld: Self.world)
+            guard self.observation == observation, self.webView === webView,
+                  self.isLocal(webView.url), !webView.isLoading else { return }
+            self.setDocument(current as? String)
+        }
+    }
+
+    private func setDocument(_ newValue: String?) {
+        guard document != newValue else { return }
+        cancel()
+        probeTask?.cancel()
+        document = newValue
+        if newValue == nil { availability = nil }
+        else { checkAvailability() }
+    }
+
+    func checkAvailability() {
+        guard let document else { return }
+        probeTask?.cancel()
+        availability = .checking
+        probeTask = Task { [weak self] in
+            guard let self else { return }
+            let result = await self.probe(self.profile.origin)
+            guard !Task.isCancelled, self.document == document else { return }
+            self.availability = result
+        }
+    }
+
+    func start() {
+        guard attemptID == nil, isActive(), availability == .available, let document else { return }
         let id = UUID()
         attemptID = id
         task = Task { [weak self] in

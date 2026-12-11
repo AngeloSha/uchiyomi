@@ -1,5 +1,5 @@
 import test from 'node:test';
-import { nativeSignInHost } from '../lib/native';
+import { hasNativeSignInLanding, nativeSignInHost } from '../lib/native';
 import assert from 'node:assert/strict';
 import { mobileSignInRequest, mobileSignInCallback, rememberProviderRequest, providerReturnURL } from '../lib/mobileSignIn';
 
@@ -66,6 +66,27 @@ test('server sign-in appears only for a capable wrapper and server, naming the e
     }
     Object.assign(window, { uchiyomiNative: { ...marker, serverSignIn: undefined } });
     assert.equal(nativeSignInHost(true), null);
+  } finally {
+    if (old) Object.defineProperty(globalThis, 'window', old);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
+});
+
+test('the native signed-out landing is opt-in and independent of server capability', () => {
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const marker = { platform: 'ios', protocolVersion: 2, serverOrigin: origin };
+  try {
+    Object.defineProperty(globalThis, 'window', { configurable: true, value: {} });
+    assert.equal(hasNativeSignInLanding(), false);
+    for (const [serverSignIn, expected] of [
+      [undefined, false], [{ version: 1 }, false], [{ version: 1, hostedOnly: false }, false],
+      [{ version: 2, hostedOnly: true }, false], [{ version: 1, hostedOnly: true }, true],
+    ] as const) {
+      Object.assign(window, { uchiyomiNative: { ...marker, serverSignIn } });
+      assert.equal(hasNativeSignInLanding(), expected);
+    }
+    Object.assign(window, { uchiyomiNative: { ...marker, platform: 'desktop', serverSignIn: { version: 1, hostedOnly: true } } });
+    assert.equal(hasNativeSignInLanding(), false);
   } finally {
     if (old) Object.defineProperty(globalThis, 'window', old);
     else Reflect.deleteProperty(globalThis, 'window');

@@ -29,7 +29,7 @@ enum NativeWebView {
         serverSignIn?.install(in: configuration.userContentController)
         let json = String(data: try JSONSerialization.data(withJSONObject: marker), encoding: .utf8)!
         let controls = (appActions == nil ? "" : NativeAppActionsBridge.script) + (navigation == nil ? "" : NativeNavigationBridge.script)
-        let optionalControls = (appActions == nil ? "" : ", appActions") + (navigation == nil ? "" : ", navigation") + (serverSignIn == nil ? "" : ", serverSignIn: Object.freeze({version: 1})")
+        let optionalControls = (appActions == nil ? "" : ", appActions") + (navigation == nil ? "" : ", navigation") + (serverSignIn == nil ? "" : ", serverSignIn: Object.freeze({version: 1, hostedOnly: true})")
         let script = "(() => { \(controls) Object.defineProperty(window, 'uchiyomiNative', {value:Object.freeze(Object.assign(\(json), {ready:()=>window.webkit.messageHandlers.readerReady.postMessage(null)\(optionalControls)})), writable:false, configurable:false}); })();"
         configuration.userContentController.add(NativeReadyHandler(origin: profile.localOrigin, ready: onReady), name: "readerReady")
         if let appActions { configuration.userContentController.add(appActions, name: "appActions") }
