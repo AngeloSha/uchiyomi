@@ -29,11 +29,12 @@ export async function exchangeMobileSignIn(code: string, verifier: string, devic
        WHERE code_hash = $1 AND challenge = $2 AND expires_at > now()`, [codeHash, challenge],
     );
     if (!grant) return null;
-    // Lock the account before its session, as revokeAllSessions does. An account-wide revoke
-    // that waits here will see the newly issued phone session in its subsequent UPDATE.
+    // A rotating browser holds FOR SHARE on this account. Wait for its commit before
+    // looking up the live successor in a fresh statement, and exclude account-wide revocation
+    // until the new phone session commits.
     const [account] = await query(
       `SELECT id FROM users WHERE id = $1 AND NOT disabled AND (password_login OR oidc_sub IS NOT NULL)
-       FOR SHARE`, [grant.user_id],
+       FOR NO KEY UPDATE`, [grant.user_id],
     );
     // A wrong verifier leaves the grant usable; only one of two correct exchanges can consume it.
     const spent = await query('DELETE FROM mobile_sign_in_grants WHERE code_hash = $1 AND expires_at > clock_timestamp() RETURNING code_hash', [codeHash]);

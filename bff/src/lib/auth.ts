@@ -530,7 +530,7 @@ export async function revokeSessionForUser(userId: string, id: string): Promise<
 }
 export async function revokeAllSessions(userId: string, exceptId?: string): Promise<void> {
   const ended = await tx(async (query) => {
-    // Wait for mobile exchanges and rotations (FOR SHARE) before the UPDATE takes its snapshot.
+    // Wait for mobile exchanges and token rotations before the UPDATE takes its snapshot.
     // The account key stays intact, so ordinary foreign-key checks (FOR KEY SHARE) can proceed.
     await query('SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE', [userId]);
     return query<{ s: string }>(

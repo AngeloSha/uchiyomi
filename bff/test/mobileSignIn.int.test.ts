@@ -92,6 +92,22 @@ test('mobile sign-in uses the approved account and proof of possession', { skip:
       assert.equal(crossSite.statusCode, 403);
     });
 
+    await t.test('an ordinary browser refresh and a simultaneous phone exchange both complete', async () => {
+      const refresh = await issueRefreshToken(user, { via: 'password' });
+      const verifier = opaque();
+      const { code } = (await authorize(refresh, verifier)).json();
+      const [browser, phone] = await Promise.all([
+        app.inject({ method: 'POST', url: '/auth/refresh', cookies: { yomi_rt: refresh } }),
+        exchange(code, verifier),
+      ]);
+      assert.equal(browser.statusCode, 200);
+      assert.equal(phone.statusCode, 204);
+      for (const response of [browser, phone]) {
+        const token = response.cookies.find(cookie => cookie.name === 'yomi_rt')!.value;
+        assert.equal((await validateRefreshToken(token))?.userId, user);
+      }
+    });
+
     await t.test('a concurrent sign-out everywhere leaves no independent mobile session', async () => {
       const refresh = await issueRefreshToken(user, { via: 'password' });
       const verifier = opaque();
