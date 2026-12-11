@@ -64,9 +64,14 @@ private struct ReaderCard: ViewModifier {
     }
 }
 private struct ReaderPrimaryButton: ButtonStyle {
+    var fillsWidth = true
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.body.weight(.semibold)).frame(maxWidth: .infinity)
-            .padding(.vertical, 16).foregroundStyle(.white)
+        configuration.label.font(.body.weight(.semibold))
+            .padding(.vertical, fillsWidth ? 16 : 10)
+            .padding(.horizontal, fillsWidth ? 0 : 28)
+            .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: 44)
+            .foregroundStyle(.white)
             .background(ReaderTheme.accent.opacity(configuration.isPressed ? 0.7 : 1), in: RoundedRectangle(cornerRadius: 16))
     }
 }
@@ -165,12 +170,29 @@ private struct ReaderSignInView: View {
     }
 
     private var controls: some View {
-        VStack(spacing: 24) {
+        VStack(spacing: 16) {
             ReaderBrand()
+            Button { model.showingServers = true } label: {
+                HStack(spacing: 6) {
+                    Text(verbatim: model.signInHost)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Image(systemName: "chevron.down")
+                        .font(.caption.weight(.semibold)).accessibilityHidden(true)
+                }
+                .font(.subheadline.weight(.medium)).foregroundStyle(ReaderTheme.muted)
+                .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Server, \(model.signInHost)")
+            .accessibilityHint("Opens the server list")
+            .accessibilityIdentifier("signInServerPicker")
+
             switch availability {
             case .available:
-                Button("Sign in on \(model.signInHost)") { model.serverSignIn?.start() }
-                    .buttonStyle(ReaderPrimaryButton())
+                Button("Sign in") { model.serverSignIn?.start() }
+                    .buttonStyle(ReaderPrimaryButton(fillsWidth: false))
+                    .accessibilityIdentifier("hostedSignIn")
             case .checking:
                 ProgressView("Checking server…")
             case .updateRequired, .unavailable:
@@ -178,9 +200,9 @@ private struct ReaderSignInView: View {
                      ? "This server needs an update before you can sign in with the iOS app."
                      : "Couldn’t reach or verify the sign-in settings for this server.")
                     .multilineTextAlignment(.center)
-                Button("Try again") { model.serverSignIn?.checkAvailability() }.buttonStyle(ReaderPrimaryButton())
+                Button("Try again") { model.serverSignIn?.checkAvailability() }
+                    .buttonStyle(ReaderPrimaryButton(fillsWidth: false))
             }
-            Button("Manage servers") { model.showingServers = true }
         }
         .padding(24).frame(maxWidth: 420)
     }
