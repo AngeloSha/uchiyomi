@@ -33,7 +33,11 @@ const ssoError = (reason: string): string => {
   }
 };
 
-export function LoginScreen({ beforeProviderSignIn, cancelHref }: { beforeProviderSignIn?: () => boolean; cancelHref?: string } = {}) {
+export function LoginScreen({ beforeProviderSignIn, cancelHref, credentialsOnly = false }: {
+  beforeProviderSignIn?: () => boolean;
+  cancelHref?: string;
+  credentialsOnly?: boolean;
+} = {}) {
   const { login, firstRunSetup, register, signedOutWhy, resumeProfile, pickProfile } = useAuth();
   const [nativeServers, setNativeServers] = useState(false);
   useEffect(() => { setNativeServers(hasNativeAppActions()); acknowledgeNativeAppControls(); }, []);
@@ -106,9 +110,12 @@ export function LoginScreen({ beforeProviderSignIn, cancelHref }: { beforeProvid
     // A profile that opens at home, used from outside it (bff lib/auth.ts authenticate): nothing was ended, and back home
     // it opens again. Said, so the sign-in form does not read as a sign-out nobody asked for.
     if (signedOutWhy === 'local_only') setErrMsg(tr('This profile opens from home only. Sign in with a password, or try again from home.'));
-    void loadRing();
-    void api<{ content: typeof ring }>('/auth/pick').then((r) => setReaders(r.content ?? []), () => {});
-  }, []);
+    // A home profile can open the web reader but cannot authorize a new mobile session.
+    if (!credentialsOnly) {
+      void loadRing();
+      void api<{ content: typeof ring }>('/auth/pick').then((r) => setReaders(r.content ?? []), () => {});
+    }
+  }, [credentialsOnly]);
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -287,7 +294,7 @@ export function LoginScreen({ beforeProviderSignIn, cancelHref }: { beforeProvid
         {/* Normal sign-in */}
         {mode === 'login' && (
           <form method="post" onSubmit={submit} className="glass grad-border rounded-3xl p-5 shadow-lift">
-            {(['ring', 'pick'] as const).map((how) => {
+            {!credentialsOnly && (['ring', 'pick'] as const).map((how) => {
               const list = how === 'ring' ? ring : readers.filter((p) => !ring.some((r) => r.id === p.id));
               return list.length > 0 && !needTotp && (
               <div key={how} className="mb-4 space-y-2" data-device-ring={how}>

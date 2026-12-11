@@ -349,10 +349,15 @@ async function supersede(
 ): Promise<string | null> {
   const token = newRefreshValue(o.local);
   const row = await one<{ id: string }>(
-    `WITH old AS (
+    // Serialize with account-wide revocation before changing the token row. The revoke's next
+    // statement then sees this successor if rotation went first; concurrent refreshes can share the lock.
+    `WITH account AS (
+       SELECT u.id FROM users u JOIN refresh_tokens t ON t.user_id = u.id WHERE t.id = $3 FOR SHARE OF u
+     ), old AS (
        UPDATE refresh_tokens
           SET revoked_at = now(), replaced_by = $1, used_at = CASE WHEN $2 THEN now() ELSE used_at END
-        WHERE id = $3 AND revoked_at IS NULL AND COALESCE(via IN ('switch', 'local-pick'), false) = $10
+        WHERE id = $3 AND user_id = (SELECT id FROM account)
+          AND revoked_at IS NULL AND COALESCE(via IN ('switch', 'local-pick'), false) = $10
         RETURNING user_id, COALESCE(session_id, id) AS session_id, parent_session, via
      )
      INSERT INTO refresh_tokens (id, user_id, token_hash, device_id, device_name, expires_at, ip, user_agent, last_seen,
@@ -525,9 +530,9 @@ export async function revokeSessionForUser(userId: string, id: string): Promise<
 }
 export async function revokeAllSessions(userId: string, exceptId?: string): Promise<void> {
   const ended = await tx(async (query) => {
-    // When an approved mobile sign-in finishes concurrently, revoke its new session as well.
-    // The UPDATE takes its snapshot after any in-flight exchange releases this account.
-    await query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]);
+    // Wait for mobile exchanges and rotations (FOR SHARE) before the UPDATE takes its snapshot.
+    // The account key stays intact, so ordinary foreign-key checks (FOR KEY SHARE) can proceed.
+    await query('SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE', [userId]);
     return query<{ s: string }>(
       `UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL${exceptId ? ' AND id <> $2' : ''}
        RETURNING COALESCE(session_id, id) AS s`, exceptId ? [userId, exceptId] : [userId],

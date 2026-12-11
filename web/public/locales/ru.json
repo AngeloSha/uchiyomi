@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ru",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4846
+    "strings": 4847
   },
   "1 check found something": "1 проверка нашла проблему",
   "1 member": "1 участник",
@@ -4849,5 +4849,6 @@
   "Continue as {name}": "Продолжить как {name}",
   "Open sign-in again from the Uchiyomi app.": "Начните вход заново в приложении Uchiyomi.",
   "Connect to the server to sign in.": "Подключитесь к серверу, чтобы войти.",
+  "Sign in again": "Войти снова",
   "Sign in with your password or sign-in provider to continue.": "Чтобы продолжить, войдите с паролем или через поставщика идентификации."
 }
