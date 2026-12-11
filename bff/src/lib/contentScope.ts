@@ -13,7 +13,10 @@ export class ContentScopeError extends Error {
   constructor(public readonly statusCode: number, public readonly code: string) { super(code); }
 }
 const deny = (code = 'forbidden'): never => { throw new ContentScopeError(403, code); };
-export const privateBackendSupported = () => process.env.LIBRARY_BACKEND !== 'komga';
+// PRIVATE_LIBRARIES=off hides every private-library control and refuses new private copies; existing copies stay.
+// Like EXTENSION_ENGINE, only an unmistakable "off" turns it off, so a typo cannot take the feature away.
+export const privateBackendSupported = () => process.env.LIBRARY_BACKEND !== 'komga'
+  && !/^(0|off|false|no)$/i.test((process.env.PRIVATE_LIBRARIES ?? '').trim());
 export const privateFolderOwner = (folder: string): string | null => {
   const match = /^_private\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i.exec(folder);
   return match?.[1].toLowerCase() ?? null;
