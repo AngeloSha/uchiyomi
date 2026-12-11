@@ -174,7 +174,8 @@ private struct ReaderSignInView: View {
             ReaderBrand()
             Button { model.showingServers = true } label: {
                 HStack(spacing: 6) {
-                    Text(verbatim: model.signInHost)
+                    // Allow line breaks between DNS labels at larger text sizes.
+                    Text(verbatim: model.signInHost.replacingOccurrences(of: ".", with: ".\u{200B}"))
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                     Image(systemName: "chevron.down")
