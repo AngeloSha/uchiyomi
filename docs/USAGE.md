@@ -71,6 +71,10 @@ database, see the recovery notes in [Contributing](../CONTRIBUTING.md#tests) bef
 > your server, it shows your server's own sign-in page, exactly as below
 > ([desktop guide](DESKTOP.md#4-connect-to-your-own-server)).
 
+**In the iPhone or iPad app**, tap **Sign in** to open your server in the iOS sign-in sheet.
+Passwords can suggest the login saved for that server. To choose another server first, tap the
+address below the Uchiyomi logo. [iOS setup and server requirements](IOS.md#compatible-server)
+
 **Signing in with your own identity provider.** If the admin has configured OIDC, a **Continue with …** button
 appears under the password form and you can sign in with Authentik, Authelia, Keycloak or anything else that
 speaks OpenID Connect. Local accounts keep working alongside it, so a provider outage can never lock you out.
