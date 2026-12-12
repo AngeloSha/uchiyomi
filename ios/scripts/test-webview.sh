@@ -50,30 +50,30 @@ build_args=(-project ios/Uchiyomi.xcodeproj -scheme Uchiyomi -configuration Debu
   ONLY_ACTIVE_ARCH=YES
   DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- PRODUCT_BUNDLE_IDENTIFIER=org.uchiyomi.ci
   UCHI_TEST_BUNDLE_IDENTIFIER=org.uchiyomi.ci.tests)
-auth_test=UchiyomiWebViewTests/CachedWebViewTests/testExpiredIdentityAccountBoundaryAndOfflineLogout
-# These fixtures replace many WebKit processes/stores. Hosted simulators can stall
-# later fixtures in the same test host, including cookie and IndexedDB operations.
-# Run each in a fresh host, as for authentication. Every invocation must pass;
-# no assertion is skipped or retried, and every result bundle is retained.
-# The first lifecycle case must run before this process has initialized WebKit. The second
-# deliberately holds its retired WKWebView while opening another on the same persistent store.
-isolated_tests=(
-  UchiyomiWebViewTests/ReaderLifecycleTests/testServerAvailabilityChecksRefreshAndIgnoreCancelledOrRemovedProfiles
-  UchiyomiWebViewTests/ReaderLifecycleTests/testRetiredReaderCannotAcknowledgeReopenedGeneration
-  UchiyomiWebViewTests/CachedWebViewTests/testDuoNavigationUsesWebThemeAndPhonesKeepWebControls
-  UchiyomiWebViewTests/CachedWebViewTests/testAutomaticUIUpdateAndFailedStartupRecoveryPreserveOfflineData
-  UchiyomiWebViewTests/CachedWebViewTests/testPreparedReaderWithUnavailableServer
-  UchiyomiWebViewTests/CachedWebViewTests/testTwoServerProfilesWithSameAccountAndChapterIDsAndConfirmedRemoval
-)
-skip_isolated=()
-for test_id in "${isolated_tests[@]}"; do
-  skip_isolated+=("-skip-testing:$test_id")
-done
-xcodebuild "${build_args[@]}" -resultBundlePath "$output/tests.xcresult" \
-  -skip-testing:"$auth_test" "${skip_isolated[@]}" test 2>&1 | tee "$output/test.log"
-for test_id in "${isolated_tests[@]}"; do
-  xcodebuild "${build_args[@]}" -resultBundlePath "$output/${test_id##*/}.xcresult" \
-    -only-testing:"$test_id" test-without-building 2>&1 | tee -a "$output/test.log"
-done
-xcodebuild "${build_args[@]}" -resultBundlePath "$output/auth.xcresult" \
-  -only-testing:"$auth_test" test-without-building 2>&1 | tee -a "$output/test.log"
+# Hosted WebKit helpers can outlive a WKWebView and stall another fixture in the
+# same app process. Each test configuration launches a fresh app on this simulator.
+# Build once and let one XCTest session run all configurations sequentially.
+xcodebuild "${build_args[@]}" build-for-testing 2>&1 | tee "$output/test.log"
+products="$output/DerivedData/Build/Products"
+runs=("$products"/*.xctestrun)
+[[ ${#runs[@]} -eq 1 && -f "${runs[0]}" ]] || { echo 'Expected one built XCTest run' >&2; exit 1; }
+destination=(-destination "platform=iOS Simulator,id=$simulator")
+xcodebuild -xctestrun "${runs[0]}" "${destination[@]}" -enumerate-tests \
+  -test-enumeration-style flat -test-enumeration-format json -test-enumeration-output-path "$output/test-list.json" \
+  -resultBundlePath "$output/DerivedData/enumeration.xcresult" test-without-building 2>&1 | tee -a "$output/test.log"
+# __TESTROOT__ in the built run is relative to the run file's directory.
+python3 ios/scripts/isolate-webview-tests.py "${runs[0]}" "$output/test-list.json" "$products/Isolated.xctestrun"
+xcodebuild -xctestrun "$products/Isolated.xctestrun" "${destination[@]}" -parallel-testing-enabled NO \
+  -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 600 \
+  -resultBundlePath "$output/tests.xcresult" test-without-building 2>&1 | tee -a "$output/test.log"
+xcrun xcresulttool get test-results summary --path "$output/tests.xcresult" --compact > "$output/summary.json"
+python3 - "$output/test-list.json" "$output/summary.json" <<'PY'
+import json
+from pathlib import Path
+import sys
+
+planned = len(json.loads(Path(sys.argv[1]).read_text())["values"][0]["enabledTests"])
+reported = json.loads(Path(sys.argv[2]).read_text())["totalTestCount"]
+if reported != planned:
+    raise SystemExit(f"XCTest reported {reported} of {planned} discovered tests")
+PY
