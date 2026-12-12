@@ -65,13 +65,47 @@ final class ReaderLifecycleTests: XCTestCase {
         try FileManager.default.removeItem(at: root)
     }
 
-    private func waitForPath(_ model: ReaderModel, _ path: String) async throws {
+    private func readerWindow() throws -> UIWindow {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = scene.coordinateSpace.bounds
+        window.rootViewController = UIViewController()
+        window.makeKeyAndVisible()
+        return window
+    }
+
+    private func mountReader(_ model: ReaderModel, in window: UIWindow) throws {
+        let host = try XCTUnwrap(window.rootViewController?.view)
+        let web = try XCTUnwrap(model.webView)
+        web.frame = host.bounds
+        host.addSubview(web)
+    }
+
+    private func waitForPath(_ model: ReaderModel, _ path: String, line: UInt = #line) async throws {
         let view = try XCTUnwrap(model.webView)
-        for _ in 0..<100 {
-            if (try? await view.evaluateJavaScript("document.readyState === 'complete' && location.pathname === '\(path)'")) as? Bool == true { return }
-            try await Task.sleep(nanoseconds: 20_000_000)
+        let deadline = ContinuousClock.now + .seconds(30)
+        var lastDocumentState = "No local document committed"
+        while ContinuousClock.now < deadline {
+            if !view.isLoading, let url = view.url, model.isLocal(url) {
+                do {
+                    lastDocumentState = try await view.evaluateJavaScript("document.readyState + ' ' + location.pathname") as? String ?? "Unknown document state"
+                    if lastDocumentState == "complete " + path { return }
+                } catch { lastDocumentState = error.localizedDescription }
+            }
+            try await Task.sleep(nanoseconds: 100_000_000)
         }
-        throw ClientError.invalid("The reader did not reach \(path).")
+        throw ClientError.invalid("Expected \(path) at line \(line). URL: \(view.url?.absoluteString ?? "nil"). Loading: \(view.isLoading). Document: \(lastDocumentState).")
+    }
+
+    private func cleanUpAfterTest(_ profileIDs: [UUID], root: URL) {
+        // WebKit can keep its network process alive while a test's async frame still owns a view.
+        addTeardownBlock { @MainActor in
+            for id in profileIDs {
+                try KeychainCookieVault(profileID: id).remove()
+                try await self.removeFixtureStore(id)
+            }
+            try FileManager.default.removeItem(at: root)
+        }
     }
 
     func testColdLaunchStartsAtHomeWhileResumeKeepsCurrentPage() async throws {
@@ -82,9 +116,13 @@ final class ReaderLifecycleTests: XCTestCase {
         let cache = AssetCache(root: store.directory(for: profile).appendingPathComponent("ui"))
         let ui = try await cache.prepare(client: ReaderFixture()) { _, _ in }
         try await cache.confirm(ui)
+        cleanUpAfterTest([profile.id], root: root)
+        let window = try readerWindow()
+        defer { window.isHidden = true; window.rootViewController = nil }
         var model = ReaderModel(root: root, assetClient: { _ in UnavailableReaderFixture() })
         do {
             await model.restore()
+            try mountReader(model, in: window)
             XCTAssertNil(model.error)
             XCTAssertEqual(model.status, "Server unavailable. You’re using the saved offline reader.")
             XCTAssertEqual(model.serverStatuses[profile.id], .unavailable)
@@ -96,24 +134,22 @@ final class ReaderLifecycleTests: XCTestCase {
 
             // Release the view/listener and create a new model from persisted state,
             // as a process restart does. A previous reader URL must not be restored.
+            model.webView?.removeFromSuperview()
             await model.addServer()
             model = ReaderModel(root: root, assetClient: { _ in UnavailableReaderFixture() })
             await model.restore()
+            try mountReader(model, in: window)
             try await waitForPath(model, "/")
             XCTAssertEqual(model.selectedID, profile.id)
             let query = try await model.webView?.evaluateJavaScript("location.search") as? String
             XCTAssertEqual(query, "")
         } catch {
+            model.webView?.removeFromSuperview()
             await model.addServer()
-            try? KeychainCookieVault(profileID: profile.id).remove()
-            try? await removeFixtureStore(profile.id)
-            try? FileManager.default.removeItem(at: root)
             throw error
         }
+        model.webView?.removeFromSuperview()
         await model.addServer()
-        try KeychainCookieVault(profileID: profile.id).remove()
-        try await removeFixtureStore(profile.id)
-        try FileManager.default.removeItem(at: root)
     }
 
     func testManualRecoveryCannotReopenKnownIncompatibleBackend() async throws {
@@ -364,9 +400,14 @@ final class ReaderLifecycleTests: XCTestCase {
             let ui = try await cache.prepare(client: ReaderFixture()) { _, _ in }
             try await cache.confirm(ui)
         }
-        let model = ReaderModel(root: root)
+        cleanUpAfterTest([first.id, second.id], root: root)
+        let window = try readerWindow()
+        defer { window.isHidden = true; window.rootViewController = nil }
+        let model = ReaderModel(root: root, assetClient: { _ in UnavailableReaderFixture() })
         await model.restore()
         XCTAssertNil(model.error)
+        try mountReader(model, in: window)
+        try await waitForPath(model, "/")
         // Keep the old view alive to reproduce SwiftUI retaining it across a transition.
         var retired: WKWebView? = try XCTUnwrap(model.webView)
         let adding = Task { await model.addServer() }
@@ -379,7 +420,7 @@ final class ReaderLifecycleTests: XCTestCase {
         await model.choose(second)
         XCTAssertEqual(model.selectedID, first.id, "Selection changed during teardown")
         XCTAssertNil(model.webView, "A second reader opened during teardown")
-        withExtendedLifetime(retired) {}
+        retired?.removeFromSuperview()
         retired = nil
         await adding.value
         XCTAssertFalse(model.busy)
@@ -388,13 +429,10 @@ final class ReaderLifecycleTests: XCTestCase {
         // Selecting a saved server works again once teardown completes.
         await model.choose(second)
         XCTAssertEqual(model.selectedID, second.id)
-        XCTAssertNotNil(model.webView)
+        try mountReader(model, in: window)
+        try await waitForPath(model, "/")
+        model.webView?.removeFromSuperview()
         await model.addServer()
-        for profile in [first, second] {
-            try KeychainCookieVault(profileID: profile.id).remove()
-            try await removeFixtureStore(profile.id)
-        }
-        try FileManager.default.removeItem(at: root)
     }
 }
 
