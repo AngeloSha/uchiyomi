@@ -4,6 +4,9 @@ import UIKit
 @MainActor
 enum NativeWebView {
     static func removeStore(for id: UUID) async throws {
+        // A server can be forgotten before the first reader opens. Initialize WebKit's main
+        // run loop before the named store removal dispatches back from its I/O queue (iOS 27.2).
+        _ = WKWebsiteDataStore.default()
         // WebKit's process shutdown can outlive the final WKWebView reference. Deletion is
         // idempotent; retry briefly, but keep the profile listed if removal still fails.
         for attempt in 0..<3 {

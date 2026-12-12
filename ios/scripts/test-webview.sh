@@ -55,21 +55,25 @@ auth_test=UchiyomiWebViewTests/CachedWebViewTests/testExpiredIdentityAccountBoun
 # later fixtures in the same test host, including cookie and IndexedDB operations.
 # Run each in a fresh host, as for authentication. Every invocation must pass;
 # no assertion is skipped or retried, and every result bundle is retained.
-cache_tests=(
+# The first lifecycle case must run before this process has initialized WebKit. The second
+# deliberately holds its retired WKWebView while opening another on the same persistent store.
+isolated_tests=(
+  UchiyomiWebViewTests/ReaderLifecycleTests/testServerAvailabilityChecksRefreshAndIgnoreCancelledOrRemovedProfiles
+  UchiyomiWebViewTests/ReaderLifecycleTests/testRetiredReaderCannotAcknowledgeReopenedGeneration
   UchiyomiWebViewTests/CachedWebViewTests/testDuoNavigationUsesWebThemeAndPhonesKeepWebControls
   UchiyomiWebViewTests/CachedWebViewTests/testAutomaticUIUpdateAndFailedStartupRecoveryPreserveOfflineData
   UchiyomiWebViewTests/CachedWebViewTests/testPreparedReaderWithUnavailableServer
   UchiyomiWebViewTests/CachedWebViewTests/testTwoServerProfilesWithSameAccountAndChapterIDsAndConfirmedRemoval
 )
-skip_cache=()
-for cache_test in "${cache_tests[@]}"; do
-  skip_cache+=("-skip-testing:$cache_test")
+skip_isolated=()
+for test_id in "${isolated_tests[@]}"; do
+  skip_isolated+=("-skip-testing:$test_id")
 done
 xcodebuild "${build_args[@]}" -resultBundlePath "$output/tests.xcresult" \
-  -skip-testing:"$auth_test" "${skip_cache[@]}" test 2>&1 | tee "$output/test.log"
-for cache_test in "${cache_tests[@]}"; do
-  xcodebuild "${build_args[@]}" -resultBundlePath "$output/${cache_test##*/}.xcresult" \
-    -only-testing:"$cache_test" test-without-building 2>&1 | tee -a "$output/test.log"
+  -skip-testing:"$auth_test" "${skip_isolated[@]}" test 2>&1 | tee "$output/test.log"
+for test_id in "${isolated_tests[@]}"; do
+  xcodebuild "${build_args[@]}" -resultBundlePath "$output/${test_id##*/}.xcresult" \
+    -only-testing:"$test_id" test-without-building 2>&1 | tee -a "$output/test.log"
 done
 xcodebuild "${build_args[@]}" -resultBundlePath "$output/auth.xcresult" \
   -only-testing:"$auth_test" test-without-building 2>&1 | tee -a "$output/test.log"
