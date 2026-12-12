@@ -20,45 +20,53 @@ final class NativeAppActionsTests: XCTestCase {
         let client = try RemoteClient(origin: profile.origin, vault: AppControlsEmptyVault())
         let gateway = Gateway(profile: profile, ui: ui, client: client)
         try await gateway.start()
-        var actions: [NativeAppAction] = [], loading: [Bool] = []
-        let bridge = NativeAppActionsBridge(origin: profile.localOrigin) { actions.append($0) }
+        var actions: [NativeAppAction] = []
+        var expectedAction: XCTestExpectation?
+        let bridge = NativeAppActionsBridge(origin: profile.localOrigin) { action in
+            actions.append(action)
+            expectedAction?.fulfill()
+        }
         let web = try await NativeWebView.make(profile: profile, policy: gateway.policy, appActions: bridge)
-        web.configuration.userContentController.add(AppControlsLoadingHandler { [weak web] in loading.append(web?.isLoading == true) }, name: "fixtureLoading")
-        defer {
-            bridge.retire(); web.stopLoading(); client.cancel()
-            web.configuration.userContentController.removeScriptMessageHandler(forName: "fixtureLoading")
-            try? FileManager.default.removeItem(at: root)
-        }
-        func load(_ mode: String) async throws {
-            web.load(URLRequest(url: URL(string: "/?ack=\(mode)", relativeTo: profile.localOrigin)!.absoluteURL))
-            try await waitFor {
-                guard !web.isLoading else { return false }
-                // A completed previous document is not proof that this navigation finished.
-                return (try? await web.evaluateJavaScript("document.readyState === 'complete' && new URL(location.href).searchParams.get('ack') === '\(mode)'")) as? Bool == true
+        defer { bridge.retire(); web.stopLoading(); client.cancel(); try? FileManager.default.removeItem(at: root) }
+        bridge.setNavigationLayout(.side)
+        for (index, mode) in ["current", "retired", "current"].enumerated() {
+            let step = "navigation \(index + 1) (\(mode))"
+            let before: [NativeAppAction] = index == 0 ? [] : [.controlsReady]
+            let after = mode == "retired" ? before : before + [.controlsReady]
+            expectedAction = mode == "retired" ? nil : XCTestExpectation(description: "current document acknowledged")
+            bridge.reset()
+            let gate = AppControlsLoadGate {
+                XCTAssertEqual(actions, before, "\(step) acknowledged before didFinish")
+                bridge.documentDidFinish()
             }
+            web.navigationDelegate = gate
+            web.configuration.userContentController.add(gate, name: "fixtureLoading")
+            defer {
+                gate.releaseFrame()
+                web.navigationDelegate = nil
+                web.configuration.userContentController.removeScriptMessageHandler(forName: "fixtureLoading")
+            }
+            func observed(_ events: [XCTestExpectation]) async -> Bool {
+                let result = await XCTWaiter.fulfillment(of: events, timeout: 20)
+                guard result == .completed else {
+                    XCTFail("\(step): \(result) waiting for \(events.map(\.expectationDescription)); " +
+                            "isLoading=\(web.isLoading), events=\(gate.events), actions=\(actions)")
+                    return false
+                }
+                return true
+            }
+            let url = URL(string: "/?ack=\(mode)", relativeTo: profile.localOrigin)!.absoluteURL
+            gate.navigation = web.load(URLRequest(url: url))
+            guard await observed([gate.frameRequested, gate.earlyMessage]) else { break }
+            XCTAssertTrue(web.isLoading, "\(step) must still be loading when native receives the envelope")
+            XCTAssertEqual(actions, before, "A loading document must not open app controls")
+            gate.releaseFrame()
+            // didFinish publishes the layout only after checking this document's identity in WebKit.
+            // Wait for that round trip even for the stale envelope, which must produce no action.
+            guard await observed([gate.finished, gate.layoutApplied] + [expectedAction].compactMap { $0 }) else { break }
+            XCTAssertEqual(actions, after, "Only the current document can acknowledge app controls")
         }
-        do {
-            try await load("current")
-            XCTAssertEqual(loading, [true], "The fixture must acknowledge while navigation is genuinely loading")
-            XCTAssertTrue(actions.isEmpty, "A loading document must not acknowledge before didFinish")
-            bridge.documentDidFinish()
-            try await waitFor { actions == [.controlsReady] }
-
-            bridge.reset()
-            try await load("retired")
-            XCTAssertEqual(loading, [true, true])
-            bridge.documentDidFinish()
-            try await Task.sleep(nanoseconds: 100_000_000)
-            XCTAssertEqual(actions, [.controlsReady], "An early acknowledgement from the retired document must not pass the current-document check")
-
-            bridge.reset()
-            try await load("current")
-            XCTAssertEqual(loading, [true, true, true])
-            XCTAssertEqual(actions, [.controlsReady])
-            bridge.documentDidFinish()
-            try await waitFor { actions == [.controlsReady, .controlsReady] }
-            await gateway.stop()
-        } catch { await gateway.stop(); throw error }
+        await gateway.stop()
     }
 
     func testOnlyCurrentLocalMainDocumentCanOpenAppControls() async throws {
@@ -146,10 +154,50 @@ struct AppControlsEmptyVault: CookieVault {
 }
 
 @MainActor
-private final class AppControlsLoadingHandler: NSObject, WKScriptMessageHandler {
-    let started: () -> Void
-    init(started: @escaping () -> Void) { self.started = started }
-    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) { started() }
+private final class AppControlsLoadGate: NSObject, WKScriptMessageHandler, WKNavigationDelegate {
+    let earlyMessage = XCTestExpectation(description: "early script message")
+    let frameRequested = XCTestExpectation(description: "load-blocking iframe requested")
+    let finished = XCTestExpectation(description: "main navigation finished")
+    let layoutApplied = XCTestExpectation(description: "finished document received native layout")
+    var navigation: WKNavigation?
+    private(set) var events: [String] = []
+    private var allowFrame: ((WKNavigationActionPolicy) -> Void)?
+    private let documentDidFinish: () -> Void
+
+    init(documentDidFinish: @escaping () -> Void) { self.documentDidFinish = documentDidFinish }
+
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard action.targetFrame?.isMainFrame == false, action.request.url?.query == "app-controls-load-gate" else {
+            decisionHandler(.allow); return
+        }
+        allowFrame = decisionHandler
+        events.append("frame requested")
+        frameRequested.fulfill()
+    }
+
+    func releaseFrame() {
+        let decision = allowFrame
+        allowFrame = nil
+        decision?(.allow)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard navigation === self.navigation else { return }
+        events.append("didFinish")
+        documentDidFinish()
+        finished.fulfill()
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.frameInfo.isMainFrame, let event = message.body as? String else { return }
+        events.append(event)
+        if event == "early" {
+            XCTAssertTrue(message.webView?.isLoading == true, "Native must receive the envelope during navigation")
+            earlyMessage.fulfill()
+        }
+        if event == "layout" { layoutApplied.fulfill() }
+    }
 }
 
 struct AppControlsPage: AssetFetching {
@@ -163,10 +211,19 @@ struct AppControlsPage: AssetFetching {
           // Capture the envelope in its own document, before any later navigation
           // can retire an asynchronous native JavaScript evaluation.
           if (mode === 'current') sessionStorage.retired = JSON.stringify(message);
+          const frame = document.createElement('iframe');
+          frame.hidden = true;
+          frame.src = '/index.txt?app-controls-load-gate';
+          document.body.append(frame);
+          const layout = new MutationObserver(() => {
+            if (document.documentElement.dataset.nativeNavigationLayout === 'side') {
+              layout.disconnect();
+              window.webkit.messageHandlers.fixtureLoading.postMessage('layout');
+            }
+          });
+          layout.observe(document.documentElement, { attributes: true, attributeFilter: ['data-native-navigation-layout'] });
           window.webkit.messageHandlers.appActions.postMessage(message);
-          window.webkit.messageHandlers.fixtureLoading.postMessage(null);
-          // WebKit's content process holds DOM completion while the native handler receives both messages.
-          const until = performance.now() + 500; while (performance.now() < until) {}
+          window.webkit.messageHandlers.fixtureLoading.postMessage('early');
         }
         </script>
         """.utf8)

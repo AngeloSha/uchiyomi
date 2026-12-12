@@ -17,7 +17,7 @@ private struct DuoReaderNavigationToolbar: ViewModifier {
     @ObservedObject var model: ReaderModel
     @Environment(\.toolbarVerticalEdge) private var edge
     private var shown: Bool {
-        edge != nil && model.navigation?.showsNavigation == true && model.webView != nil && model.progress == nil && !model.showingServers
+        edge != nil && model.navigation?.showsNavigation == true && model.webView != nil && model.progress == nil && model.signInAvailability == nil && !model.showingServers
     }
     func body(content: Content) -> some View {
         content

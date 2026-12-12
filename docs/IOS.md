@@ -8,6 +8,10 @@ This experimental source beta integrates the SwiftUI/WKWebView client from [PR #
 
 Requires iOS/iPadOS 17+, a trusted HTTPS origin, password sign-in (including TOTP), and a frontend/backend built together from this integration. External/SSO-only sign-in, URL subpaths, client certificates, native background downloads, native push and App Store distribution are outside this candidate.
 
+When the app asks you to sign in, check the server address below the Uchiyomi logo. Tap the address to choose another server, or tap **Sign in** to continue. iOS opens the selected HTTPS site in a system sign-in sheet, where Passwords can suggest credentials saved for the site. Complete any two-factor prompt, check the account shown under **Continue as**, and tap to return to the reader. An existing browser session can take you directly to the account confirmation. Cancelling returns you to the app's sign-in screen.
+
+The iOS app requires hosted sign-in to start a new session. If the server needs an update, tap **Try again** after updating it, or tap the server address to choose another server. An existing session can still open the reader, and downloaded chapters remain available during an offline session.
+
 `npm --prefix web run build` generates public `/mobile-assets.json` with native protocol **2**, offline database schema **2**, the web version, static files, byte sizes, hashes and deterministic build identity. A missing manifest returns JSON 404, never the HTML fallback. Both the BFF and split nginx static server support this route.
 
 Protocol 2 requires v0.107's owner fencing and private-response contract. A protocol-1 frontend or older saved generation is refused, including during recovery; UI rollback never downgrades the offline database or the privacy contract. Frontend/backend versions must stay matched.
@@ -81,7 +85,7 @@ Safari/PWA downloads live in separate storage. An expired offline identity or si
 
 ## Server profiles, updates and recovery
 
-**Profile → This device → Manage servers** selects, adds or removes server profiles. **Reload interface** checks for an updated interface. Before sign-in, **Manage servers** remains available below the login form; connection and error screens retain recovery access too. Older installed wrappers keep their existing menu until updated. A new wrapper opening an older saved protocol-2 frontend provides a small Servers fallback over the page until that frontend acknowledges its own Profile/login controls. The same fallback remains available when offline restrictions make Profile unreachable, even after dismissing the outage notice.
+**Profile → This device → Manage servers** selects, adds or removes server profiles. **Reload interface** checks for an updated interface. Before sign-in, tap the server address below the Uchiyomi logo to open the server list. Older installed wrappers keep their existing menu until updated. A new wrapper opening an older saved protocol-2 frontend provides a small Servers fallback over the page until that frontend acknowledges its own Profile/login controls. The same fallback remains available when offline restrictions make Profile unreachable, even after dismissing the outage notice.
 
 Every profile has its own stable local origin, UI cache, cookie jar and WebKit store. Switching cancels old requests and stops the previous web view. Removing a profile requires confirmation and removes only its local credentials/downloads/unsynced progress; reconnect first to sync progress you need to keep.
 

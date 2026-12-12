@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { q, one } from './db';
+import { q, one, tx } from './db';
 import { env } from '../env';
 import { isDesktop } from './desktop';
 import { clientZone, sameNetwork, type Zone } from './clientAddr';
@@ -153,7 +153,7 @@ export const refreshExpiresAt = () => Date.now() + env.REFRESH_TTL_DAYS * 24 * 6
  * each is good only from the local network (clientZone), on every request, and creates no credential
  * (requireCredentialSession).
  */
-export type SessionVia = 'password' | 'oidc' | 'desktop' | 'register' | 'setup' | 'switch' | 'local-pick';
+export type SessionVia = 'password' | 'oidc' | 'desktop' | 'mobile' | 'register' | 'setup' | 'switch' | 'local-pick';
 
 /** A session entered without a credential: held to the local network. A row from before the column (null) had one. */
 export const withoutCredential = (via: string | null | undefined): boolean => via === 'switch' || via === 'local-pick';
@@ -173,11 +173,12 @@ export async function issueRefreshToken(
     /** Sooner than REFRESH_TTL_DAYS: a session opened from another ends no later than it would. */
     expiresAt?: Date;
   } = {},
+  query = q,
 ): Promise<string> {
   const token = newRefreshValue(withoutCredential(opts.via));
   const expires = opts.expiresAt ?? new Date(refreshExpiresAt());
   const id = randomUUID();
-  await q(
+  await query(
     `INSERT INTO refresh_tokens (id, session_id, user_id, token_hash, device_id, device_name, expires_at, ip, user_agent, last_seen, via, parent_session)
      VALUES ($1, $1, $2, $3, $4, $5, $6, $7, $8, now(), $9, $10)`,
     [id, userId, refreshTokenHash(token), opts.deviceId ?? null, opts.deviceName ?? null, expires, opts.ip ?? null,
@@ -348,10 +349,15 @@ async function supersede(
 ): Promise<string | null> {
   const token = newRefreshValue(o.local);
   const row = await one<{ id: string }>(
-    `WITH old AS (
+    // Serialize with account-wide revocation before changing the token row. The revoke's next
+    // statement then sees this successor if rotation went first; concurrent refreshes can share the lock.
+    `WITH account AS (
+       SELECT u.id FROM users u JOIN refresh_tokens t ON t.user_id = u.id WHERE t.id = $3 FOR SHARE OF u
+     ), old AS (
        UPDATE refresh_tokens
           SET revoked_at = now(), replaced_by = $1, used_at = CASE WHEN $2 THEN now() ELSE used_at END
-        WHERE id = $3 AND revoked_at IS NULL AND COALESCE(via IN ('switch', 'local-pick'), false) = $10
+        WHERE id = $3 AND user_id = (SELECT id FROM account)
+          AND revoked_at IS NULL AND COALESCE(via IN ('switch', 'local-pick'), false) = $10
         RETURNING user_id, COALESCE(session_id, id) AS session_id, parent_session, via
      )
      INSERT INTO refresh_tokens (id, user_id, token_hash, device_id, device_name, expires_at, ip, user_agent, last_seen,
@@ -523,10 +529,16 @@ export async function revokeSessionForUser(userId: string, id: string): Promise<
      RETURNING COALESCE(session_id, id) AS s`, [id, userId]));
 }
 export async function revokeAllSessions(userId: string, exceptId?: string): Promise<void> {
-  await revokeDerived(await q<{ s: string }>(
-    `UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL${exceptId ? ' AND id <> $2' : ''}
-     RETURNING COALESCE(session_id, id) AS s`,
-    exceptId ? [userId, exceptId] : [userId]));
+  const ended = await tx(async (query) => {
+    // Wait for mobile exchanges and token rotations before the UPDATE takes its snapshot.
+    // The account key stays intact, so ordinary foreign-key checks (FOR KEY SHARE) can proceed.
+    await query('SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE', [userId]);
+    return query<{ s: string }>(
+      `UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL${exceptId ? ' AND id <> $2' : ''}
+       RETURNING COALESCE(session_id, id) AS s`, exceptId ? [userId, exceptId] : [userId],
+    );
+  });
+  await revokeDerived(ended);
 }
 
 /**

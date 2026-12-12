@@ -124,6 +124,8 @@ final class Gateway: @unchecked Sendable {
     func respond(_ request: HTTPRequest) async -> HTTPResponse {
         guard policy.allows(request) else { return .message(403, "local_access_denied") }
         guard let path = request.path else { return .message(400, "invalid_path") }
+        // Browser authorization happens on the server and only the native transport redeems its code.
+        if path == "/auth/mobile" || path.hasPrefix("/auth/mobile/") { return .message(404, "not_found") }
         if policy.isProxyPath(path) { return await client.proxy(request) }
         guard request.method == "GET" || request.method == "HEAD" else { return .message(405, "method_not_allowed") }
         guard let asset = ui.asset(for: path) else { return .message(404, "asset_not_prepared") }

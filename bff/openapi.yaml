@@ -68,6 +68,11 @@ components:
       in: header
       name: x-auth-key
       description: KOReader sends the MD5 of its dummy password; the API token in x-auth-user authenticates the account.
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: yomi_rt
+      description: HttpOnly cookie for the browser's live session.
     imgCookie:
       type: apiKey
       in: cookie
@@ -1475,11 +1480,68 @@ paths:
       description: >-
         Since v0.63.0 `mode` is `local` or `oidc-only` (AUTH_MODE): in SSO-only mode the provider is the only way in,
         and `rescue: true` says password sign-in is open for one admin while AUTH_RESCUE_ADMIN names one.
-        `allowRegistration` is always false in SSO-only mode.
+        `allowRegistration` is always false in SSO-only mode. `mobileSignIn: true` advertises browser sign-in for the mobile app.
       security: []
       responses:
         "200":
           description: OK
+  /auth/mobile/authorize:
+    post:
+      tags: [auth]
+      summary: Approve sign-in from the mobile app after confirming the account in the browser.
+      operationId: authorizeMobileSignIn
+      security:
+        - bearer: []
+          refreshCookie: []
+      description: Requires a browser access JWT and the matching live credential-bearing refresh cookie.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [state, codeChallenge]
+              properties:
+                state: {type: string, pattern: '^[A-Za-z0-9_-]{22,128}$'}
+                codeChallenge: {type: string, description: Base64url S256 challenge, pattern: '^[A-Za-z0-9_-]{43}$'}
+      responses:
+        "200":
+          description: Single-use grant valid for up to 90 seconds and the supplied state.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [code, state]
+                properties:
+                  code: {type: string}
+                  state: {type: string}
+        "400": {description: Invalid request}
+        "401": {description: A matching browser session is required}
+        "403": {description: This session cannot authorize a mobile sign-in}
+        "429": {description: Too many attempts}
+  /auth/mobile/exchange:
+    post:
+      tags: [auth]
+      summary: Redeem a mobile sign-in code for an independent app session.
+      operationId: exchangeMobileSignIn
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, codeVerifier]
+              properties:
+                code: {type: string}
+                codeVerifier: {type: string, minLength: 43, maxLength: 128}
+                deviceId: {type: string, maxLength: 128}
+                deviceName: {type: string, maxLength: 128}
+      responses:
+        "204": {description: Sets the HttpOnly refresh and image cookies for the app.}
+        "400": {description: Invalid request or grant}
+        "403": {description: Cross-site request}
+        "429": {description: Too many attempts}
   /auth/login:
     post:
       tags:

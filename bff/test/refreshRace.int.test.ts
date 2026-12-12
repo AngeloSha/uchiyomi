@@ -17,6 +17,7 @@
 // Skipped automatically unless TEST_DATABASE_URL is set.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const DSN = process.env.TEST_DATABASE_URL;
 if (DSN) {
@@ -108,6 +109,27 @@ test('refresh under a rotation race', { skip }, async (t) => {
       await revokeAllSessions(userId);
       const res = await refresh(app, tok);
       assert.equal(res.statusCode, 401, 'revoking every session must take effect immediately');
+    });
+
+    await t.test('account-wide revocation coexists with a foreign-key check and covers a racing refresh', async () => {
+      const { revokeAllSessions } = await import('../src/lib/auth');
+      const { pool } = await import('../src/lib/db');
+      const tok = await issueRefreshToken(userId);
+      const holder = await pool.connect();
+      try {
+        await holder.query('BEGIN');
+        // Keep only the lock taken by a referencing insert. No token row is locked by this fixture.
+        await holder.query('SELECT id FROM users WHERE id = $1 FOR KEY SHARE', [userId]);
+        const [response] = await Promise.race([
+          Promise.all([refresh(app, tok), revokeAllSessions(userId)]),
+          delay(5000, undefined, { ref: false }).then(() => assert.fail('revocation waited for a compatible foreign-key lock')),
+        ]);
+        assert.ok([200, 401].includes(response.statusCode));
+        assert.deepEqual(await q('SELECT id FROM refresh_tokens WHERE user_id = $1 AND revoked_at IS NULL', [userId]), []);
+      } finally {
+        await holder.query('ROLLBACK');
+        holder.release();
+      }
     });
 
     await t.test('a rotation older than the grace window is refused', async () => {

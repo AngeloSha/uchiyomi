@@ -24,6 +24,40 @@ extension ServerAvailability {
     }
 }
 
+enum ServerSignInAvailability: Equatable {
+    case checking, available, updateRequired, unavailable
+
+    static func check(_ origin: URL) async -> Self {
+        do {
+            let client = try RemoteClient(origin: origin, vault: ProbeCookieVault(), resourceTimeout: 5)
+            defer { client.cancel() }
+            let response = try await client.fetch("/auth/config", maxBytes: 64 * 1024, timeout: 5)
+            return from(response)
+        } catch { return .unavailable }
+    }
+
+    static func from(_ response: HTTPResponse) -> Self {
+        struct Config: Decodable {
+            let mode: String
+            let desktop: Bool?
+            let mobileSignIn: Bool?
+            enum CodingKeys: String, CodingKey { case mode, desktop, mobileSignIn }
+
+            init(from decoder: Decoder) throws {
+                let values = try decoder.container(keyedBy: CodingKeys.self)
+                mode = try values.decode(String.self, forKey: .mode)
+                desktop = try values.decodeIfPresent(Bool.self, forKey: .desktop)
+                mobileSignIn = values.contains(.mobileSignIn) ? try values.decode(Bool.self, forKey: .mobileSignIn) : nil
+            }
+        }
+        guard response.status == 200,
+              response.headers["Content-Type"]?.lowercased().split(separator: ";").first == "application/json",
+              let config = try? JSONDecoder().decode(Config.self, from: response.body),
+              config.mode == "local", config.desktop != true else { return .unavailable }
+        return config.mobileSignIn == true ? .available : .updateRequired
+    }
+}
+
 struct KeychainCookieVault: CookieVault {
     let profileID: UUID
     private var query: [String: Any] {
@@ -190,13 +224,73 @@ final class RemoteClient {
         return result
     }
 
+    private func saveCookies(_ values: [HTTPCookie]) throws {
+        let records = values.compactMap { cookie in
+            cookie.properties.map { Dictionary(uniqueKeysWithValues: $0.map { ($0.key.rawValue, $0.value) }) }
+        }
+        try vault.write(PropertyListSerialization.data(fromPropertyList: records, format: .binary, options: 0))
+    }
+
     private func persistCookies() throws {
+        // A late response must not recreate credentials after its profile has been forgotten.
+        try lifetime.whileActive { try saveCookies(cookies.cookies ?? []) }
+    }
+
+    struct MobileSessionCookies {
+        fileprivate let owner: RemoteClient
+        fileprivate let values: [HTTPCookie]
+    }
+
+    /// An uncommitted exchange never changes the live jar, including on HTTP errors or cancellation.
+    func exchangeMobileCode(_ code: String, verifier: String) async throws -> MobileSessionCookies {
+        try lifetime.whileActive {}
+        let endpoint = try url(for: "/auth/mobile/exchange")
+        guard endpoint.scheme == "https" else { throw ClientError.invalid("Sign in needs HTTPS.") }
+        let configuration = session.configuration
+        guard let staging = URLSessionConfiguration.ephemeral.httpCookieStorage else {
+            throw ClientError.invalid("Could not open a temporary sign-in session.")
+        }
+        configuration.httpCookieStorage = staging
+        let exchange = URLSession(configuration: configuration, delegate: NoRedirects(lifetime: lifetime), delegateQueue: nil)
+        defer { exchange.invalidateAndCancel() }
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(origin.absoluteString, forHTTPHeaderField: "Origin")
+        request.httpBody = try JSONEncoder().encode(["code": code, "codeVerifier": verifier])
+        let download = BoundedDownload(limit: 64 * 1024, lifetime: lifetime)
+        let (file, response) = try await exchange.download(for: request, delegate: download)
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Task.checkCancellation()
+        return try mobileSession(from: validate(response), received: staging.cookies ?? [])
+    }
+
+    func mobileSession(from response: HTTPURLResponse, received: [HTTPCookie]) throws -> MobileSessionCookies {
+        let endpoint = try url(for: "/auth/mobile/exchange")
+        guard endpoint.scheme == "https", response.statusCode == 204, response.url == endpoint else {
+            throw ClientError.invalid("Sign-in exchange failed.")
+        }
+        let names = Set(["yomi_rt", "yomi_img"])
+        let values = received.filter { cookie in
+            return cookie.domain.lowercased() == endpoint.host?.lowercased() &&
+                names.contains(cookie.name) && cookie.path == "/" && cookie.isHTTPOnly && !cookie.value.isEmpty &&
+                (cookie.expiresDate.map { $0 > Date() } ?? true)
+        }
+        guard values.count == names.count, Set(values.map(\.name)) == names else {
+            throw ClientError.invalid("The server did not return a sign-in cookie.")
+        }
+        return MobileSessionCookies(owner: self, values: values)
+    }
+
+    /// Synchronous with the main actor's final profile/document check. Save before changing the live jar.
+    func commitMobileSession(_ session: MobileSessionCookies) throws {
+        guard session.owner === self else { throw ClientError.invalid("The sign-in belongs to another server profile.") }
         try lifetime.whileActive {
-            // A late response must not recreate credentials after its profile has been forgotten.
-            let records = (cookies.cookies ?? []).compactMap { cookie -> [String: Any]? in
-                cookie.properties.map { Dictionary(uniqueKeysWithValues: $0.map { ($0.key.rawValue, $0.value) }) }
+            let previous = (cookies.cookies ?? []).filter { current in
+                !session.values.contains { $0.name == current.name && $0.domain == current.domain && $0.path == current.path }
             }
-            try vault.write(PropertyListSerialization.data(fromPropertyList: records, format: .binary, options: 0))
+            try saveCookies(previous + session.values)
+            for cookie in session.values { cookies.setCookie(cookie) }
         }
     }
 

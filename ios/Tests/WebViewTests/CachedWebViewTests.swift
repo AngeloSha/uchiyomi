@@ -30,7 +30,7 @@ final class CachedWebViewTests: XCTestCase {
         defer { window.isHidden = true; window.rootViewController = nil; try? FileManager.default.removeItem(at: root) }
         await model.restore()
         let web = try XCTUnwrap(model.webView)
-        try await waitFor(web, "!!document.querySelector('input[type=password]')")
+        try await waitFor(web, "!!document.querySelector('[data-uchiyomi-hosted-sign-in]')")
         _ = try await web.callAsyncJavaScript(Self.seed, arguments: [:], in: nil, contentWorld: .page)
         try await reloadAndWait(web, "document.body.innerText.includes('Offline fixture') && !!document.documentElement.getAttribute('data-native-navigation-layout')")
         let layout = try await web.evaluateJavaScript("document.documentElement.getAttribute('data-native-navigation-layout')") as? String
@@ -191,7 +191,7 @@ final class CachedWebViewTests: XCTestCase {
         do {
             await model.restore()
             var firstWeb: WKWebView? = try XCTUnwrap(model.webView)
-            try await waitFor(firstWeb!, "!!document.querySelector('input[type=password]')")
+            try await waitFor(firstWeb!, "!!document.querySelector('[data-uchiyomi-hosted-sign-in]')")
             _ = try await firstWeb!.callAsyncJavaScript(Self.seed, arguments: [:], in: nil, contentWorld: .page)
             firstWeb!.reload()
             _ = try await waitForReader()
@@ -332,7 +332,7 @@ final class CachedWebViewTests: XCTestCase {
         do {
             await model.restore()
             var web = try mountReader()
-            try await waitFor(web, "!!document.querySelector('input[type=password]')")
+            try await waitFor(web, "!!document.querySelector('[data-uchiyomi-hosted-sign-in]')")
             _ = try await web.callAsyncJavaScript(Self.seed, arguments: [:], in: nil, contentWorld: .page)
             stage = "valid offline identity"; NSLog("Auth fixture: %@", stage)
             await model.choose(profile); web = try mountReader()
@@ -340,7 +340,7 @@ final class CachedWebViewTests: XCTestCase {
             _ = try await web.evaluateJavaScript("const u=JSON.parse(localStorage.getItem('uchiyomi.offlineUser'));u.exp=Date.now()-1;localStorage.setItem('uchiyomi.offlineUser',JSON.stringify(u));true")
             stage = "expired offline identity"; NSLog("Auth fixture: %@", stage)
             await model.choose(profile); web = try mountReader()
-            try await waitFor(web, "!!document.querySelector('input[type=password]') && localStorage.getItem('uchiyomi.offlineUser') === null")
+            try await waitFor(web, "!!document.querySelector('[data-uchiyomi-hosted-sign-in]') && localStorage.getItem('uchiyomi.offlineUser') === null")
             stage = "different account"; NSLog("Auth fixture: %@", stage)
             // A different saved account must not see the first account's identically named chapter.
             _ = try await web.evaluateJavaScript("localStorage.setItem('uchiyomi.offlineUser',JSON.stringify({v:1,id:'other-fixture',username:'other',displayName:'Other Tester',role:'admin',exp:Date.now()+86400000}));true")
@@ -356,9 +356,9 @@ final class CachedWebViewTests: XCTestCase {
             try await waitFor(web, "Array.from(document.querySelectorAll('button')).some(b => b.textContent.trim() === 'Sign out')")
             stage = "sign-out and relaunch"; NSLog("Auth fixture: %@", stage)
             _ = try await web.evaluateJavaScript("Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === 'Sign out').click();true")
-            try await waitFor(web, "localStorage.getItem('uchiyomi.offlineUser') === null && !!document.querySelector('input[type=password]')")
+            try await waitFor(web, "localStorage.getItem('uchiyomi.offlineUser') === null && !!document.querySelector('[data-uchiyomi-hosted-sign-in]')")
             await model.choose(profile); web = try mountReader()
-            try await waitFor(web, "!!document.querySelector('input[type=password]') && localStorage.getItem('uchiyomi.offlineUser') === null")
+            try await waitFor(web, "!!document.querySelector('[data-uchiyomi-hosted-sign-in]') && localStorage.getItem('uchiyomi.offlineUser') === null")
             await model.addServer()
         } catch {
             NSLog("Auth fixture failed at %@: %@", stage, String(describing: error))
@@ -486,7 +486,7 @@ final class CachedWebViewTests: XCTestCase {
             await model.restore()
             let web = try XCTUnwrap(model.webView)
             if phase == "prepare" {
-                try await waitFor(web, "!!document.querySelector('input[type=password]')")
+                try await waitFor(web, "!!document.querySelector('[data-uchiyomi-hosted-sign-in]')")
                 _ = try await web.callAsyncJavaScript(Self.seed, arguments: [:], in: nil, contentWorld: .page)
                 try await reloadAndWait(web, "document.body.innerText.includes('Offline fixture')")
                 _ = try await web.callAsyncJavaScript("""

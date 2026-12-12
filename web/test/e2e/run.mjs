@@ -99,12 +99,15 @@ try {
   // latency to lose the race; i18n.mjs, without a screenshot first, lost it deterministically.
   await page.waitForSelector('input[type=password]', { timeout: 30000 }).catch(() => {});
   await shot('login');
-  const inputs = await page.$$('input');
-  if (!inputs.length) bad('the login page has no form');
+  const form = await page.$('form:has(input[autocomplete="current-password"])');
+  if (!form) bad('the sign-in form does not identify the current password');
   else {
-    await inputs[0].type(USER);
-    await page.type('input[type=password]', PASS);
-    await page.keyboard.press('Enter');
+    // A password manager can populate both fields without sending a keyboard or change event.
+    await form.evaluate((form, username, password) => {
+      form.querySelector('input[autocomplete="username"]').value = username;
+      form.querySelector('input[autocomplete="current-password"]').value = password;
+    }, USER, PASS);
+    await form.$eval('button[type="submit"]', (button) => button.click());
     await sleep(4000);
     (await page.$('input[type=password]')) ? bad('still on the login form after valid credentials') : ok('signed in');
   }

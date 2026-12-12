@@ -12,6 +12,7 @@ import { t as tr } from './i18n';
 export interface AuthConfig {
   serverName?: string;
   allowRegistration?: boolean;
+  mobileSignIn?: boolean;
   oidc?: { enabled: boolean; name: string };
   /** Absent from a server older than v0.63.0, which signs in the local way. */
   mode?: 'local' | 'oidc-only';

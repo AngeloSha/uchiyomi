@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ru",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4840
+    "strings": 4847
   },
   "1 check found something": "1 проверка нашла проблему",
   "1 member": "1 участник",
@@ -4843,5 +4843,12 @@
   "The stored value could not be read. Enter it again.": "Не удалось прочитать сохранённое значение. Введите его снова.",
   "Could not load these settings.": "Не удалось загрузить эти настройки.",
   "Auto Update?": "Обновлять автоматически?",
-  "Let the nightly sweep fetch new chapters from this source.": "Разрешить ночному обходу глав загружать новые главы из этого источника."
+  "Let the nightly sweep fetch new chapters from this source.": "Разрешить ночному обходу глав загружать новые главы из этого источника.",
+  "Sign in on {server}": "Войти на {server}",
+  "Sign in to the Uchiyomi app?": "Войти в приложение Uchiyomi?",
+  "Continue as {name}": "Продолжить как {name}",
+  "Open sign-in again from the Uchiyomi app.": "Начните вход заново в приложении Uchiyomi.",
+  "Connect to the server to sign in.": "Подключитесь к серверу, чтобы войти.",
+  "Sign in again": "Войти снова",
+  "Sign in with your password or sign-in provider to continue.": "Чтобы продолжить, войдите с паролем или через поставщика идентификации."
 }
