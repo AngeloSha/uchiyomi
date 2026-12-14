@@ -32,7 +32,7 @@
     "@types/react-dom": "^19.3.0",
     "fake-indexeddb": "^6.2.8",
     "postcss": "^8.5.34",
-    "puppeteer": "^25.18.1",
+    "puppeteer": "^26.1.0",
     "tailwindcss": "^4.1.18",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
