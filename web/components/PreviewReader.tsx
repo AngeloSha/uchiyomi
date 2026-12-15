@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { msgOf } from '@/components/ConfirmDialog';
 import { IcChevronLeft, IcX } from '@/components/icons';
-import { chapterLabel } from '@/lib/format';
+import { chapterLabel, dayText, relativeTime } from '@/lib/format';
 import { t as tr } from '@/lib/i18n';
 import { inOrder, neighbours, previewCountUrl, previewListUrl, previewPageUrl, type PreviewChapter } from '@/lib/preview';
 import { useLayer } from '@/lib/layers';
@@ -130,6 +130,11 @@ export function PreviewReader({ source, sourceName, sourceId, title, onClose, on
             <span className="shrink-0 tabular-nums">{chapterLabel({ number: c.number })}</span>
             {c.title && <span className="truncate text-fog-500">{c.title}</span>}
             {c.scanlator && <span className="ms-auto shrink-0 text-[11px] text-fog-600">{c.scanlator}</span>}
+            {c.publishedAt && (
+              <span className={`${c.scanlator ? '' : 'ms-auto '}shrink-0 text-[11px] text-fog-500`} title={dayText(Date.parse(c.publishedAt), true)}>
+                {relativeTime(c.publishedAt)}
+              </span>
+            )}
           </button>
         ))}
       </div>

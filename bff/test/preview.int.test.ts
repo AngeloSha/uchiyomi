@@ -39,7 +39,7 @@ const source = {
   async search() { return []; },
   async getSeries(sid: string) { return { sourceId: sid, source: SRC, title: 'Zzz Preview Series' }; },
   async listChapters() {
-    return [1, 2, 3].map((n) => ({ number: n, title: `Chapter ${n}`, sourceId: `${SRC}-c${n}`, pages: 2 }));
+    return [1, 2, 3].map((n) => ({ number: n, title: `Chapter ${n}`, sourceId: `${SRC}-c${n}`, pages: 2, publishedAt: n === 3 ? undefined : `2026-0${n}-15T00:00:00.000Z` }));
   },
   async getPageUrls(chId: string) {
     askedIds.push(chId);
@@ -117,6 +117,7 @@ test('the listing names chapters by number, and carries no chapter id or URL', {
   assert.equal(r.statusCode, 200, r.body);
   const body = r.json();
   assert.deepEqual(body.content.map((c: any) => c.number), [1, 2, 3]);
+  assert.deepEqual(body.content.map((c: any) => c.publishedAt), ['2026-01-15T00:00:00.000Z', '2026-02-15T00:00:00.000Z', null], 'each chapter carries its source date');
   assert.ok(!/pv-src-c|https?:/.test(JSON.stringify(body.content)), `a chapter id or URL reached the client: ${r.body}`);
   const p = await json('member', `/api/sources/preview/pages?${qs({ ...series, number: 1 })}`);
   assert.deepEqual(p.json(), { count: 2 });

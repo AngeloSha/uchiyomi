@@ -4129,7 +4129,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
     if (isRefusal(r)) return reply.code(r.code).send({ error: r.error, message: r.message });
     return {
       title: r.series?.title || '',
-      content: r.chapters.map((c) => ({ number: c.number, title: c.title ?? null, scanlator: c.scanlator ?? null })),
+      content: r.chapters.map((c) => ({ number: c.number, title: c.title ?? null, scanlator: c.scanlator ?? null, publishedAt: c.publishedAt ?? null })),
     };
   });
 
