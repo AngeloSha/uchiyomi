@@ -124,6 +124,17 @@ async function doFetch(handlers: Record<string, Function>, url: string) {
   return responded ? await responded : undefined;
 }
 
+test('automatic removal never accepts a cached series when the server goes away', async () => {
+  const { handlers, store, ctx } = loadSw();
+  const url = 'https://yomi.test/api/series/s/books?page=0&offlineCleanup=123';
+  await doFetch(handlers, url);
+  assert.ok(runtimeCaches(store).every(cache => !cache.has(url)));
+  const cache = await ctx.caches.open(vm.runInContext('API', ctx));
+  await cache.put(url, new Response('old chapters'));
+  ctx.fetch = async () => { throw new Error('offline'); };
+  await assert.rejects(doFetch(handlers, url), /offline/);
+});
+
 test('signing out empties the caches that hold one account’s answers', async () => {
   const { handlers, store } = loadSw();
   assert.ok(handlers.message, 'the SW must listen for a sign-out message at all');

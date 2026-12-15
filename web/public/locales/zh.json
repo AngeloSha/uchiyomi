@@ -2,7 +2,7 @@
   "_meta": {
     "language": "zh",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4846
+    "strings": 4852
   },
   "1 check found something": "1 项检查发现问题",
   "1 member": "1 位成员",
@@ -137,6 +137,12 @@
   "Delete ({n})": "删除（{n}）",
   "Select {title}": "选择 {title}",
   "Delete selected chapters?": "删除选中的章节？",
+  "Remove finished chapters": "移除已读完的章节",
+  "Applies to chapters you finish from now on. Copies are removed after you leave the reader and progress syncs, if the server still has them.": "仅适用于今后读完的章节。退出阅读器并同步进度后，如果服务器上仍有这些章节，将移除本地副本。",
+  "Never": "从不",
+  "After reading": "读完后",
+  "After 24 hours": "24 小时后",
+  "After 7 days": "7 天后",
   "Delete all": "全部删除",
   "Delete files": "删除文件",
   "Description": "简介",

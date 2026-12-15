@@ -4,7 +4,7 @@ import test, { beforeEach, after, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { setCurrentUser } from '../lib/api';
 import { listDownloads, removeSavedCopies, type OfflineChapter } from '../lib/downloads';
-import { savedSeries } from '../lib/offlineManagement';
+import { savedSeries, removalPolicy, setRemovalPolicy, removeFinishedWhenSynced } from '../lib/offlineManagement';
 
 const owner = 'reader';
 const values = new Map<string, string>();
@@ -53,6 +53,26 @@ async function store(...copies: OfflineChapter[]) {
   } finally { db.close(); }
 }
 
+function server(t: TestContext, afterCheck?: () => void) {
+  const deleted: string[] = [];
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (init?.method === 'DELETE') {
+      deleted.push(url.split('?')[0]);
+      return Response.json({});
+    }
+    if (!url.startsWith('/api/series/series/books?')) throw new Error('Unavailable');
+    if (!new URL(url, 'https://yomi.test').searchParams.has('offlineCleanup')) throw new Error('Must bypass the offline cache');
+    afterCheck?.();
+    return Response.json({ content: ['done', 'queued', 'rereading', 'partial', 'broken', 'pruned', 'unread', 'empty', 'earlier', 'resaved', 'local'].map(id => ({
+      id, seriesId: 'series', media: { pagesCount: id === 'empty' ? 0 : id === 'rereading' ? 40 : 1, status: id === 'broken' ? 'ERROR' : 'READY' },
+      missingPages: id === 'partial' ? [1] : null,
+      pruned: id === 'pruned', readProgress: { completed: id !== 'unread', page: id === 'rereading' ? 3 : 1 },
+    })) });
+  });
+  return deleted;
+}
+
 test('series sort uses newest copy, measured totals and numeric titles, leaving unknown sizes last', () => {
   const chapters = [
     copy('a', { seriesTitle: 'Title 2', savedAt: 4 }),
@@ -66,11 +86,7 @@ test('series sort uses newest copy, measured totals and numeric titles, leaving 
 });
 
 test('bulk removal only touches the confirmed copies and preserves the progress outbox', async t => {
-  const deleted: string[] = [];
-  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (init?.method === 'DELETE') deleted.push(String(input).split('?')[0]);
-    return Response.json({});
-  });
+  const deleted = server(t);
   const first = copy('first'), next = copy('next');
   const other = copy('first', { userId: 'other' });
   await store(first, other, copy('keep'), { ...next, savedAt: 101 });
@@ -91,4 +107,78 @@ test('bulk removal only touches the confirmed copies and preserves the progress 
     window.removeEventListener('uchiyomi-offline-chapters-changed', listener);
     db.close();
   }
+});
+
+test('retention is off by default and isolated by account, and malformed settings never enable it', () => {
+  assert.equal(removalPolicy(owner).retention, 'off');
+  setRemovalPolicy(owner, 'day');
+  assert.equal(removalPolicy('other').retention, 'off');
+  assert.throws(() => setRemovalPolicy('other', 'week'));
+  for (const value of ['{', '{"retention":["leave"],"since":3}', '{"retention":"leave"}']) {
+    values.set('uchiyomi.remove-finished.' + owner, value);
+    assert.equal(removalPolicy(owner).retention, 'off');
+  }
+});
+
+test('a failed settings write leaves the previous policy in place and reports failure to the control', t => {
+  setRemovalPolicy(owner, 'week');
+  t.mock.method(localStorage, 'removeItem', () => { throw new Error('Storage unavailable'); });
+  assert.throws(() => setRemovalPolicy(owner, 'off'), /Storage unavailable/);
+  assert.equal(removalPolicy(owner).retention, 'week');
+});
+
+test('cleanup only removes new, fully synced finishes still available on the server', async t => {
+  const deleted = server(t);
+  setRemovalPolicy(owner, 'leave');
+  const { since } = removalPolicy(owner);
+  const finished = { lastPageAt: since + 1, lastCompleted: true };
+  await store(...['done', 'queued', 'pruned', 'unread', 'empty', 'missing'].map(id => copy(id, finished)),
+    copy('rereading', finished), copy('partial', finished), copy('broken', finished),
+    copy('earlier', { ...finished, lastPageAt: since - 1 }),
+    copy('resaved', { ...finished, savedAt: since + 3 }),
+    copy('local', { ...finished, lastCompleted: false }),
+    copy('unavailable', { ...finished, seriesId: 'hidden' }));
+  const db = await openDB('yomi-offline');
+  try {
+    await db.add('outbox', { bookId: 'queued', userId: owner });
+    await db.add('outbox', { bookId: 'done', userId: 'other' });
+    assert.equal(await removeFinishedWhenSynced(owner, new AbortController().signal, since + 10), 1);
+    assert.deepEqual(deleted, ['/api/downloads/done']);
+    assert.equal(await db.count('chapters'), 12);
+    assert.equal(await db.count('pages'), 12);
+    assert.equal(await db.count('outbox'), 2);
+  } finally { db.close(); }
+});
+
+test('cleanup respects the delay and a preference change during a server check', async t => {
+  setRemovalPolicy(owner, 'week');
+  const at = removalPolicy(owner).since + 1;
+  await store(copy('done', { lastCompleted: true, lastPageAt: at }));
+  let checks = 0;
+  server(t, () => { if (++checks === 1) setRemovalPolicy(owner, 'off'); });
+  const run = (days: number) => removeFinishedWhenSynced(owner, new AbortController().signal, at + days * 86400000);
+  assert.equal(await run(6), 0);
+  assert.equal(checks, 0);
+  assert.equal(await run(7), 0);
+  assert.equal(checks, 1);
+  setRemovalPolicy(owner, 'day');
+  const updated = removalPolicy(owner).since + 1;
+  await store(copy('done', { lastCompleted: true, lastPageAt: updated }));
+  assert.equal(await removeFinishedWhenSynced(owner, new AbortController().signal, updated + 86400000), 1);
+});
+
+test('a reopened chapter, a different account or a cancelled check keeps the saved copy', async t => {
+  const chapter = copy('done', { lastCompleted: true, lastPageAt: Date.now() });
+  const control = new AbortController();
+  await store({ ...chapter, lastCompleted: false });
+  assert.equal(await removeSavedCopies(owner, [chapter], control.signal), 0);
+  setRemovalPolicy(owner, 'leave');
+  const at = removalPolicy(owner).since + 10;
+  await store({ ...chapter, lastPageAt: at });
+  server(t, () => setCurrentUser('other'));
+  assert.equal(await removeFinishedWhenSynced(owner, control.signal, at), 0);
+  setCurrentUser(owner);
+  control.abort();
+  assert.equal(await removeFinishedWhenSynced(owner, control.signal, at), 0);
+  assert.equal((await listDownloads(owner)).length, 1);
 });

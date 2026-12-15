@@ -2,7 +2,7 @@
   "_meta": {
     "language": "fr",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4846
+    "strings": 4852
   },
   "1 check found something": "1 vérification a trouvé quelque chose",
   "1 member": "1 membre",
@@ -137,6 +137,12 @@
   "Delete ({n})": "Supprimer ({n})",
   "Select {title}": "Sélectionner {title}",
   "Delete selected chapters?": "Supprimer les chapitres sélectionnés ?",
+  "Remove finished chapters": "Supprimer les chapitres lus",
+  "Applies to chapters you finish from now on. Copies are removed after you leave the reader and progress syncs, if the server still has them.": "S’applique aux chapitres que vous terminez à partir de maintenant. Les copies sont supprimées après la fermeture du lecteur et la synchronisation de la progression si elles restent disponibles sur le serveur.",
+  "Never": "Jamais",
+  "After reading": "Après la lecture",
+  "After 24 hours": "Après 24 heures",
+  "After 7 days": "Après 7 jours",
   "Delete all": "Tout supprimer",
   "Delete files": "Supprimer les fichiers",
   "Description": "Description",

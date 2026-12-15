@@ -25,6 +25,7 @@ const MANIFESTS: Record<string, { seriesId: string; number: string; title: strin
   bk2: { seriesId: 's1', number: '2', title: 'Chapter 2' },
   bk9: { seriesId: 's1', number: '9', title: 'Chapter 9' },
   bk10: { seriesId: 's1', number: '10', title: 'Chapter 10' },
+  skew: { seriesId: 'skew', number: '1', title: 'Already finished' },
   bonus: { seriesId: 's3', number: 'Bonus', title: 'Bonus' },
   other: { seriesId: 's2', number: '1', title: 'Elsewhere' },
 };
@@ -36,6 +37,9 @@ globalThis.fetch = (async (url: any) => {
     const meta = MANIFESTS[m[1]] || MANIFESTS.bk1;
     return new Response(JSON.stringify({
       seriesId: meta.seriesId, seriesTitle: 'A Series', title: meta.title, number: meta.number,
+      ...(m[1] === 'skew' && {
+        readProgress: { page: 2, completed: true, lastModified: '2099-01-02T03:04:05.000Z' },
+      }),
       ...(m[1] === 'bonus' && {
         numberSort: 1.5,
         readProgress: { page: 2, completed: true, lastModified: '2025-01-02T03:04:05.000Z' },
@@ -86,6 +90,16 @@ test('a download imports the original reading time but a retry cannot rewind the
   assert.equal(retry.lastCompleted, false);
   assert.equal(retry.lastPageAt, local?.lastPageAt);
   assert.equal(await dl.getOfflineChapter('bonus', B), undefined);
+});
+
+test('a fast server clock cannot turn a download into a new finish or block a reread', async () => {
+  const saved = await dl.downloadChapter('skew');
+  assert.equal(saved.lastCompleted, true);
+  assert.ok(saved.lastPageAt != null && saved.lastPageAt < saved.savedAt);
+  await dl.noteOfflineProgress('skew', 1, false);
+  const local = await dl.getOfflineChapter('skew');
+  assert.equal(local?.lastPage, 1);
+  assert.equal(local?.lastCompleted, false);
 });
 
 test('a downloaded chapter remembers where you were', async (t) => {

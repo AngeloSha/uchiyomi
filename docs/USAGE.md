@@ -4133,6 +4133,12 @@ Sort saved series by the latest save, size or title. Tap **Select** to choose wh
 individual chapters. The action bar lets you select all chapters or just finished ones and review
 the count before deleting copies from this device. Tap **Done** to return to reading.
 
+Under **Profile → Settings → This device → Remove finished chapters**, choose **After reading**,
+**After 24 hours** or **After 7 days** to clear copies automatically. The default is **Never**.
+This applies to chapters finished after you enable it, for this account on this device. The app
+waits until you leave the reader and can check that progress has synced and the server still
+has the chapter. Offline copies stay available until then.
+
 A partial chapter is saved offline with the same page positions as the server copy. Its placeholder page
 and retry caption remain visible offline, so a missing page is never mistaken for a shorter,
 complete chapter; syncing again after the server heals it replaces the placeholder.

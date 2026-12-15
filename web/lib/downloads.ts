@@ -386,6 +386,7 @@ export async function downloadChapter(
 }
 async function saveChapter(bookId:string,actor:string,onProgress?: (done:number,total:number)=>void):Promise<OfflineChapter>{
   const d=await db();assertActor(actor);
+  const requestedAt = Date.now();
   const manifest = await api<DownloadManifest>(`/api/books/${bookId}/download-manifest`,{expectedOwnerId:actor});
   assertActor(actor);
   const dev = deviceId();
@@ -462,7 +463,9 @@ async function saveChapter(bookId:string,actor:string,onProgress?: (done:number,
       const current: OfflineChapter | undefined = await chapters.get(meta.key);
       assertActor(actor);
       const progress = manifest.readProgress;
-      const at = Date.parse(progress?.lastModified ?? '');
+      // Even with a fast server clock, imported progress always predates this save.
+      // A chapter already read elsewhere must never qualify for cleanup just by downloading it.
+      const at = Math.min(Date.parse(progress?.lastModified ?? ''), requestedAt - 1);
       if (progress && Number.isFinite(at) && at > (current?.lastPageAt ?? -Infinity)) {
         meta.lastPage = progress.page;
         meta.lastPageAt = at;
@@ -493,23 +496,31 @@ export async function deleteDownload(bookId: string, expectedOwnerId?: string | 
   if (await removeCopy(bookId, actor)) invalidateDownloadedSeries();
 }
 
-// A confirmation dialog can outlive a replacement download.
-// Recheck the snapshot in the transaction that owns the page bytes.
-async function removeCopy(bookId: string, actor: string, snapshot?: OfflineChapter): Promise<boolean> {
+// The confirmation or server check can outlive a re-download or a new reading
+// session. Recheck the snapshot in the transaction that owns the page bytes.
+async function removeCopy(bookId: string, actor: string, snapshot?: OfflineChapter, automatic?: AbortSignal): Promise<boolean> {
   const d = await db();
   assertActor(actor);
-  const tx = d.transaction(['chapters', 'pages'], 'readwrite');
+  const tx = d.transaction(automatic ? ['chapters', 'pages', 'outbox'] : ['chapters', 'pages'], 'readwrite');
   try {
     const meta = await tx.objectStore('chapters').get(chapterKey(bookId, actor)) as OfflineChapter | undefined;
     assertActor(actor);
     if (!meta || (snapshot && (snapshot.userId !== actor || meta.savedAt !== snapshot.savedAt))) return false;
+    if (automatic) {
+      if (!meta.lastCompleted || meta.lastPageAt !== snapshot?.lastPageAt) return false;
+      const pending = await tx.objectStore('outbox').getAll();
+      if (pending.some(event => event.userId === actor && event.bookId === bookId)) return false;
+    }
     assertActor(actor);
+    automatic?.throwIfAborted();
     for (const page of meta.pages) {
       await tx.objectStore('pages').delete(pageKey(bookId, page.number, actor));
       assertActor(actor);
+      automatic?.throwIfAborted();
     }
     await tx.objectStore('chapters').delete(chapterKey(bookId, actor));
     assertActor(actor);
+    automatic?.throwIfAborted();
     await tx.done;
   } catch (error) {
     try { tx.abort(); } catch { /* transaction already closed */ }
@@ -520,12 +531,13 @@ async function removeCopy(bookId: string, actor: string, snapshot?: OfflineChapt
   return true;
 }
 
-export async function removeSavedCopies(owner: string, copies: readonly OfflineChapter[]) {
+export async function removeSavedCopies(owner: string, copies: readonly OfflineChapter[], automatic?: AbortSignal) {
   let count = 0;
   try {
     for (const copy of copies) {
       assertActor(owner);
-      if (await removeCopy(copy.bookId, owner, copy)) count++;
+      automatic?.throwIfAborted();
+      if (await removeCopy(copy.bookId, owner, copy, automatic)) count++;
     }
     return count;
   } finally {

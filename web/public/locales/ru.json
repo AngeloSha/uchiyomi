@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ru",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4846
+    "strings": 4852
   },
   "1 check found something": "1 проверка нашла проблему",
   "1 member": "1 участник",
@@ -137,6 +137,12 @@
   "Delete ({n})": "Удалить ({n})",
   "Select {title}": "Выбрать {title}",
   "Delete selected chapters?": "Удалить выбранные главы?",
+  "Remove finished chapters": "Удалять прочитанные главы",
+  "Applies to chapters you finish from now on. Copies are removed after you leave the reader and progress syncs, if the server still has them.": "Применяется к главам, которые вы дочитаете с этого момента. Копии удаляются после выхода из читалки и синхронизации прогресса, если главы ещё доступны на сервере.",
+  "Never": "Никогда",
+  "After reading": "После прочтения",
+  "After 24 hours": "Через 24 часа",
+  "After 7 days": "Через 7 дней",
   "Delete all": "Удалить всё",
   "Delete files": "Удалить файлы",
   "Description": "Описание",
