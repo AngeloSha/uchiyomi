@@ -1905,6 +1905,10 @@ GET    /api/downloads             POST   /api/downloads
 DELETE /api/downloads/:bookId     GET    /api/books/:id/download-manifest
 ```
 
+The chapter manifest can include a numeric `numberSort` for reading order and the caller’s
+`readProgress` (`page`, `completed`, `lastModified`). The timestamp records when the position was
+saved so a download can preserve more recent progress on the device.
+
 ### Admin
 ```
 GET    /api/admin/stats           GET    /api/admin/health

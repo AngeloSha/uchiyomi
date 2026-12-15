@@ -20,9 +20,9 @@ export function OfflineCover({ seriesId, bookId, online }: { seriesId: string; b
     return () => { live = false; if (url) URL.revokeObjectURL(url); };
   }, [local, bookId]);
   return (
-    <div className="aspect-[2/3] w-14 shrink-0 overflow-hidden rounded-lg border border-ink-700/70 bg-ink-850 lg:w-16">
+    <span className="block aspect-[2/3] w-14 shrink-0 overflow-hidden rounded-lg border border-ink-700/70 bg-ink-850 lg:w-16">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {src && <img src={src} alt="" className="h-full w-full object-cover" onError={() => { if (!local) { setSrc(null); setLocal(true); } }} />}
-    </div>
+    </span>
   );
 }

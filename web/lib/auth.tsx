@@ -2,7 +2,7 @@
 import { createContext, useContext, useEffect, useRef, useState, Fragment, ReactNode } from 'react';
 import { QueryClientContext } from '@tanstack/react-query';
 import { api, ApiError, beginAccountTransition, getCurrentUser, refreshSession, setAccessToken, setCurrentUser } from './api';
-import { readOfflineIdentity, writeOfflineIdentity, clearOfflineIdentity, OfflineIdentity } from './offlineIdentity';
+import { readOfflineIdentity, writeOfflineIdentity, clearOfflineIdentity, rememberChapterOrder, OfflineIdentity } from './offlineIdentity';
 import { deviceId, deviceName } from './device';
 import { clearShownOnce } from './shownOnce';
 import { applyReduceEffects, restoreReduceEffects } from './effects';
@@ -207,7 +207,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser({
       id: saved.id, username: saved.username, displayName: saved.displayName,
       role: saved.role, perms: saved.perms, avatar: saved.avatar,
-      settings: saved.accent ? { accent: saved.accent } : {},
+      settings: { accent: saved.accent, chapterOrder: saved.chapterOrder },
     });
     applyAccent({ accent: saved.accent });
     // No server to ask, so the device's copy, which the last online sign-in of this same account wrote (the
@@ -535,6 +535,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // The Appearance switch applies the moment it is flipped, and again (reverted) if the save is refused.
     if ('reduceEffects' in partial) applyReduceEffects(partial.reduceEffects === true);
     if ('tone' in partial) applyTone(partial.tone);
+    if (user && (partial.chapterOrder === 'newest' || partial.chapterOrder === 'oldest')) {
+      rememberChapterOrder(user.id, partial.chapterOrder);
+    }
   };
 
   const setAvatar = (avatar: Avatar) => setUser((u) => (u ? { ...u, avatar } : u));

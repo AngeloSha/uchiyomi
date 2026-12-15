@@ -97,18 +97,35 @@ test('an identity round-trips, and carries only what the offline UI needs', () =
   assert.equal(got.accent, '#7c5cff');
 });
 
-test('settings are whitelisted to the accent, not mirrored wholesale', () => {
+test('only the accent and chapter order are mirrored from account settings', () => {
   mem.clear();
   // `app_settings.data` is free-form JSONB and this record sits in cleartext on the device.
   // Reintroduce by copying `settings` across and anything the server ever stores there leaks to disk.
   ident.writeOfflineIdentity(
-    { ...USER, settings: { accent: '#123456', apiKey: 'super-secret', smartOffline: { enabled: true } } },
+    { ...USER, settings: { accent: '#123456', chapterOrder: 'newest', apiKey: 'super-secret', smartOffline: { enabled: true } } },
     Date.now() + HOUR,
   );
   const raw = mem.get('uchiyomi.offlineUser')!;
   assert.match(raw, /#123456/);
+  assert.equal(ident.readOfflineIdentity()?.chapterOrder, 'newest');
   assert.doesNotMatch(raw, /super-secret/, 'an unrelated settings field reached the device');
   assert.doesNotMatch(raw, /smartOffline/);
+});
+
+test('the offline sort preference follows the signed-in reader and preserves the session expiry', () => {
+  mem.clear();
+  ident.rememberChapterOrder(USER.id, 'newest');
+  assert.equal(ident.readOfflineIdentity(), null);
+  const exp = Date.now() + HOUR;
+  ident.writeOfflineIdentity(USER, exp);
+  ident.rememberChapterOrder('other', 'newest');
+  assert.equal(ident.readOfflineIdentity()?.chapterOrder, undefined);
+  ident.rememberChapterOrder(USER.id, 'newest');
+  assert.equal(ident.readOfflineIdentity()?.chapterOrder, 'newest');
+  assert.equal(ident.readOfflineIdentity()?.accent, USER.settings.accent);
+  assert.equal(ident.readOfflineIdentity()?.exp, exp);
+  ident.rememberChapterOrder(USER.id, 'oldest');
+  assert.equal(ident.readOfflineIdentity()?.chapterOrder, undefined);
 });
 
 test('an expired identity is refused AND deleted, not merely refused', () => {

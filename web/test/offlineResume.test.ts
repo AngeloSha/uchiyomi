@@ -25,6 +25,7 @@ const MANIFESTS: Record<string, { seriesId: string; number: string; title: strin
   bk2: { seriesId: 's1', number: '2', title: 'Chapter 2' },
   bk9: { seriesId: 's1', number: '9', title: 'Chapter 9' },
   bk10: { seriesId: 's1', number: '10', title: 'Chapter 10' },
+  bonus: { seriesId: 's3', number: 'Bonus', title: 'Bonus' },
   other: { seriesId: 's2', number: '1', title: 'Elsewhere' },
 };
 
@@ -35,6 +36,10 @@ globalThis.fetch = (async (url: any) => {
     const meta = MANIFESTS[m[1]] || MANIFESTS.bk1;
     return new Response(JSON.stringify({
       seriesId: meta.seriesId, seriesTitle: 'A Series', title: meta.title, number: meta.number,
+      ...(m[1] === 'bonus' && {
+        numberSort: 1.5,
+        readProgress: { page: 2, completed: true, lastModified: '2025-01-02T03:04:05.000Z' },
+      }),
       pageCount: 2, totalBytes: 20, readingDirection: 'WEBTOON',
       pages: [{ number: 1, url: '/p/1', width: 800, height: 1200 }, { number: 2, url: '/p/2', width: 800, height: 1200 }],
     }), { status: 200, headers: { 'content-type': 'application/json' } });
@@ -66,6 +71,22 @@ before(async () => {
   await dl.flushOutbox(); // let the app create the schema, not a bare openDB
 });
 beforeEach(() => { setCurrentUser(A); });
+
+test('a download imports the original reading time but a retry cannot rewind the reader', async () => {
+  const saved = await dl.downloadChapter('bonus');
+  assert.equal(saved.numberSort, 1.5);
+  assert.equal(saved.lastPage, 2);
+  assert.equal(saved.lastCompleted, true);
+  assert.equal(saved.lastPageAt, Date.parse('2025-01-02T03:04:05.000Z'));
+
+  await dl.noteOfflineProgress('bonus', 1, false);
+  const local = await dl.getOfflineChapter('bonus');
+  const retry = await dl.downloadChapter('bonus');
+  assert.equal(retry.lastPage, 1);
+  assert.equal(retry.lastCompleted, false);
+  assert.equal(retry.lastPageAt, local?.lastPageAt);
+  assert.equal(await dl.getOfflineChapter('bonus', B), undefined);
+});
 
 test('a downloaded chapter remembers where you were', async (t) => {
   setCurrentUser(A);

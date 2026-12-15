@@ -7462,6 +7462,15 @@ paths:
                   seriesTitle: { type: string }
                   title: { type: string }
                   number: {}
+                  numberSort: { type: number, description: Reading order independent of the display number. }
+                  readProgress:
+                    type: object
+                    description: The requesting account’s saved position when available.
+                    required: [page, completed, lastModified]
+                    properties:
+                      page: { type: integer, minimum: 0 }
+                      completed: { type: boolean }
+                      lastModified: { type: string, format: date-time }
                   pageCount: { type: integer }
                   readingDirection: { type: string }
                   mediaType: { type: [string, "null"] }

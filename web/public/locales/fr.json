@@ -2,7 +2,7 @@
   "_meta": {
     "language": "fr",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4840
+    "strings": 4838
   },
   "1 check found something": "1 vérification a trouvé quelque chose",
   "1 member": "1 membre",
@@ -1523,7 +1523,6 @@
   "Tidying chapter names": "Nettoyage des noms de chapitres",
   "Upgrading to preferred groups": "Passage aux groupes préférés",
   "Waiting for {source}": "En attente de {source}",
-  "What the server fetches is under Library → Downloads.": "Ce que le serveur récupère se trouve dans Bibliothèque → Téléchargements.",
   "what the server is fetching": "ce que le serveur récupère",
   "Library refreshed": "Bibliothèque actualisée",
   "Refresh started": "Actualisation lancée",
@@ -2555,7 +2554,6 @@
   "Syncing…": "Synchronisation…",
   "Sync now": "Synchroniser maintenant",
   "offline": "hors ligne",
-  "{used} of {total} device storage used": "{used} utilisés sur {total} de stockage de l’appareil",
   "Delete all of {title}": "Tout supprimer de {title}",
   "1 page": "1 page",
   "This PC": "Ce PC",

@@ -80,6 +80,20 @@ after(async () => {
   await rm(ROOT, { recursive: true, force: true });
 });
 
+test('offline manifests carry chapter order and only the requesting account’s progress', { skip }, async () => {
+  const lastModified = '2026-01-02T03:04:05.000Z';
+  await q('INSERT INTO read_progress (user_id, book_id, series_id, page, updated_at) VALUES ($1,$2,$3,2,$4)',
+    [adminId, A, S, lastModified]);
+  const url = `/api/books/${A}/download-manifest`;
+  const mine = await app.inject({ method: 'GET', url, headers: admin });
+  const theirs = await app.inject({ method: 'GET', url, headers: member });
+  assert.equal(mine.statusCode, 200, mine.body);
+  assert.equal(theirs.statusCode, 200, theirs.body);
+  assert.equal(mine.json().numberSort, 1);
+  assert.deepEqual(mine.json().readProgress, { page: 2, completed: false, lastModified });
+  assert.equal(theirs.json().readProgress, undefined);
+});
+
 test('physical previews/edits and source rule changes require an admin', { skip }, async () => {
   assert.equal((await get('page-cleanup', A, {})).statusCode, 401);
   assert.equal((await get('page-cleanup', A, member)).statusCode, 403);

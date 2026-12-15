@@ -33,9 +33,9 @@ test('the floating pill is gone, and the Offline tab is this device only', () =>
   assert.doesNotMatch(code(read('components/AppShell.tsx')), /DownloadsIndicator/, 'the floating pill is back');
   const offline = code(read('app/downloads/page.tsx'));
   assert.doesNotMatch(offline, /ServerDownloads\b|\/api\/sources\/jobs|useServerDownloads|source-jobs/, 'server downloads on the device tab');
-  // One line points the way, online and signed in only: offline there is no server to show.
-  assert.match(offline, /\{online && status === 'authed' && canDownload\(user\) && \(\s*<p data-server-downloads-pointer/, 'the pointer shows offline, or to a viewer who may not download');
-  assert.match(offline, /tr\('What the server fetches is under Library → Downloads\.'\)/);
+  assert.doesNotMatch(offline, /data-server-downloads-pointer|downloadsHref\(/, 'server downloads link on the device tab');
+  assert.doesNotMatch(offline, /OfflineStorageMeter|storageEstimate|navigator\.storage\.estimate/, 'site quota on the device tab');
+  assert.match(offline, /data-offline-summary>[\s\S]*?items\.length[\s\S]*?bytes\(totalBytes\)/, 'missing saved count and measured size');
 });
 
 test('ONE poller: only AppShell polls the jobs, and only the two dialogs keep a poll of their own', () => {
