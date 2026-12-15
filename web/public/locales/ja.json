@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ja",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4838
+    "strings": 4846
   },
   "1 check found something": "1 件のチェックで問題を検出",
   "1 member": "メンバー 1 人",
@@ -129,6 +129,14 @@
   "Current password": "現在のパスワード",
   "Currently": "現在",
   "Cyan": "シアン",
+  "Could not remove all selected chapters": "選択した章の一部を削除できませんでした",
+  "Recently saved": "最近保存した順",
+  "Largest first": "サイズが大きい順",
+  "Deselect all": "すべて選択解除",
+  "Select finished": "読了した章を選択",
+  "Delete ({n})": "削除（{n}）",
+  "Select {title}": "{title} を選択",
+  "Delete selected chapters?": "選択した章を削除しますか？",
   "Delete all": "すべて削除",
   "Delete files": "ファイルを削除",
   "Description": "説明",
@@ -3755,7 +3763,7 @@
   "Main menu": "メインメニュー",
   "Expand menu": "メニューを広げる",
   "Collapse menu": "メニューを閉じる",
-  "Only the copies on this device. The chapters stay on the server.": "この端末のコピーだけです。チャプターはサーバーに残ります。",
+  "Only copies on this device will be deleted. Chapters no longer on the server cannot be downloaded again.": "この端末のコピーだけが削除されます。サーバーにないチャプターは再ダウンロードできません。",
   "New list": "新しいリスト",
   "List created": "リストを作成しました",
   "Could not create the list": "リストを作成できませんでした",

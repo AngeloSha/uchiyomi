@@ -198,6 +198,9 @@ export function peekDownloadedSeriesIds(): Set<string> | null {
 export function invalidateDownloadedSeries(): void {
   seriesIdCache = null;
   if (seriesIdRead) { stale.add(seriesIdRead); seriesIdRead = null; }
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new Event('uchiyomi-offline-chapters-changed'));
+  }
 }
 
 export async function listDownloads(expectedOwnerId?:string|null): Promise<OfflineChapter[]> {
@@ -484,21 +487,50 @@ async function saveChapter(bookId:string,actor:string,onProgress?: (done:number,
   return meta;
 }
 
-export async function deleteDownload(bookId: string,expectedOwnerId?:string|null): Promise<void> {
-  const actor=actorOf(expectedOwnerId);assertActor(actor);
+export async function deleteDownload(bookId: string, expectedOwnerId?: string | null): Promise<void> {
+  const actor = actorOf(expectedOwnerId);
+  assertActor(actor);
+  if (await removeCopy(bookId, actor)) invalidateDownloadedSeries();
+}
+
+// A confirmation dialog can outlive a replacement download.
+// Recheck the snapshot in the transaction that owns the page bytes.
+async function removeCopy(bookId: string, actor: string, snapshot?: OfflineChapter): Promise<boolean> {
   const d = await db();
   assertActor(actor);
-  // One transaction: switching or closing the document halfway through must not leave completed
-  // metadata pointing at already deleted pages. The same lock also excludes a concurrent save commit.
-  const tx=d.transaction(['chapters','pages'],'readwrite');
-  try{
-    const meta=(await tx.objectStore('chapters').get(chapterKey(bookId,actor))) as OfflineChapter|undefined;
+  const tx = d.transaction(['chapters', 'pages'], 'readwrite');
+  try {
+    const meta = await tx.objectStore('chapters').get(chapterKey(bookId, actor)) as OfflineChapter | undefined;
     assertActor(actor);
-    if(meta)for(const p of meta.pages){await tx.objectStore('pages').delete(pageKey(bookId,p.number,actor));assertActor(actor);}
-    await tx.objectStore('chapters').delete(chapterKey(bookId,actor));assertActor(actor);await tx.done;
-  }catch(error){try{tx.abort();}catch{}await tx.done.catch(()=>{});throw error;}
-  invalidateDownloadedSeries();
-  api(`/api/downloads/${bookId}?deviceId=${deviceId()}`, { method: 'DELETE',expectedOwnerId:actor }).catch(() => {});
+    if (!meta || (snapshot && (snapshot.userId !== actor || meta.savedAt !== snapshot.savedAt))) return false;
+    assertActor(actor);
+    for (const page of meta.pages) {
+      await tx.objectStore('pages').delete(pageKey(bookId, page.number, actor));
+      assertActor(actor);
+    }
+    await tx.objectStore('chapters').delete(chapterKey(bookId, actor));
+    assertActor(actor);
+    await tx.done;
+  } catch (error) {
+    try { tx.abort(); } catch { /* transaction already closed */ }
+    await tx.done.catch(() => {});
+    throw error;
+  }
+  api(`/api/downloads/${bookId}?deviceId=${deviceId()}`, { method: 'DELETE', expectedOwnerId: actor }).catch(() => {});
+  return true;
+}
+
+export async function removeSavedCopies(owner: string, copies: readonly OfflineChapter[]) {
+  let count = 0;
+  try {
+    for (const copy of copies) {
+      assertActor(owner);
+      if (await removeCopy(copy.bookId, owner, copy)) count++;
+    }
+    return count;
+  } finally {
+    if (count) invalidateDownloadedSeries();
+  }
 }
 
 /** Remove every offline chapter of one series. Returns how many were deleted. */
@@ -506,16 +538,14 @@ export async function deleteSeriesDownloads(seriesId: string,expectedOwnerId?:st
   const actor=actorOf(expectedOwnerId);assertActor(actor);
   const all = await listDownloads(actor);assertActor(actor);
   const mine = all.filter((c) => c.seriesId === seriesId);
-  for (const c of mine) await deleteDownload(c.bookId,actor);
-  return mine.length;
+  return removeSavedCopies(actor, mine);
 }
 
 /** Remove all offline chapters on this device. Returns how many were deleted. */
 export async function clearAllDownloads(expectedOwnerId?:string|null): Promise<number> {
   const actor=actorOf(expectedOwnerId);assertActor(actor);
   const all = await listDownloads(actor);assertActor(actor);
-  for (const c of all) await deleteDownload(c.bookId,actor);
-  return all.length;
+  return removeSavedCopies(actor, all);
 }
 
 export async function storageEstimate(): Promise<{ usage: number; quota: number }> {

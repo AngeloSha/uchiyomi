@@ -4129,6 +4129,10 @@ chapter. Each row shows the saved page or **Finished** where available.
 The chapter count and total size cover your saved copies on this device. Sizes count the saved
 images and may take a moment to appear for earlier downloads.
 
+Sort saved series by the latest save, size or title. Tap **Select** to choose whole series or
+individual chapters. The action bar lets you select all chapters or just finished ones and review
+the count before deleting copies from this device. Tap **Done** to return to reading.
+
 A partial chapter is saved offline with the same page positions as the server copy. Its placeholder page
 and retry caption remain visible offline, so a missing page is never mistaken for a shorter,
 complete chapter; syncing again after the server heals it replaces the placeholder.

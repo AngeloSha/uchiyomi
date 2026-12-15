@@ -2,7 +2,7 @@
   "_meta": {
     "language": "zh",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4838
+    "strings": 4846
   },
   "1 check found something": "1 项检查发现问题",
   "1 member": "1 位成员",
@@ -129,6 +129,14 @@
   "Current password": "当前密码",
   "Currently": "当前",
   "Cyan": "青色",
+  "Could not remove all selected chapters": "未能移除所有选中的章节",
+  "Recently saved": "最近保存",
+  "Largest first": "从大到小",
+  "Deselect all": "取消全选",
+  "Select finished": "选择已读完的章节",
+  "Delete ({n})": "删除（{n}）",
+  "Select {title}": "选择 {title}",
+  "Delete selected chapters?": "删除选中的章节？",
   "Delete all": "全部删除",
   "Delete files": "删除文件",
   "Description": "简介",
@@ -3755,7 +3763,7 @@
   "Main menu": "主菜单",
   "Expand menu": "展开菜单",
   "Collapse menu": "收起菜单",
-  "Only the copies on this device. The chapters stay on the server.": "只删除此设备上的副本。章节仍保留在服务器上。",
+  "Only copies on this device will be deleted. Chapters no longer on the server cannot be downloaded again.": "只会删除此设备上的副本。服务器上已不存在的章节无法重新下载。",
   "New list": "新建列表",
   "List created": "已创建列表",
   "Could not create the list": "无法创建列表",

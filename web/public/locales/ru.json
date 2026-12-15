@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ru",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4838
+    "strings": 4846
   },
   "1 check found something": "1 проверка нашла проблему",
   "1 member": "1 участник",
@@ -129,6 +129,14 @@
   "Current password": "Текущий пароль",
   "Currently": "Сейчас",
   "Cyan": "Голубой",
+  "Could not remove all selected chapters": "Не удалось удалить все выбранные главы",
+  "Recently saved": "Недавно сохранённые",
+  "Largest first": "Сначала самые большие",
+  "Deselect all": "Снять выделение",
+  "Select finished": "Выбрать прочитанные",
+  "Delete ({n})": "Удалить ({n})",
+  "Select {title}": "Выбрать {title}",
+  "Delete selected chapters?": "Удалить выбранные главы?",
   "Delete all": "Удалить всё",
   "Delete files": "Удалить файлы",
   "Description": "Описание",
@@ -3755,7 +3763,7 @@
   "Main menu": "Главное меню",
   "Expand menu": "Развернуть меню",
   "Collapse menu": "Свернуть меню",
-  "Only the copies on this device. The chapters stay on the server.": "Только копии на этом устройстве. Главы остаются на сервере.",
+  "Only copies on this device will be deleted. Chapters no longer on the server cannot be downloaded again.": "Будут удалены только копии на этом устройстве. Главы, которых больше нет на сервере, нельзя будет скачать повторно.",
   "New list": "Новый список",
   "List created": "Список создан",
   "Could not create the list": "Не удалось создать список",

@@ -474,6 +474,25 @@ try {
       await page.keyboard.press('Space');
       await waitForDisclosure(true);
       ok('saved series starts collapsed and reopens with the keyboard after cancelling deletion');
+
+      const layout = () => page.$eval(card, series => [series, series.querySelector('li')].flatMap(el => {
+        const box = el.getBoundingClientRect();
+        return [Math.round(box.top + scrollY), box.height];
+      }));
+      const beforeSelect = await layout();
+      const select = await page.waitForSelector('[data-offline-select]');
+      await select.click();
+      await page.waitForSelector('[data-selection-toolbar]', { visible: true });
+      await waitForDisclosure(true);
+      const duringSelect = await layout();
+      await page.click(card + ' li label');
+      await page.waitForSelector(card + ' li input:checked');
+      await select.click();
+      await page.waitForSelector('[data-selection-toolbar]', { hidden: true });
+      await waitForDisclosure(true);
+      if (duringSelect.some((n, i) => n !== beforeSelect[i])) bad('selecting chapters moved the series or its rows');
+      else ok('Select keeps the expanded list in place and Done exits without deleting');
+
       const saved = await page.evaluate(() =>
         [...document.querySelectorAll('[data-offline-series-list] ul a[href*="/reader"]')].map((a) => a.getAttribute('href')));
       if (saved.length < 2) bad(`only ${saved.length} chapter(s) downloaded — cannot test the offline chapter list`);
@@ -657,6 +676,29 @@ try {
       // renders, and lists nothing, because every offline key missed.
       else if (!home.readerLinks) bad('the offline downloads screen listed no chapters — the identity was not restored');
       else ok(`a cold boot with no network opens the downloads (${home.readerLinks} chapter(s) listed)`);
+
+      // Confirm a single removal over the phone's floating navigation. Leave the rest for the reader check.
+      if (home.readerLinks >= 2) {
+        const viewport = page.viewport();
+        try {
+          await setViewportSettled(page, { ...viewport, width: 390, height: 844 });
+          const links = () => page.$$eval('[data-offline-series] ul a', rows => rows.map(row => row.href));
+          const [removed, ...kept] = await links();
+          await page.locator('[data-offline-series] h2 button').click();
+          await page.locator('[data-offline-select]').click();
+          await page.locator('[data-offline-series] li label').click();
+          await page.locator('[data-selection-toolbar] button.btn-key-danger').click();
+          await page.waitForSelector('[role="dialog"]', { visible: true });
+          await page.locator('::-p-aria(Delete[role="button"])').click();
+          await page.waitForSelector('[data-selection-toolbar]', { hidden: true });
+          await page.waitForFunction(href => ![...document.querySelectorAll('[data-offline-series] ul a')].some(a => a.href === href), {}, removed);
+          const after = await links();
+          if (after.length !== kept.length || after.some((href, i) => href !== kept[i])) bad('removing one saved chapter changed the others');
+          else ok('the phone toolbar removes only the selected copy while offline');
+        } finally {
+          await setViewportSettled(page, viewport);
+        }
+      }
 
       // 2. Cold boot straight into the reader, which is what a shared link or a resumed tab does.
       const href = await page.evaluate(() =>
