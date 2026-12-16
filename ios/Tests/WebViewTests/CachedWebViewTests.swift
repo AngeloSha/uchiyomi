@@ -176,7 +176,8 @@ final class CachedWebViewTests: XCTestCase {
         let first = try await cache.prepare(client: firstRemote) { _, _ in }
         try await cache.confirm(first)
         var remote = firstRemote
-        let model = ReaderModel(root: root, startupTimeout: 3_000_000_000, assetClient: { _ in remote })
+        // A healthy update must get the normal startup window even on a cold simulator.
+        let model = ReaderModel(root: root, assetClient: { _ in remote })
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         window.frame = scene.coordinateSpace.bounds
@@ -184,7 +185,7 @@ final class CachedWebViewTests: XCTestCase {
         window.makeKeyAndVisible()
         func waitForReader() async throws -> WKWebView {
             let web = try XCTUnwrap(model.webView)
-            try await waitFor(web, "document.body.innerText.includes('Offline fixture')")
+            try await waitFor(web, "document.body.innerText.includes('Offline fixture')", model: model)
             return web
         }
         defer { window.isHidden = true; window.rootViewController = nil; try? FileManager.default.removeItem(at: root) }
@@ -233,6 +234,8 @@ final class CachedWebViewTests: XCTestCase {
                 if try await cache.needsConfirmation() == false { break }
                 try await Task.sleep(nanoseconds: 50_000_000)
             }
+            let pending = try await cache.needsConfirmation()
+            XCTAssertFalse(pending, "The healthy update did not confirm startup")
             let loaded = try await cache.load()
             let updated = try XCTUnwrap(loaded)
             XCTAssertNotEqual(updated.manifest.buildId, first.manifest.buildId)
@@ -271,11 +274,12 @@ final class CachedWebViewTests: XCTestCase {
             }
             remote = try ExportFixture(directory: export, revision: "broken", broken: true)
             await model.choose(profile)
-            // The running model must recover itself after the bootstrap fails, without a manual action.
-            for _ in 0..<200 {
-                if model.status?.contains("previous version") == true { break }
-                try await Task.sleep(nanoseconds: 100_000_000)
-            }
+            // Allow the normal 30-second startup timeout plus time to reopen the saved reader.
+            let recovery = expectation(description: "Automatic rollback after a broken bootstrap")
+            let observation = model.$status.first { $0?.contains("previous version") == true }
+                .sink { _ in recovery.fulfill() }
+            defer { observation.cancel() }
+            await fulfillment(of: [recovery], timeout: 60)
             XCTAssertNil(model.error)
             XCTAssertTrue(model.status?.contains("previous version") == true)
             let recovered = try await cache.load()
@@ -522,8 +526,12 @@ final class CachedWebViewTests: XCTestCase {
         try await waitFor(web, "!window.__fixtureReloadMarker && document.readyState === 'complete' && (" + expression + ")")
     }
 
-    private func waitFor(_ web: WKWebView, _ expression: String) async throws {
+    private func waitFor(_ web: WKWebView, _ expression: String, model: ReaderModel? = nil) async throws {
         for _ in 0..<150 {
+            if let model, model.webView !== web {
+                NSLog("Reader replaced while waiting for: %@", expression)
+                throw ClientError.invalid("Reader replaced before the offline page loaded")
+            }
             if (try? await web.evaluateJavaScript(expression)) as? Bool == true { return }
             try await Task.sleep(nanoseconds: 200_000_000)
         }
