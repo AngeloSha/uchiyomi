@@ -92,7 +92,8 @@ import { busyFolders } from '../lib/bulkNewest';
 import { enqueueArchive, archiveBusy, archiveScanPending, archiveSeriesIds, archiveView, type EnqueueOutcome } from '../lib/archive';
 import { registerArchiveRoutes } from './archive';
 import { chooseReleases, groupsOf, releaseOrder } from '../lib/releases';
-import { effectivePrefsFor, readSeriesPrefs } from '../lib/scanlatorPrefs';
+import { effectivePrefsFor, prefsSchema, readSeriesPrefs } from '../lib/scanlatorPrefs';
+import type { StoredPrefs } from '../lib/releases';
 import { automaticChapterAllowedFor, automaticCopiesFor, copyToChapter, declaredLang, listingRows, replaceListing, sameRelease, seriesFollowsSource, type ListingCopy } from '../lib/seriesListing';
 import { languageRulesFor, type LanguageRules } from '../lib/copyLanguage';
 import { cleanSourceOrder } from '../lib/sourcePrefs';
@@ -1509,6 +1510,11 @@ export async function addSeriesFromSource(opts: {
    * checked that `of` is a series its viewer may open.
    */
   edition?: { of: string; lang?: string; ofLang?: string };
+  /**
+   * The series' own group prefs from the add dialog (#531): copies are chosen
+   * under them and the row keeps them. The caller checked the viewer may set them.
+   */
+  scanlatorPrefs?: StoredPrefs;
 }): Promise<AddResult> {
   const { source, sourceId, force, chapterCount, chapterFrom, autoUpdate } = opts;
   const src = source ? getSource(source) : null;
@@ -1735,12 +1741,12 @@ export async function addSeriesFromSource(opts: {
     }
   }
 
-  // One copy per chapter number, chosen under the GLOBAL preferences: the series row does not exist yet,
-  // so there is nothing per-series to merge, and patience is 0 because a person is waiting on this add.
-  // The blacklist has to apply here and not only in the sweep. The updater never replaces a chapter that
-  // is already on disk, so a blocked group's copy taken at add time -- the first row a source lists is as
-  // often the group nobody wanted as the one they did -- would be locked in for the life of the series.
-  const prefs = await effectivePrefsFor(null, 0);
+  // One copy per number, under the global prefs and the dialog's own (#531),
+  // patience 0 as a person is waiting. Blocks apply here too: the sweep never
+  // replaces a chapter on disk, so a blocked copy taken now is kept for good.
+  const prefs = await effectivePrefsFor(opts.scanlatorPrefs ?? null, 0);
+  // Stored by each of the four row writes below; NULL keeps the row's own.
+  const ownPrefs = opts.scanlatorPrefs ? JSON.stringify(opts.scanlatorPrefs) : null;
   const { releases: chosen } = chooseReleases(chapters, prefs);
   // The language this add states for the series (v0.52.0): the edition's; else what most of the chosen copies are in
   // -- MangaDex marks every chapter, and its English adapter falls back to Spanish for a title with no English -- in
@@ -1813,16 +1819,17 @@ export async function addSeriesFromSource(opts: {
       : scope.libraryId;
     const { id } = (await q<{ id: string }>(
       `INSERT INTO lib_series (id, source, title, summary, author, status, genres, web, folder, books_count, library_id, scanned_at,
-                               auto_update, source_id, source_series_id, chapter_floor, source_checked_at, source_chapters, source_missing, lang, age_rating, owner_user_id, is_private)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,now(),$11,$12,$13,$14,now(),$15,0,$16,$17,$18,$19)
+                               auto_update, source_id, source_series_id, chapter_floor, source_checked_at, source_chapters, source_missing, lang, age_rating, owner_user_id, is_private, scanlator_prefs)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,now(),$11,$12,$13,$14,now(),$15,0,$16,$17,$18,$19,$20::jsonb)
        ON CONFLICT (library_id, folder) DO UPDATE SET
          auto_update = EXCLUDED.auto_update, source_id = EXCLUDED.source_id, source_series_id = EXCLUDED.source_series_id,
          chapter_floor = EXCLUDED.chapter_floor, scanned_at = now(), deleted_at = NULL,
          source_checked_at = now(), source_chapters = EXCLUDED.source_chapters, source_missing = EXCLUDED.source_missing,
-         lang = COALESCE(lib_series.lang, EXCLUDED.lang), age_rating = GREATEST(lib_series.age_rating, EXCLUDED.age_rating)
+         lang = COALESCE(lib_series.lang, EXCLUDED.lang), age_rating = GREATEST(lib_series.age_rating, EXCLUDED.age_rating),
+         scanlator_prefs = COALESCE(EXCLUDED.scanlator_prefs, lib_series.scanlator_prefs)
        RETURNING id`,
       [newSeriesId(), src.name, title, meta.summary || null, meta.author ?? null, meta.status ?? null, meta.genres ?? [], meta.url ?? null,
-       folder, libraryId, autoUpdate !== false, source, sourceId, floor, chosen.length, stateLang, addedAgeRating, scope.ownerUserId, scope.visibility === 'private'],
+       folder, libraryId, autoUpdate !== false, source, sourceId, floor, chosen.length, stateLang, addedAgeRating, scope.ownerUserId, scope.visibility === 'private', ownPrefs],
     ))[0];
     const linked = await linkHere(id);
     await stampAddNumbering({ id }, source!, numbered.decision).catch((e) => console.warn(`[add] ${folder}: numbering not recorded: ${(e as Error)?.message || e}`));
@@ -1938,8 +1945,8 @@ export async function addSeriesFromSource(opts: {
     let heldArchive: AddResult['archive'];
     // The numbering before the routing, so no check can reach the row routed and not yet numbered.
     await stampAddNumbering({ folder }, source!, numbered.decision).catch((e) => console.warn(`[add] ${folder}: numbering not recorded: ${(e as Error)?.message || e}`));
-    await q('UPDATE lib_series SET auto_update = $1, source_id = $2, source_series_id = $3, chapter_floor = $5, lang = COALESCE(lang, $6), age_rating = GREATEST(age_rating, $7::int) WHERE folder = $4',
-      [autoUpdate !== false, source, sourceId, folder, floor, stateLang, addedAgeRating]).catch(() => {});
+    await q('UPDATE lib_series SET auto_update = $1, source_id = $2, source_series_id = $3, chapter_floor = $5, lang = COALESCE(lang, $6), age_rating = GREATEST(age_rating, $7::int), scanlator_prefs = COALESCE($8::jsonb, scanlator_prefs) WHERE folder = $4',
+      [autoUpdate !== false, source, sourceId, folder, floor, stateLang, addedAgeRating, ownPrefs]).catch(() => {});
     await learnDirection({ folder }, series?.readingDirection, 'source').catch(() => {});
     await learnTypeFromSource({ folder }, series);
     // The same call the run makes on its full selection, and for the same reason: these dates are the
@@ -1998,16 +2005,17 @@ export async function addSeriesFromSource(opts: {
       : scope.libraryId;
     const { id } = (await q<{ id: string }>(
       `INSERT INTO lib_series (id, source, title, summary, author, status, genres, web, folder, books_count, library_id, scanned_at,
-                               auto_update, source_id, source_series_id, chapter_floor, source_checked_at, source_chapters, source_missing, lang, age_rating, owner_user_id, is_private)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,now(),$11,$12,$13,$14,NULL,$15,$16,$17,$18,$19,$20)
+                               auto_update, source_id, source_series_id, chapter_floor, source_checked_at, source_chapters, source_missing, lang, age_rating, owner_user_id, is_private, scanlator_prefs)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,now(),$11,$12,$13,$14,NULL,$15,$16,$17,$18,$19,$20,$21::jsonb)
        ON CONFLICT (library_id, folder) DO UPDATE SET
          auto_update = EXCLUDED.auto_update, source_id = EXCLUDED.source_id, source_series_id = EXCLUDED.source_series_id,
          chapter_floor = EXCLUDED.chapter_floor, scanned_at = now(), deleted_at = NULL,
          source_checked_at = NULL, source_chapters = EXCLUDED.source_chapters, source_missing = EXCLUDED.source_missing,
-         lang = COALESCE(lib_series.lang, EXCLUDED.lang), age_rating = GREATEST(lib_series.age_rating, EXCLUDED.age_rating)
+         lang = COALESCE(lib_series.lang, EXCLUDED.lang), age_rating = GREATEST(lib_series.age_rating, EXCLUDED.age_rating),
+         scanlator_prefs = COALESCE(EXCLUDED.scanlator_prefs, lib_series.scanlator_prefs)
        RETURNING id`,
       [newSeriesId(), src.name, title, meta.summary || null, meta.author ?? null, meta.status ?? null, meta.genres ?? [], meta.url ?? null,
-       folder, libraryId, autoUpdate !== false, source, sourceId, floor, chosen.length, toFetch.length, stateLang, addedAgeRating, scope.ownerUserId, scope.visibility === 'private'],
+       folder, libraryId, autoUpdate !== false, source, sourceId, floor, chosen.length, toFetch.length, stateLang, addedAgeRating, scope.ownerUserId, scope.visibility === 'private', ownPrefs],
     ))[0];
     await linkHere(id);
     await stampAddNumbering({ id }, source!, numbered.decision).catch((e) => console.warn(`[add] ${folder}: numbering not recorded: ${(e as Error)?.message || e}`));
@@ -2146,8 +2154,8 @@ export async function addSeriesFromSource(opts: {
     await stampAddNumbering({ folder }, source!, numbered.decision).catch((e) => console.warn(`[add] ${folder}: numbering not recorded: ${(e as Error)?.message || e}`));
     // The floor the person's selection earns, computed above the "nothing left to fetch" branch so both
     // writers use the one expression -- and from `selected`, which is what was asked for.
-    await q('UPDATE lib_series SET auto_update = $1, source_id = $2, source_series_id = $3, chapter_floor = $5, lang = COALESCE(lang, $6), age_rating = GREATEST(age_rating, $7::int) WHERE folder = $4',
-      [autoUpdate !== false, source, sourceId, folder, floor, stateLang, addedAgeRating]).catch(() => {});
+    await q('UPDATE lib_series SET auto_update = $1, source_id = $2, source_series_id = $3, chapter_floor = $5, lang = COALESCE(lang, $6), age_rating = GREATEST(age_rating, $7::int), scanlator_prefs = COALESCE($8::jsonb, scanlator_prefs) WHERE folder = $4',
+      [autoUpdate !== false, source, sourceId, folder, floor, stateLang, addedAgeRating, ownPrefs]).catch(() => {});
     // Which way it reads, when the source can say (MangaDex: the original language). After persistScan, so
     // the row exists; below a ComicInfo that already said otherwise (lib/readingDirection.ts).
     await learnDirection({ folder }, series?.readingDirection, 'source').catch(() => {});
@@ -4205,6 +4213,9 @@ export default async function sourceRoutes(app: FastifyInstance) {
       groups: groupStats(chapters.map((c) => ({ number: c.number, groups: groupsOf(c), scanlator: c.scanlator, publishedAt: c.publishedAt, lang: c.lang, source })), []),
       versions,
       numbering,
+      // #531: the server-wide blocks, for the dialog's Prefer and Block. An
+      // admin's only, as the admin settings that hold them are.
+      ...(actsAsAdmin(req) ? { blockedOnServer: prefs.blocked } : {}),
     };
   });
 
@@ -4231,6 +4242,8 @@ export default async function sourceRoutes(app: FastifyInstance) {
       edition: z.object({
         of: z.string().min(1).max(64), lang: z.string().min(1).max(35).optional(), ofLang: z.string().min(1).max(35).optional(),
       }).optional(),
+      // #531: the series' own group prefs, the shape the series route stores.
+      scanlatorPrefs: prefsSchema.optional(),
     }).safeParse(req.body ?? {});
     if (!b.success) return reply.code(400).send({ error: 'bad_request' });
     const { source, sourceId, force, chapterCount, chapterFrom, autoUpdate } = b.data;
@@ -4247,6 +4260,10 @@ export default async function sourceRoutes(app: FastifyInstance) {
     // through exactly as if the switch had been off (no judgement, no carrier card). The dialog hides the
     // switch from members; this is the server's half of that.
     const alsoFollow = actsAsAdmin(req) ? b.data.alsoFollow : undefined;
+    // Group prefs are admin-only on the series route too, so a member's are
+    // dropped like alsoFollow. An empty choice keeps the row NULL (inherit).
+    const sp = actsAsAdmin(req) ? b.data.scanlatorPrefs : undefined;
+    const scanlatorPrefs = sp && (sp.priority.length || sp.blocked.length || sp.patienceDays !== null) ? sp : undefined;
     // canDownload is now checked for the whole plugin in the preHandler above, including this route.
     if (!sourceAllowedFor(getSource(source), vc(req).maxAgeRating)) return denySource(reply);
     // `wait: false` -- answer once the decision is made and download afterwards. Everything that decides
@@ -4273,6 +4290,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
       numbering: b.data.numbering,
       ...(b.data.archive ? { archive: { by: userIdOf(req), ctx: vc(req) } } : {}),
       ...(b.data.edition ? { edition: b.data.edition } : {}),
+      ...(scanlatorPrefs ? { scanlatorPrefs } : {}),
     });
     if (!r.ok) {
       // ⚠️ The duplicate answer names a series the caller may not be allowed to open: the check behind it

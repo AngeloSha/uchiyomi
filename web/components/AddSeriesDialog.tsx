@@ -31,6 +31,7 @@ import { extensionSettingsHref } from '@/lib/sourcePrefs';
 import { baseOf, codeLabel, editionLangPreset, languageChoices, openingLanguage } from '@/lib/editions';
 import { MANGADEX_LANGUAGES_HREF } from '@/lib/mangadexLangs';
 import { ContentScopePicker, useContentScope } from '@/components/ContentScopePicker';
+import { addPrefsBody, fitsPrefs, hasGroup, NO_GROUP_PREFS, rankOf, toggleBlock, togglePrefer, type AddGroupPrefs } from '@/lib/addGroupPrefs';
 import type { ContentVisibility } from '@/lib/contentScope';
 
 export interface Provider {
@@ -65,6 +66,8 @@ interface Detail {
   numbering?: DetailNumbering;
   /** Rows the source listed that the add will not take (no chapter number, and not a gallery it can number). */
   unnumbered?: number;
+  /** The server-wide blocked groups (#531); an admin's only. */
+  blockedOnServer?: string[];
 }
 interface Job extends JobCardNotes {
   folder: string; title: string; total: number; done: number; status: string;
@@ -236,6 +239,13 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
   const [flippedFor, setFlippedFor] = useState<string | null>(null);
   const pickKey = picked ? `${picked.source}\u0000${picked.sourceId}` : '';
   const flipNumbering = !!pickKey && flippedFor === pickKey;
+  // Prefer and Block on the Translated by rows (#531), held for the pick they were
+  // set on: another source lists other groups, so Change starts from none.
+  const [groupPrefsFor, setGroupPrefsFor] = useState<{ key: string; prefs: AddGroupPrefs } | null>(null);
+  const groupPrefs = groupPrefsFor?.key === pickKey ? groupPrefsFor.prefs : NO_GROUP_PREFS;
+  const setGroupPrefs = (prefs: AddGroupPrefs) => setGroupPrefsFor({ key: pickKey, prefs });
+  // Whether the add carried a choice: one already in the library keeps its own.
+  const [sentPrefs, setSentPrefs] = useState(false);
   const { isAdmin } = useAuth();
   const [adding, setAdding] = useState(false);
   // The duplicate prompt: the server's sentence, and the id of the copy it found -- present only when the
@@ -452,6 +462,7 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
     // `auto` unless the person flipped the switch: the server's own decision stands (lib/numbering.ts addNumbering).
     // Reintroduce by dropping `numbering` here: "Keep the source's numbers" is shown and ignored.
     const numbering = view?.send ?? 'auto';
+    const prefsBody = mayFollow ? addPrefsBody(groupPrefs) : {};
     try {
       const r = await api<AddAnswer>('/api/sources/add', {
         expectedOwnerId: contentScope.ownerId,
@@ -459,6 +470,8 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
           source: picked.source, sourceId: picked.sourceId, chapterCount, chapterFrom, autoUpdate, force, alsoFollow: alsoFollowBody, numbering,
           ...(!edSeed ? { visibility: contentScope.visibility } : {}),
           ...(archiving ? { archive: true } : {}), ...(editionBody ? { edition: editionBody } : {}),
+          // Admin-only as on the series page; the server drops a member's.
+          ...prefsBody,
         },
         // The client has never set a timeout anywhere, so the only bound was the proxy's 120s -- which
         // turned a slow-but-working add into "Add failed. Try another source." while the download carried
@@ -471,6 +484,7 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
       // so the server mints a carrier card for it exactly as it does for a nothing-yet add. "Already in
       // your library" answers with none of the three and the server does nothing with the candidates.
       setSentFollow(alsoFollowBody && (r.started || r.nothing || r.alreadyHere) ? alsoFollowBody.length : 0);
+      setSentPrefs('scanlatorPrefs' in prefsBody);
       setDone(r);
       onAdded(r);
     } catch (e: any) {
@@ -593,6 +607,11 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
                 : done.chapters > 0 ? fetchingLabel(done.chapters)
                 : tr('Already in your library')}
             </p>
+            {/* #531: an add of a series already here leaves its group preferences
+                as they were, so the choice made above is not silently lost. */}
+            {sentPrefs && !fresh && done.chapters === 0 && (
+              <p className="mt-1 text-[11px] text-fog-500" data-prefs-kept>{tr('Translation groups are ranked in Sources & translations')}</p>
+            )}
           </div>
           {done.chapters > 0 && !done.nothing && (
             <>
@@ -799,9 +818,9 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
                   : tr('{n} entries with no chapter number will not be added', { n: detail.unnumbered })}
               </p>
             )}
-            {/* The series page's Translated by section, compressed to what fits a dialog: the five busiest
-                groups and their rhythm, so "is this being translated" is answered before the add, not after.
-                No controls -- there is no series to set preferences on yet. */}
+            {/* The series page's Translated by, compressed: the five busiest groups and
+                their rhythm, with its Prefer and Block for an admin (#531). They ride
+                on the add, so the first download already follows them. */}
             {!!detail.groups?.length && (
               <div className="mt-1.5">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-fog-500">{tr('Translated by')}</p>
@@ -813,6 +832,9 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
                   // or when the last release was.
                   const weeks = weeksOf(g);
                   const status = activityStatus(g, detail.status);
+                  const rank = rankOf(groupPrefs, g.name);
+                  const serverBlocked = hasGroup(detail.blockedOnServer ?? [], g.name);
+                  const blocked = serverBlocked || hasGroup(groupPrefs.blocked, g.name);
                   return (
                     // ⚠️ No `truncate` here, and the rhythm on its own line. The column is ~290 px even on a
                     // desktop, and one truncated line cut exactly the words this block exists for: "quiet
@@ -822,8 +844,26 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
                     <div key={g.name} className="mt-0.5 text-[11px] text-fog-500">
                       <p className="flex flex-wrap items-center gap-x-1.5 break-words">
                         <GroupAvatar name={g.name} size={16} />
-                        <span className="text-fog-300" title={g.name}>{g.name}</span>
+                        <span className={blocked ? 'text-fog-500 line-through' : 'text-fog-300'} title={g.name}>{g.name}</span>
                         <span>· {g.releases === 1 ? tr('1 release') : tr('{n} releases', { n: g.releases })}</span>
+                        {/* As the series page's: a server-wide block cannot be preferred
+                            past. A name the server would refuse (prefsSchema) gets none. */}
+                        {mayFollow && fitsPrefs(g.name) && (
+                          <span className="ms-auto flex shrink-0 items-center gap-1" data-add-group-prefs>
+                            <button type="button" onClick={() => setGroupPrefs(togglePrefer(groupPrefs, g.name))} disabled={adding || serverBlocked}
+                              aria-pressed={rank >= 0}
+                              className={`chip px-2 py-0.5 text-[10px] disabled:opacity-40 ${rank >= 0 ? 'chip-active' : ''}`}>
+                              {rank >= 0 ? `#${rank + 1}` : tr('Prefer')}
+                            </button>
+                            {serverBlocked
+                              ? <span className="text-[10px] text-fog-600">{tr('blocked on server')}</span>
+                              : <button type="button" onClick={() => setGroupPrefs(toggleBlock(groupPrefs, g.name))} disabled={adding}
+                                  aria-pressed={blocked}
+                                  className={`chip px-2 py-0.5 text-[10px] disabled:opacity-40 ${blocked ? 'border-rose-500/40 text-rose-300' : ''}`}>
+                                  {blocked ? tr('Blocked') : tr('Block')}
+                                </button>}
+                          </span>
+                        )}
                       </p>
                       {weeks ? (
                         <p className="mt-0.5"><ActivityDots weeks={weeks} status={status} label={cadence || g.name} /></p>

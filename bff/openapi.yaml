@@ -4785,6 +4785,12 @@ paths:
                     items:
                       $ref: "#/components/schemas/GroupStat"
                   versions: { type: integer, description: Numbers the source lists in more than one copy. }
+                  blockedOnServer:
+                    type: array
+                    items: { type: string }
+                    description: >-
+                      Since #531, admins only: the server-wide blocked groups, so the add dialog shows them as
+                      blocked on the server and does not offer Prefer for them. Absent for any other role.
         "401":
           description: Not authenticated
         "403":
@@ -5071,6 +5077,16 @@ paths:
                     of: { type: string, maxLength: 64 }
                     lang: { type: string, maxLength: 35, description: A BCP-47 code (`es-419`) or MangaDex's spelling (`es-la`). }
                     ofLang: { type: string, maxLength: 35 }
+                scanlatorPrefs:
+                  allOf:
+                    - $ref: "#/components/schemas/ScanlatorPrefs"
+                  description: >-
+                    Since #531: the new series' own release preferences, set in the add dialog. The copies the add
+                    fetches are chosen under them merged over the server-wide ones (the rules of PATCH
+                    /api/admin/series/{id}), and the series row stores them, so the sweep follows them too. ADMINS
+                    ONLY, as that route is: for any other role the field is dropped before the add. A value with no
+                    priority, no blocked group and a null patienceDays is no choice: the row keeps inheriting.
+                    Ignored for a title already in the library, whose own preferences stay as they are.
       security:
         - bearer: []
       responses:

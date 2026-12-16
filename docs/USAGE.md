@@ -2163,7 +2163,12 @@ translated once per language and kept, so reading it again costs nothing.
   nothing in those weeks, the same sentence as the series page: *quiet — no release in {n} days* when the
   cadence rule calls the group quiet, otherwise *last release {ago}*) — and *{n} chapters have more than one
   version*, from the chapter list it already fetched to count them. Sources that name no groups show nothing
-  there.
+  there. Admins get **Prefer** and **Block** on each of those rows, as under *Translated by* on the series page:
+  preferred groups rank in the order you tap them (*#1*, *#2*…), tapping again drops one, and preferring a
+  blocked group unblocks it. They become the series' own group preferences, so the first download already
+  takes the preferred group's copies and never a blocked one, and auto-update keeps following them. Change
+  them later in *Sources & translations*. Picking another source with **Change** starts over, since it lists
+  its own groups.
 - **Unnumbered galleries:** an extension may list a gallery as one chapter without a chapter number. It is
   treated as chapter 1; a single entry numbered 0 stays chapter 0. If an NSFW extension lists two or more parts
   and none of them has a number — or every one carries the number 0 — they are added numbered from 1 in posting
