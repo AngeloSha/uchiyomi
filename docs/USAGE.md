@@ -4135,9 +4135,10 @@ the count before deleting copies from this device. Tap **Done** to return to rea
 
 Under **Profile → Settings → This device → Remove finished chapters**, choose **After reading**,
 **After 24 hours** or **After 7 days** to clear copies automatically. The default is **Never**.
-This applies to chapters finished after you enable it, for this account on this device. The app
-waits until you leave the reader and can check that progress has synced and the server still
-has the chapter. Offline copies stay available until then.
+This applies to chapters you finish after enabling it for this account on this device. Uchiyomi
+waits until you leave the reader in every tab and progress syncs. It also checks that the server
+still has the same version of the chapter. If it can't verify the file or coordinate with other
+tabs, the saved copy stays available for manual removal.
 
 A partial chapter is saved offline with the same page positions as the server copy. Its placeholder page
 and retry caption remain visible offline, so a missing page is never mistaken for a shorter,

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
 import { PALETTE_EVENT } from '@/lib/palette';
-import { watchOfflineCleanup } from '@/lib/offlineManagement';
+import { holdOfflineReader, watchOfflineCleanup } from '@/lib/offlineManagement';
 import { runSmartOffline } from '@/lib/offlineSync';
 import { HostNavigation } from './HostNavigation';
 import { useHostNavigationActive } from '@/lib/hostNavigation/chrome';
@@ -73,6 +73,14 @@ function OfflineBanner({ name }: { name: string }) {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   return <><HostNavigation /><AppShellContent>{children}</AppShellContent></>;
+}
+
+// Acquire the shared lock before the first IndexedDB read. If another tab has
+// already started removing a chapter, the reader will see the committed result.
+function ReaderSession({ owner, children }: { owner: string; children: React.ReactNode }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => holdOfflineReader(owner, () => setReady(true)), [owner]);
+  return ready ? children : null;
 }
 
 function AppShellContent({ children }: { children: React.ReactNode }) {
@@ -163,6 +171,7 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
   // Reachable for `offline` as well as `authed`: a downloaded chapter is the whole point of opening the app
   // with no network, and everything the reader needs is already in IndexedDB.
   const immersive = path.startsWith('/reader');
+  if (immersive && user && !isDesktop()) return <ReaderSession key={user.id} owner={user.id}>{children}</ReaderSession>;
   if (immersive) return <>{children}</>;
 
   // Offline, only the downloads are real. Everything else is built from the server.

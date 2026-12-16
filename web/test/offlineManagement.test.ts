@@ -4,7 +4,7 @@ import test, { beforeEach, after, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { setCurrentUser } from '../lib/api';
 import { listDownloads, removeSavedCopies, type OfflineChapter } from '../lib/downloads';
-import { savedSeries, removalPolicy, setRemovalPolicy, removeFinishedWhenSynced } from '../lib/offlineManagement';
+import { holdOfflineReader, savedSeries, removalPolicy, setRemovalPolicy, removeFinishedWhenSynced } from '../lib/offlineManagement';
 
 const owner = 'reader';
 const values = new Map<string, string>();
@@ -202,6 +202,48 @@ test('automatic removal keeps unversioned copies and chapters with a different p
   await store({ ...done, pageCount: 2, pages: [...done.pages, { ...done.pages[0], number: 2 }] });
   assert.equal(await removeFinishedWhenSynced(owner, new AbortController().signal, at), 0);
   assert.deepEqual(deleted, []);
+});
+
+test('cleanup skips open readers for this account and retries after the last one closes', async t => {
+  const deleted = server(t);
+  setRemovalPolicy(owner, 'leave');
+  const at = removalPolicy(owner).since + 1;
+  await store(copy('done', { lastPageAt: at, lastCompleted: true }));
+  const run = () => removeFinishedWhenSynced(owner, new AbortController().signal, at);
+  async function openReader(account: string) {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const close = holdOfflineReader(account, resolve);
+    t.after(close);
+    await promise;
+    return close;
+  }
+  await openReader('other');
+  const first = await openReader(owner);
+  const second = await openReader(owner);
+  assert.equal(await run(), 0);
+  first();
+  assert.equal(await run(), 0);
+  assert.deepEqual(deleted, []);
+  assert.equal((await listDownloads(owner)).length, 1);
+  second();
+  assert.equal(await run(), 1);
+  assert.deepEqual(deleted, ['/api/downloads/done']);
+});
+
+test('without Web Locks automatic cleanup leaves saved chapters available for manual removal', async t => {
+  const deleted = server(t);
+  setRemovalPolicy(owner, 'leave');
+  const at = removalPolicy(owner).since + 1;
+  const done = copy('done', { lastPageAt: at, lastCompleted: true });
+  await store(done);
+  t.mock.getter(navigator, 'locks', () => undefined);
+  const ready = t.mock.fn();
+  const close = holdOfflineReader(owner, ready);
+  assert.equal(ready.mock.callCount(), 1);
+  close();
+  assert.equal(await removeFinishedWhenSynced(owner, new AbortController().signal, at), 0);
+  assert.deepEqual(deleted, []);
+  assert.equal(await removeSavedCopies(owner, [done]), 1);
 });
 
 test('cleanup respects the delay and a preference change during a server check', async t => {

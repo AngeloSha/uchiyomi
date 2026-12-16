@@ -52,6 +52,26 @@ export function setRemovalPolicy(owner: string, retention: Retention) {
   window.dispatchEvent(new Event(changed));
 }
 
+// The reader can keep several chapters open as it scrolls. Protect the account's
+// copies until it unmounts, even in a hidden tab or with the network disconnected.
+const readerLock = (owner: string) => 'uchiyomi.offline-reader.' + owner;
+
+export function holdOfflineReader(owner: string, ready: () => void) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  if (!navigator.locks) ready();
+  else void navigator.locks.request(readerLock(owner), { mode: 'shared', signal }, () => {
+    if (signal.aborted) return;
+    const closed = new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+    ready();
+    return closed;
+  }).catch(() => {
+    // A browser that disallows locks must still be able to read downloads.
+    if (!signal.aborted) ready();
+  });
+  return () => controller.abort();
+}
+
 // A fresh catalogue can still say READY after the archive disappears. The page route
 // checks the file on disk and its version before looking in the image cache. HEAD
 // bypasses the service worker and checks the saved archive without fetching the image.
@@ -72,7 +92,7 @@ async function stillOnServer(chapter: OfflineChapter, signal: AbortSignal, now: 
 
 export async function removeFinishedWhenSynced(owner: string, signal: AbortSignal, now = Date.now()) {
   const { retention, since } = removalPolicy(owner);
-  if (retention === 'off' || getCurrentUser() !== owner || !serverReachableHint() || signal.aborted) return 0;
+  if (retention === 'off' || !navigator.locks || getCurrentUser() !== owner || !serverReachableHint() || signal.aborted) return 0;
   const due = (await listDownloads(owner)).filter(c => c.lastCompleted && c.lastPageAt != null &&
     c.lastPageAt >= Math.max(since, c.savedAt) && now - c.lastPageAt >= delay[retention]);
   let removed = 0;
@@ -102,9 +122,15 @@ export async function removeFinishedWhenSynced(owner: string, signal: AbortSigna
     for (const chapter of chapters) {
       if (signal.aborted || getCurrentUser() !== owner) return removed;
       if (available.get(chapter.bookId) !== chapter.pageCount || !await stillOnServer(chapter, signal, now)) continue;
-      const policy = removalPolicy(owner);
-      if (signal.aborted || policy.since !== since || policy.retention !== retention) return removed;
-      removed += await removeSavedCopies(owner, [chapter], signal);
+      // Never make a reader wait for the network. If a reader opened during the
+      // checks, skip this pass instead of queuing deletion on a stale answer.
+      const count = await navigator.locks.request(readerLock(owner), { ifAvailable: true }, lock => {
+        const policy = removalPolicy(owner);
+        if (!lock || signal.aborted || policy.since !== since || policy.retention !== retention) return null;
+        return removeSavedCopies(owner, [chapter], signal);
+      });
+      if (count === null) return removed;
+      removed += count;
     }
   }
   return removed;
