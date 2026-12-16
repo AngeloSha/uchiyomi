@@ -39,7 +39,7 @@ function copy(bookId: string, details: Partial<OfflineChapter> = {}): OfflineCha
     key: (details.userId ?? owner) + ':' + bookId, userId: owner, bookId,
     seriesId: 'series', seriesTitle: 'Series', number: '1', title: 'Book',
     savedAt: 100, totalBytes: 4, sizeMeasured: true, pageCount: 1,
-    pages: [{ number: 1, width: 4, height: 5 }], ...details,
+    pages: [{ number: 1, width: 4, height: 5, contentVersion: 'saved-version' }], ...details,
   };
 }
 
@@ -53,10 +53,13 @@ async function store(...copies: OfflineChapter[]) {
   } finally { db.close(); }
 }
 
-function server(t: TestContext, afterCheck?: () => void) {
+const image = () => new Response(null, { headers: { 'Content-Type': 'image/png' } });
+
+function server(t: TestContext, afterCheck?: () => void, probe: (url: URL, init: RequestInit) => Response = image) {
   const deleted: string[] = [];
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if (init?.method === 'HEAD') return probe(new URL(url, 'https://yomi.test'), init);
     if (init?.method === 'DELETE') {
       deleted.push(url.split('?')[0]);
       return Response.json({});
@@ -148,6 +151,57 @@ test('cleanup only removes new, fully synced finishes still available on the ser
     assert.equal(await db.count('pages'), 12);
     assert.equal(await db.count('outbox'), 2);
   } finally { db.close(); }
+});
+
+test('a READY catalogue row cannot replace a live check of the saved file version', async t => {
+  setRemovalPolicy(owner, 'leave');
+  const at = removalPolicy(owner).since + 1;
+  const done = copy('done', { lastPageAt: at, lastCompleted: true });
+  const requests: [URL, RequestInit][] = [];
+  let respond = image;
+  const deleted = server(t, undefined, (url, init) => {
+    requests.push([url, init]);
+    return respond();
+  });
+  const run = () => removeFinishedWhenSynced(owner, new AbortController().signal, at + requests.length);
+  await store(done);
+  for (const result of [
+    () => new Response(null, { status: 404 }),
+    () => new Response(null, { status: 409 }),
+    () => new Response(null, { headers: { 'Content-Type': 'text/html' } }),
+    () => { throw new TypeError('Network unavailable'); },
+  ]) {
+    respond = result;
+    assert.equal(await run(), 0);
+  }
+  assert.equal(requests.length, 4);
+  for (const [url, init] of requests) {
+    assert.equal(url.pathname, '/img/books/done/page/1');
+    assert.equal(url.searchParams.get('cv'), 'saved-version');
+    assert.ok(url.searchParams.has('offlineCleanup'));
+    assert.equal(new Headers(init.headers).get('Cache-Control'), 'no-store');
+  }
+  assert.deepEqual(deleted, []);
+  const db = await openDB('yomi-offline');
+  try {
+    assert.equal(await db.count('chapters'), 1);
+    assert.equal(await db.count('pages'), 1);
+  } finally { db.close(); }
+  respond = image;
+  assert.equal(await run(), 1);
+  assert.deepEqual(deleted, ['/api/downloads/done']);
+});
+
+test('automatic removal keeps unversioned copies and chapters with a different page count', async t => {
+  setRemovalPolicy(owner, 'leave');
+  const at = removalPolicy(owner).since + 1;
+  const done = copy('done', { lastPageAt: at, lastCompleted: true });
+  const deleted = server(t);
+  await store({ ...done, pages: [{ ...done.pages[0], contentVersion: undefined }] });
+  assert.equal(await removeFinishedWhenSynced(owner, new AbortController().signal, at), 0);
+  await store({ ...done, pageCount: 2, pages: [...done.pages, { ...done.pages[0], number: 2 }] });
+  assert.equal(await removeFinishedWhenSynced(owner, new AbortController().signal, at), 0);
+  assert.deepEqual(deleted, []);
 });
 
 test('cleanup respects the delay and a preference change during a server check', async t => {

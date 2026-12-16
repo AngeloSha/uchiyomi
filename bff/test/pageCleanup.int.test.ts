@@ -94,6 +94,27 @@ test('offline manifests carry chapter order and only the requesting account’s 
   assert.equal(theirs.json().readProgress, undefined);
 });
 
+test('offline cleanup checks the saved page version even with a warm image cache and a stale catalogue', { skip }, async () => {
+  const manifest = await app.inject({ method: 'GET', url: `/api/books/${A}/download-manifest`, headers: member });
+  assert.equal(manifest.statusCode, 200, manifest.body);
+  const page = manifest.json().pages.at(-1);
+  assert.match(page.url, /\?cv=/);
+  const probe = () => app.inject({ method: 'HEAD', url: `${page.url}&offlineCleanup=1`, headers: member });
+  const ready = await probe();
+  assert.equal(ready.statusCode, 200);
+  assert.equal(ready.headers['content-type'], 'image/png');
+
+  const changed = new AdmZip(await readFile(physical()));
+  changed.addFile('004.png', png);
+  await writeFile(physical(), changed.toBuffer());
+  assert.equal((await probe()).statusCode, 409, 'the saved version must still match');
+
+  await rm(physical());
+  const list = await app.inject({ method: 'GET', url: `/api/series/${S}/books`, headers: member });
+  assert.ok(list.json().content.some((book: { id: string }) => book.id === A), 'the scan has not caught up');
+  assert.equal((await probe()).statusCode, 404, 'the cached page cannot stand in for a missing file');
+});
+
 test('physical previews/edits and source rule changes require an admin', { skip }, async () => {
   assert.equal((await get('page-cleanup', A, {})).statusCode, 401);
   assert.equal((await get('page-cleanup', A, member)).statusCode, 403);

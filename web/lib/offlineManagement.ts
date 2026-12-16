@@ -1,4 +1,4 @@
-import { api, getCurrentUser } from './api';
+import { api, apiResponse, getCurrentUser, img } from './api';
 import { listDownloads, removeSavedCopies, type OfflineChapter } from './downloads';
 import { fetchAllBooks } from './seriesBooks';
 import { serverReachableHint } from './desktop';
@@ -52,6 +52,24 @@ export function setRemovalPolicy(owner: string, retention: Retention) {
   window.dispatchEvent(new Event(changed));
 }
 
+// A fresh catalogue can still say READY after the archive disappears. The page route
+// checks the file on disk and its version before looking in the image cache. HEAD
+// bypasses the service worker and checks the saved archive without fetching the image.
+async function stillOnServer(chapter: OfflineChapter, signal: AbortSignal, now: number) {
+  const last = chapter.pages.at(-1);
+  const version = last?.contentVersion;
+  if (!version || last.number !== chapter.pageCount || chapter.pages.some(p => p.contentVersion !== version)) return false;
+  try {
+    const url = img.page(chapter.bookId, last.number, undefined, version);
+    const response = await apiResponse(url + '&offlineCleanup=' + now, {
+      method: 'HEAD', expectedOwnerId: chapter.userId, signal, headers: { 'Cache-Control': 'no-store' },
+    });
+    return response.status === 200 && !response.redirected && response.headers.get('content-type')?.startsWith('image/');
+  } catch {
+    return false;
+  }
+}
+
 export async function removeFinishedWhenSynced(owner: string, signal: AbortSignal, now = Date.now()) {
   const { retention, since } = removalPolicy(owner);
   if (retention === 'off' || getCurrentUser() !== owner || !serverReachableHint() || signal.aborted) return 0;
@@ -74,16 +92,20 @@ export async function removeFinishedWhenSynced(owner: string, signal: AbortSigna
       continue;
     }
     // A reread keeps the completed flag. Match the server's chapter cleanup rule.
-    const available = new Set(books.content.filter(book => {
+    const available = new Map(books.content.filter(book => {
       const pages = book.media?.pagesCount;
       const progress = book.readProgress;
       if (book.pruned || book.missingPages?.length || (book.media?.status && book.media.status !== 'READY')) return false;
       return book.seriesId === id && pages > 0 && progress?.completed &&
         (pages <= 1 || progress.page >= pages - 1);
-    }).map(book => book.id));
-    const policy = removalPolicy(owner);
-    if (signal.aborted || policy.since !== since || policy.retention !== retention) break;
-    removed += await removeSavedCopies(owner, chapters.filter(c => available.has(c.bookId)), signal);
+    }).map(book => [book.id, book.media.pagesCount]));
+    for (const chapter of chapters) {
+      if (signal.aborted || getCurrentUser() !== owner) return removed;
+      if (available.get(chapter.bookId) !== chapter.pageCount || !await stillOnServer(chapter, signal, now)) continue;
+      const policy = removalPolicy(owner);
+      if (signal.aborted || policy.since !== since || policy.retention !== retention) return removed;
+      removed += await removeSavedCopies(owner, [chapter], signal);
+    }
   }
   return removed;
 }
