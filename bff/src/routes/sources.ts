@@ -1745,7 +1745,9 @@ export async function addSeriesFromSource(opts: {
   // patience 0 as a person is waiting. Blocks apply here too: the sweep never
   // replaces a chapter on disk, so a blocked copy taken now is kept for good.
   const prefs = await effectivePrefsFor(opts.scanlatorPrefs ?? null, 0);
-  // Stored by each of the four row writes below; NULL keeps the row's own.
+  // ⚠️ Stored by each of the four row writes below; NULL keeps the row's own. A
+  // write that leaves scanlator_prefs out fetches under the choice and then forgets
+  // it, so the sweep goes back to the server's groups.
   const ownPrefs = opts.scanlatorPrefs ? JSON.stringify(opts.scanlatorPrefs) : null;
   const { releases: chosen } = chooseReleases(chapters, prefs);
   // The language this add states for the series (v0.52.0): the edition's; else what most of the chosen copies are in
@@ -4260,8 +4262,9 @@ export default async function sourceRoutes(app: FastifyInstance) {
     // through exactly as if the switch had been off (no judgement, no carrier card). The dialog hides the
     // switch from members; this is the server's half of that.
     const alsoFollow = actsAsAdmin(req) ? b.data.alsoFollow : undefined;
-    // Group prefs are admin-only on the series route too, so a member's are
-    // dropped like alsoFollow. An empty choice keeps the row NULL (inherit).
+    // ⚠️ Group prefs are admin-only on the series route too, so a member's are
+    // dropped like alsoFollow: passing b.data.scanlatorPrefs through unchecked lets
+    // a member set a shared series' groups. An empty choice keeps the row NULL (inherit).
     const sp = actsAsAdmin(req) ? b.data.scanlatorPrefs : undefined;
     const scanlatorPrefs = sp && (sp.priority.length || sp.blocked.length || sp.patienceDays !== null) ? sp : undefined;
     // canDownload is now checked for the whole plugin in the preHandler above, including this route.
