@@ -1097,6 +1097,17 @@ on (Admin → Settings). The engine runs on the server itself, and pages never l
   the newest request goes first, one page at a time. `GET /api/books/:id/translations?lang=` answers `{available,
   problem, pages, failed, pending}`, where `pages` maps each translated page to its stamp. Both are **404** for a
   chapter the account cannot open; the POST is **409** `translate_off` while the feature is off.
+- **Translate ahead** (#519). `POST /api/series/:id/translations {lang, books, text?}` queues up to 25 chapters of the
+  series (book ids, in the order to translate them) behind every reader's request, into the same stored translations
+  the reader reads. Only pages not translated yet are queued; the answer counts `queued`, `already` (nothing left to
+  translate), `skipped` (not this series', or not visible) and `full` (over the server's 60 waiting chapters; **429**
+  `queue_full` when none fit). `GET /api/series/:id/translations?lang=` answers `{available, problem, chapters}`, each
+  chapter still waiting with `pages`, `done`, `waiting` and `mine`. `DELETE /api/series/:id/translations?lang=`
+  cancels the account's own (an admin's: everyone's) and answers `cancelled`; the page in work is finished.
+- **Also translate text outside speech bubbles** (#519, opt-in). `text=all` on the routes above (a query parameter on
+  GET and DELETE, a body field on POST), and `tx=all` on the picture, reads pages with fainter text kept, captions
+  and contents pages translated and short text outside bubbles set too. Those translations are stored apart from the
+  default ones, so neither mode is ever served the other's page.
 - **The pictures.** `GET /img/lib/books/:id/page/:n?tl=<lang>&tv=<stamp>` (and `/img/books/...`) is the page drawn in
   that language, cached like any page. A page that is not translated yet is the original with `Cache-Control:
   no-store`.
@@ -1221,6 +1232,8 @@ POST   /api/series/:id/listing-progress
 DELETE /api/series/:id/listing-progress
 GET    /api/translate             GET    /api/books/:id/translations
 POST   /api/books/:id/translations
+GET    /api/series/:id/translations  POST   /api/series/:id/translations
+DELETE /api/series/:id/translations
 ```
 
 **Related works and More like this** (since v0.61.0). `GET /api/series/:id/related` answers `{lookups, content:

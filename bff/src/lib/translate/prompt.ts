@@ -27,8 +27,14 @@ export interface PageContext {
   previous: Name[];
 }
 
-/** The fixed part, the same for every page in one target language (llama.cpp keeps it cached between pages). */
-export function systemPrompt(target: string): string {
+/**
+ * The fixed part, the same for every page in one target language (llama.cpp keeps it cached between pages).
+ *
+ * `all` (#519, "Also translate text outside speech bubbles"): an artbook's captions and a contents page were blanked as
+ * noise -- a list of titles with page numbers reads like the "page numbers" the default line tells the model to drop.
+ * With the option on, that text is translated and a number stays a number; only stray letters and watermarks are blanked.
+ */
+export function systemPrompt(target: string, all = false): string {
   const t = targetName(target);
   const latin = LATIN.has(target.toLowerCase()) || LATIN.has(target.toLowerCase().split(/[-_]/)[0]);
   return [
@@ -40,7 +46,11 @@ export function systemPrompt(target: string): string {
     'Keep Japanese honorifics such as -san, -chan and senpai, also where a Korean or Chinese edition of a Japanese comic',
     'spells them out (짱 / 酱 = -chan, 씨 / 桑 = -san, 군 / 君 = -kun, 선배 / 前辈 = senpai): they are not part of the name.',
     `Sound effects become short ${t} sound effects. Write speech the way people talk, in the tone of the scene.`,
-    'A bubble that is only OCR noise (stray letters, page numbers, watermarks, site names) becomes an empty string.',
+    ...(all ? [
+      'Not every text is in a speech bubble: titles, captions, descriptions, signs and tables of contents are translated too,',
+      'and the numbers in them (chapter and page numbers) stay as they are.',
+      'A text that is only OCR noise (stray letters, watermarks, site names) becomes an empty string.',
+    ] : ['A bubble that is only OCR noise (stray letters, page numbers, watermarks, site names) becomes an empty string.']),
     'In "names", list each character or place name on this page with the spelling you used.',
   ].join('\n');
 }

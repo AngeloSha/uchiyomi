@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ja",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4867
+    "strings": 4882
   },
   "1 check found something": "1 件のチェックで問題を検出",
   "1 member": "メンバー 1 人",
@@ -4870,5 +4870,20 @@
   "Every language is switched off and new extensions leave it off. Then switch on the languages you read. Series stay readable, but stop updating until their language is shown again.": "すべての言語がオフになり、新しい拡張機能でもオフのままになります。そのあと、読む言語をオンにしてください。シリーズは読めますが、その言語を再表示するまで更新されません。",
   "Hid every language — {n} sources off": "すべての言語を非表示にしました — {n} 件のソースをオフ",
   "Could not hide every language": "すべての言語を非表示にできませんでした",
-  "Hid every language — 1 source off": "すべての言語を非表示にしました — 1 件のソースをオフ"
+  "Hid every language — 1 source off": "すべての言語を非表示にしました — 1 件のソースをオフ",
+  "Also translate text outside speech bubbles": "吹き出しの外のテキストも翻訳する",
+  "For artbooks, captions and contents pages: fainter and shorter text is read too, sound effects included. Pages are translated again in this mode.": "画集、キャプション、目次向け：薄い文字や短い文字も読み取ります（効果音を含む）。このモードではページをあらためて翻訳します。",
+  "1 chapter queued for translation": "1 話を翻訳キューに追加しました",
+  "{n} chapters queued for translation": "{n} 話を翻訳キューに追加しました",
+  "Already translated": "翻訳済み",
+  "The translation queue is full. The rest was not queued.": "翻訳キューがいっぱいです。残りは追加されませんでした。",
+  "The translation queue is full. Try again later.": "翻訳キューがいっぱいです。あとでもう一度お試しください。",
+  "Could not queue the translation.": "翻訳をキューに追加できませんでした。",
+  "Could not cancel the translation.": "翻訳をキャンセルできませんでした。",
+  "Translating 1 chapter ahead": "1 話を先に翻訳中",
+  "Translating {n} chapters ahead": "{n} 話を先に翻訳中",
+  "Translate next unread chapters": "次の未読の話を翻訳",
+  "Translate": "翻訳",
+  "The server translates them in the background, after anything being read now, so they open translated.": "サーバーがバックグラウンドで、いま読まれているものの後に翻訳するので、開いたときには翻訳済みです。",
+  "Translate ahead": "先に翻訳"
 }

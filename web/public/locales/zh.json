@@ -2,7 +2,7 @@
   "_meta": {
     "language": "zh",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4867
+    "strings": 4882
   },
   "1 check found something": "1 项检查发现问题",
   "1 member": "1 位成员",
@@ -4870,5 +4870,20 @@
   "Every language is switched off and new extensions leave it off. Then switch on the languages you read. Series stay readable, but stop updating until their language is shown again.": "所有语言都会关闭，新扩展也保持关闭。然后打开你阅读的语言。系列仍可阅读，但在重新显示其语言之前不会更新。",
   "Hid every language — {n} sources off": "已隐藏所有语言 — 已关闭 {n} 个来源",
   "Could not hide every language": "无法隐藏所有语言",
-  "Hid every language — 1 source off": "已隐藏所有语言 — 已关闭 1 个来源"
+  "Hid every language — 1 source off": "已隐藏所有语言 — 已关闭 1 个来源",
+  "Also translate text outside speech bubbles": "也翻译对话框外的文字",
+  "For artbooks, captions and contents pages: fainter and shorter text is read too, sound effects included. Pages are translated again in this mode.": "适用于画集、说明文字和目录：更淡、更短的文字也会被识别，包括拟声词。此模式下页面会重新翻译。",
+  "1 chapter queued for translation": "已将 1 章加入翻译队列",
+  "{n} chapters queued for translation": "已将 {n} 章加入翻译队列",
+  "Already translated": "已翻译",
+  "The translation queue is full. The rest was not queued.": "翻译队列已满，其余未加入队列。",
+  "The translation queue is full. Try again later.": "翻译队列已满，请稍后再试。",
+  "Could not queue the translation.": "无法将翻译加入队列。",
+  "Could not cancel the translation.": "无法取消翻译。",
+  "Translating 1 chapter ahead": "正在提前翻译 1 章",
+  "Translating {n} chapters ahead": "正在提前翻译 {n} 章",
+  "Translate next unread chapters": "翻译接下来的未读章节",
+  "Translate": "翻译",
+  "The server translates them in the background, after anything being read now, so they open translated.": "服务器会在后台翻译它们，排在正在阅读的内容之后，打开时就已翻译好。",
+  "Translate ahead": "提前翻译"
 }

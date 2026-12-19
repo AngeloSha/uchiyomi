@@ -259,6 +259,11 @@ export interface SeriesPrefs {
   spreadShift?: boolean;
   /** Translated pages (v0.85.0, lib/readerTranslate.ts): this title's pages in the reader's language, remembered per title. */
   translate?: boolean;
+  /**
+   * #519, opt-in: "Also translate text outside speech bubbles" for this title -- captions, an artbook's names, a contents
+   * page, short text the default leaves as drawn. Its translations are the server's other set (`text=all`).
+   */
+  translateAll?: boolean;
   pagedDirection?: ReaderPrefs['pagedDirection'];
   /**
    * The direction above was CHOSEN for this title in the reader, rather than copied into its memory along

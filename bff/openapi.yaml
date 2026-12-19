@@ -127,6 +127,23 @@ components:
         Named UCHIYOMI-SESSION rather than KOMGA-SESSION so a real Komga on the same host does not
         overwrite it in the phone's cookie jar. POST /auth/logout clears it from a browser too.
   schemas:
+    TranslateAhead:
+      type: object
+      description: A series' chapters waiting to be translated ahead (#519).
+      properties:
+        available: { type: boolean }
+        problem: { type: [string, "null"] }
+        chapters:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              number: { type: [number, "null"] }
+              pages: { type: integer }
+              done: { type: integer }
+              waiting: { type: integer }
+              mine: { type: boolean }
     BlockGroupsBody:
       type: object
       required: [groups]
@@ -7435,6 +7452,15 @@ paths:
           description: The reader's language, e.g. `en` or `pt-BR`.
           schema:
             type: string
+        - name: text
+          in: query
+          required: false
+          description: >-
+            Since #519: `all` for the translations made with "Also translate text outside speech bubbles" (an opt-in,
+            stored apart from the default ones).
+          schema:
+            type: string
+            enum: [all]
       security:
         - bearer: []
       responses:
@@ -7496,6 +7522,12 @@ paths:
                   type: integer
                   minimum: 1
                   default: 1
+                text:
+                  type: string
+                  enum: [all]
+                  description: >-
+                    Since #519: `all` reads the page with "Also translate text outside speech bubbles" (fainter text
+                    kept, captions and contents pages translated, short text outside bubbles set too), stored apart.
       security:
         - bearer: []
       responses:
@@ -7509,6 +7541,170 @@ paths:
           description: Not found, or not visible to this account
         "409":
           description: Translated pages are off (translate_off)
+  /api/series/{id}/translations:
+    get:
+      tags:
+        - library
+      summary: A series' chapters waiting to be translated ahead (since #519).
+      operationId: getApiSeriesIdTranslations
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: lang
+          in: query
+          required: true
+          description: The reader's language, e.g. `en` or `pt-BR`.
+          schema:
+            type: string
+        - name: text
+          in: query
+          required: false
+          description: >-
+            Since #519: `all` for the translations made with "Also translate text outside speech bubbles" (an opt-in,
+            stored apart from the default ones).
+          schema:
+            type: string
+            enum: [all]
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: >-
+            `chapters` lists each chapter of the series still waiting to be translated ahead into `lang`, by number:
+            its `pages`, how many are `done`, how many are still `waiting` (the one in work counted), and `mine`
+            (whether this account may cancel it: the one who asked, or an admin). Chapters the account cannot open
+            are left out. `available` false: translated pages are off.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TranslateAhead"
+        "400":
+          description: lang is not a language code
+        "401":
+          description: Not authenticated
+        "404":
+          description: Not found, or not visible to this account
+    post:
+      tags:
+        - library
+      summary: Translate chapters of a series ahead of time (since #519).
+      operationId: postApiSeriesIdTranslations
+      description: >-
+        Queues the named chapters of this series for translation into `lang`, in the order given, behind every
+        reader's request: the same one page at a time and the same stored translations the reader uses, so a
+        chapter opened later shows its pages translated at once. Only pages not translated yet are queued; a
+        chapter with none is counted in `already`. A chapter that is not this series', or that the account cannot
+        open, is counted in `skipped`. At most 60 chapters wait to be translated ahead on the server at once; the
+        ones over that are counted in `full`. Nothing is ever translated ahead without this request.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lang, books]
+              properties:
+                lang:
+                  type: string
+                books:
+                  type: array
+                  minItems: 1
+                  maxItems: 25
+                  items:
+                    type: string
+                  description: Chapter (book) ids of this series, in the order to translate them.
+                text:
+                  type: string
+                  enum: [all]
+                  description: Since #519, `all` for "Also translate text outside speech bubbles".
+      security:
+        - bearer: []
+      responses:
+        "202":
+          description: Queued; the series' status as GET answers it, with `queued`, `already`, `full` and `skipped` counts.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/TranslateAhead"
+                  - type: object
+                    properties:
+                      queued:
+                        type: integer
+                      already:
+                        type: integer
+                      full:
+                        type: integer
+                      skipped:
+                        type: integer
+        "400":
+          description: Bad lang, or books missing, empty or longer than 25
+        "401":
+          description: Not authenticated
+        "404":
+          description: Not found, or not visible to this account
+        "409":
+          description: Translated pages are off (translate_off)
+        "429":
+          description: Nothing could be queued, the translate-ahead queue is full (queue_full)
+    delete:
+      tags:
+        - library
+      summary: Cancel a series' translate-ahead chapters (since #519).
+      operationId: deleteApiSeriesIdTranslations
+      description: >-
+        Cancels this account's translate-ahead chapters of the series in `lang` (an admin's cancels everyone's). The
+        page being translated at that moment is finished and kept; nothing after it starts. Pages already translated
+        stay.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: lang
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: text
+          in: query
+          required: false
+          description: >-
+            Since #519: `all` for the translations made with "Also translate text outside speech bubbles" (an opt-in,
+            stored apart from the default ones).
+          schema:
+            type: string
+            enum: [all]
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The series' status as GET answers it, with `cancelled`, the number of chapters cancelled.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/TranslateAhead"
+                  - type: object
+                    properties:
+                      cancelled:
+                        type: integer
+        "400":
+          description: lang is not a language code
+        "401":
+          description: Not authenticated
+        "404":
+          description: Not found, or not visible to this account
   /api/books/{id}/download-manifest:
     get:
       tags:
@@ -7731,6 +7927,15 @@ paths:
           description: The translation's stamp from GET /api/books/{id}/translations. Only a cache-buster; the server ignores it.
           schema:
             type: string
+        - name: tx
+          in: query
+          required: false
+          description: >-
+            Since #519: `all` serves the translation made with "Also translate text outside speech bubbles" (its own
+            stored translations); anything else, or none, the default one.
+          schema:
+            type: string
+            enum: [all]
       security:
         - imgCookie: []
         - bearer: []
@@ -7957,6 +8162,15 @@ paths:
           description: The translation's stamp from GET /api/books/{id}/translations. Only a cache-buster; the server ignores it.
           schema:
             type: string
+        - name: tx
+          in: query
+          required: false
+          description: >-
+            Since #519: `all` serves the translation made with "Also translate text outside speech bubbles" (its own
+            stored translations); anything else, or none, the default one.
+          schema:
+            type: string
+            enum: [all]
       security:
         - imgCookie: []
         - bearer: []

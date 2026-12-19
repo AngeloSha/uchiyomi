@@ -2037,6 +2037,27 @@ that series. Pages are translated into your language (the one Uchiyomi is in for
 are on. A page shows translated once it is done, and as it was until then, so you can start reading straight away.
 While it works, the top bar says *Translating… 12/40*. The next chapter follows when this one is done.
 
+**Translating ahead.** You can have chapters translated before you open them, so they read translated from the first
+page. On the series page, a chapter's **⋯** menu has **Translate ahead**; **Select** has **Translate** for the chapters
+you pick (up to 25 at a time); and **More → Translate next unread chapters** asks how many (1, 3, 5 or 10) of the unread
+chapters after the last one you read. The server translates them in the background, one page at a time and only after
+whatever anyone is reading at that moment, so it never slows a reader down. Pages already translated are not done again.
+A band above the chapter list says *Translating 3 chapters ahead* with the pages done so far, and **Cancel** stops the
+ones you asked for (an admin can stop anyone's); the page being translated when you press it is finished and kept. At
+most 60 chapters wait on a server at once. Asking also turns **Translate pages** on for the series, so the chapters open
+translated. Nothing is ever translated ahead unless someone asks, and a server restart forgets what was still waiting
+(what was translated stays).
+
+**Text outside speech bubbles.** Under **Translate pages** in the reader's settings, **Also translate text outside speech
+bubbles** (off by default, remembered per series) is for artbooks, captions, title pages and tables of contents. By
+default the server keeps only text it reads with confidence, tells the translator that page numbers and stray marks are
+noise, and leaves a few characters outside a bubble as drawn, because they are usually a sound effect. That also drops
+an artbook's short caption or a character's name, a contents page, and now and then a short bubble whose outline is
+broken or open at the panel's edge. With the option on, fainter text is read too, titles, captions and contents pages
+are translated (their numbers kept), and short text outside bubbles is replaced as well, sound effects included. Pages
+are translated again in this mode and kept apart from the default translations, so switching back costs nothing. The
+*Translate next unread chapters* dialog has the same choice.
+
 **How it works.** The server reads the text of each speech bubble, then translates the page's bubbles together, told the
 lines before them and the names it has met in the series, so a character keeps one name. It writes each translation
 into its bubble, in the bubble's own shape and colour. Sound effects drawn on the art are left as they are. A page is
