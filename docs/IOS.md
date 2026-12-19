@@ -97,7 +97,11 @@ On a full launch or server selection, the app checks the manifest. Changed asset
 
 ## Native privacy and uploads
 
-The native HTTP cache is disabled. The gateway preserves the server's `Vary: *`, `Cache-Control: private, no-store` and `X-Uchiyomi-Private` headers. Native mode avoids service-worker registration/cache barriers/background-sync hints, while retaining foreground owner-scoped progress and v0.107's account-transition document replacement. Normal browser/PWA behavior remains unchanged.
+The upstream URLSession cache is disabled. The gateway sends `Cache-Control: no-store` by default and preserves the server's `Vary: *`, `Cache-Control: private, no-store` and `X-Uchiyomi-Private` headers. Native mode avoids service-worker registration/cache barriers/background-sync hints, while retaining foreground owner-scoped progress and v0.107's account-transition document replacement. Normal browser/PWA behavior remains unchanged.
+
+WebKit can reuse standard 400px series thumbnails at their existing URLs when the server gives them a private cache lifetime. Covers marked `X-Uchiyomi-Private`, `no-store` or `Vary: *` keep their cache restrictions. The gateway leaves chapter pages and full-size posters uncached. WebKit manages storage and eviction independently of downloaded chapters.
+
+Accounts on the same server profile share this thumbnail cache. A fresh cache hit can display an earlier cover without asking the server again, including after an account or permission change. Each server profile has its own WebKit store.
 
 The loopback gateway accepts only the profile's host/origin and an HttpOnly capability cookie. Redirects are refused; gateway cookies and forwarded headers never reach another server. Request framing is parsed incrementally. Password/TOTP and other bounded JSON bodies stay in memory and are never spooled. Only library-upload fixed-length or chunked bodies use mode-0600 files inside an owned private upload directory and a file stream, instead of whole-upload RAM buffering. Failed/cancelled/expired connections remove their spool. Startup reaps marked, unlocked upload sessions left by a terminated app; file locks preserve uploads belonging to another active profile/process. A free-space reserve protects the device's database. Uploads allow up to 16 GiB plus multipart framing; ordinary request bodies allow 32 MiB. The upstream server still enforces its own smaller configured limits, content validation and account/library scope.
 

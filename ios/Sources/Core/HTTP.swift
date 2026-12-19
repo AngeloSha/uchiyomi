@@ -256,6 +256,21 @@ struct HTTPResponse {
     var body = Data()
     var stream: HTTPBodyStream?
     var headLength: Int64?
+    private(set) var cacheableCover = false
+
+    // WebKit manages the server's private cache lifetime for ordinary 400px series art.
+    // Keep the gateway's no-store default for posters, chapter pages and all other traffic.
+    mutating func applyCoverCachePolicy(for request: HTTPRequest) {
+        guard status == 200, headers["Content-Type"] == "image/webp",
+              headers["X-Uchiyomi-Private"] == nil, headers["Vary"]?.contains("*") != true,
+              headers["Content-Range"] == nil, request.method == "GET", request.body.isEmpty, request.bodyFile == nil,
+              request.headers["authorization"] == nil, request.headers["range"] == nil, request.headers["if-range"] == nil,
+              request.headers["cache-control"]?.lowercased().contains("no-store") != true,
+              request.target.range(of: #"^/img/series/[A-Za-z0-9_-]+/thumb\?v=2(?:&av=[0-9]+)?(?:&cb=[0-9]+)?$"#, options: .regularExpression) != nil,
+              headers["Cache-Control"]?.range(of: #"^private, *max-age=[1-9][0-9]*(?:, *stale-while-revalidate=[0-9]+)?$"#, options: .regularExpression) != nil
+        else { return }
+        cacheableCover = true
+    }
 
     static func message(_ status: Int, _ text: String) -> HTTPResponse {
         HTTPResponse(status: status, headers: ["Content-Type": "application/json"], body: (try? JSONSerialization.data(withJSONObject: ["error": text])) ?? Data())
@@ -268,7 +283,8 @@ struct HTTPResponse {
         if stream != nil && !headOnly { text += "Transfer-Encoding: chunked\r\n" }
         else { text += "Content-Length: \(headOnly ? headLength ?? Int64(body.count) : Int64(body.count))\r\n" }
         let upstreamCache = headers.first { $0.key.lowercased() == "cache-control" }?.value ?? ""
-        let cache = upstreamCache.lowercased().split(separator: ",").contains { $0.trimmingCharacters(in: .whitespaces) == "no-store" }
+        let noStore = upstreamCache.lowercased().split(separator: ",").contains { $0.trimmingCharacters(in: .whitespaces) == "no-store" }
+        let cache = (noStore || (cacheableCover && !headOnly))
             && !upstreamCache.contains("\r") && !upstreamCache.contains("\n") ? upstreamCache : "no-store"
         text += "Connection: close\r\nCache-Control: \(cache)\r\n\r\n"
         return Data(text.utf8)

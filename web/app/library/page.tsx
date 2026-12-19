@@ -303,7 +303,11 @@ function LibraryInner() {
     } catch { toast(tr('Could not pick a series'), 'error'); }
   };
 
+  // The query can return the same series IDs. Give failed covers a fresh attempt
+  // immediately, even if the library scan takes a while or is rate limited.
+  const [coverRefresh, setCoverRefresh] = useState(0);
   const onRefresh = async () => {
+    setCoverRefresh(n => n + 1);
     await triggerRefresh();
     await new Promise((r) => setTimeout(r, 1500));
     qc.invalidateQueries({ queryKey: ['library'] });
@@ -760,11 +764,11 @@ function LibraryInner() {
             ))
           : items.map((s, i) => (layout === 'list'
             ? <SeriesRow key={s.id} series={s} eager={i < 12} note={sortValue(s, active.key)}
-                selectable={selecting} selected={picked.has(s.id)} onToggle={(e) => togglePick(s.id, e)} />
+                selectable={selecting} selected={picked.has(s.id)} onToggle={(e) => togglePick(s.id, e)} coverRefresh={coverRefresh} />
             // v0.58.0: under the title, the value the shelf is sorted by ("★ 84", "312K readers", "★ 4/5"), for the five
             // orders whose answer is not on the card already; nothing for the four older ones.
             : <SeriesTile key={s.id} series={s} eager={i < 12} note={sortValue(s, active.key)} compact={layout === 'compact'}
-                selectable={selecting} selected={picked.has(s.id)} onToggle={(e) => togglePick(s.id, e)} />
+                selectable={selecting} selected={picked.has(s.id)} onToggle={(e) => togglePick(s.id, e)} coverRefresh={coverRefresh} />
             ))}
       </div>
 

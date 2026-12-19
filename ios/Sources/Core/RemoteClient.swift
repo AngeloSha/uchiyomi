@@ -372,7 +372,11 @@ final class RemoteClient {
                    count != http.expectedContentLength { throw ClientError.invalid("The chapter transfer ended early.") }
                 if !chunk.isEmpty { try await send(chunk) }
             }
-            return HTTPResponse(status: http.statusCode, headers: responseHeaders(http), stream: stream)
+            var reply = HTTPResponse(status: http.statusCode, headers: responseHeaders(http), stream: stream)
+            if http.value(forHTTPHeaderField: "Set-Cookie") == nil {
+                reply.applyCoverCachePolicy(for: request)
+            }
+            return reply
         } catch {
             // A transport failure must never look like a 401: the frontend retains its offline identity.
             return .message(503, "server_unavailable")

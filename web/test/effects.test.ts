@@ -295,7 +295,7 @@ test('every consumer honours the switch', () => {
   assert.match(code(read('components/cards.tsx')), /if \(!enabled\(\) \|\| effectsReduced\(\)\) return;/, 'cards still tilt under Reduce effects');
   const ui = code(read('components/ui.tsx'));
   assert.match(ui, /const reduced = useReduceEffects\(\);/, 'Img does not read the switch');
-  assert.match(ui, /\$\{reduced\s*\? \(loaded \? 'opacity-100' : 'opacity-0'\)\s*: `transition-all duration-700 ease-out \$\{loaded \? 'scale-100 opacity-100 blur-none' : 'scale-105 opacity-0 blur-md'\}`\}/,
+  assert.match(ui, /\$\{reduced \|\| state === 'instant'\s*\? \(loaded \? 'opacity-100' : 'opacity-0'\)\s*: `transition-all duration-700 ease-out \$\{loaded \? 'scale-100 opacity-100 blur-none' : 'scale-105 opacity-0 blur-md'\}`\}/,
     'covers still sharpen in under Reduce effects (or lost the sharpen-in by default)');
   // The notices (v0.49.0) slide up from the bottom edge; under the switch a card simply appears. Reintroduce
   // `initial={{ opacity: 0, y: 16 }}` on NoticeCard: "components/Toast.tsx still animates in" fails.
