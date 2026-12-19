@@ -354,6 +354,12 @@ the lower of the two shares. At most as many sources as **Other sources per seri
 given; a follower this path wrote has no author and reads `auto: true` on the series' sources. The results are not in the
 add's answer: they land on the series' job card (below), which a `none` add gets minted for the purpose.
 
+The body may also carry `scanlatorPrefs: {priority, blocked, patienceDays}` (#531), the new series' own release
+preferences as the add dialog's Prefer and Block set them. The add chooses the copies it fetches under them, merged
+over the server-wide ones exactly as `PATCH /api/admin/series/:id` merges them, and stores them on the series row so
+the sweep keeps following them. **Admins only**, as that route is: a member's are dropped before the add. A value
+with nothing in it is no choice, and the series keeps inheriting. A title already in the library keeps its own.
+
 One response is deliberately gone: the **429** `blocked` for a source refusing downloads. That can only be
 known after the download is attempted, so it now arrives as a failed job carrying its reason. This is also
 strictly better than before, where the 429 came back only after the whole chapter attempt had burned its
