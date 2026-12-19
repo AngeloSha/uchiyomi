@@ -171,8 +171,11 @@ function DeviceDownloads({ user, status }: Pick<ReturnType<typeof useAuth>, 'use
           <span data-offline-summary>{items.length === 1 ? tr('1 chapter') : tr('{n} chapters', { n: items.length })}
             {items.length > 0 && totalBytes != null && <> · {bytes(totalBytes)}</>}</span>
           {!online && <span className="inline-flex items-center gap-1 text-accent"><IcWifiOff width={13} height={13} /> {tr('offline')}</span>}
-          {items.length > 0 && !selecting && (
-            <button onClick={() => setAsking({ copies: items })} className="btn-key btn-key-danger ms-auto">
+          {/* ⚠️ Hidden while selecting, but its space is kept: unmounting it shrinks the header and every saved series
+              under it jumps up the moment Select is pressed (e2e "selecting chapters moved the series or its rows"). */}
+          {items.length > 0 && (
+            <button onClick={() => setAsking({ copies: items })} disabled={selecting} aria-hidden={selecting || undefined}
+              tabIndex={selecting ? -1 : undefined} className={`btn-key btn-key-danger ms-auto${selecting ? ' invisible' : ''}`}>
               <IcTrash width={13} height={13} />{tr('Delete all')}</button>
           )}
         </div>
