@@ -1,5 +1,42 @@
 # Changelog
 
+## v0.112.0 — 2026-12-19
+
+**Pick groups while adding a series, manage saved chapters properly, sign in on iPhone with Password AutoFill, and big libraries scan whole again.**
+
+### Library
+
+- The Add to library dialog sets a series' preferred and blocked groups before the first download ([#532](https://github.com/AngeloSha/uchiyomi/pull/532), **alekc**, for [#531](https://github.com/AngeloSha/uchiyomi/issues/531)).
+- A folder of thousands of chapters is indexed again: a scan writes a folder's chapters in batches, where a series of about 6,000 chapters went past Postgres's parameter limit and was skipped on every scan ([#509](https://github.com/AngeloSha/uchiyomi/issues/509)).
+- A bracketed number in a file name (a year, a scan tag like `(1r0n)`, a version like `(v2)`) is no longer read as the chapter, so `Series v002 (2003) (Digital) (1r0n).cbz` is volume 2 ([#514](https://github.com/AngeloSha/uchiyomi/pull/514), **Baine**). As always, only files a scan meets for the first time are read by the new rule.
+
+### Offline
+
+- Saved chapters are easier to read and manage: chapters by series in reading order, a Continue shortcut, selecting several to delete, and an opt-in **Remove finished chapters** (off by default). Before removing a copy, the server is asked whether the chapter is still there, and a chapter open in another tab is never removed ([#529](https://github.com/AngeloSha/uchiyomi/pull/529), **nVitius**).
+
+### Sources
+
+- The source preview's chapter list shows when each chapter came out, when the source dates it ([#528](https://github.com/AngeloSha/uchiyomi/pull/528), **alekc**).
+- Admin → Sources → Languages has **Hide all**, so every language can be switched off in one step before switching on the ones you read ([#527](https://github.com/AngeloSha/uchiyomi/issues/527)).
+
+### Admin
+
+- The 18+ filter takes up to 500 genres. The 61st was refused with a bare "Could not save" ([#534](https://github.com/AngeloSha/uchiyomi/issues/534)).
+- `PRIVATE_LIBRARIES=off` turns private libraries off for the whole server: every private choice is hidden and new private copies are refused, while existing ones stay readable ([#517](https://github.com/AngeloSha/uchiyomi/pull/517), **Baine**).
+
+### iPhone and iPad
+
+- The app signs in on the selected server with Password AutoFill, through a one-time code tied to the app ([#518](https://github.com/AngeloSha/uchiyomi/pull/518), **nVitius**). On the web, the sign-in button no longer stays greyed out when a password manager fills the form.
+
+### Fixes
+
+- Behind a Cloudflare Tunnel the app no longer drops into offline mode: an empty POST with no Content-Type reaches the server ([#526](https://github.com/AngeloSha/uchiyomi/pull/526), **alekc**, for [#525](https://github.com/AngeloSha/uchiyomi/issues/525)).
+- Dependency updates for the server, the web app and the desktop app, including framer-motion 15 and puppeteer 26.
+
+### Upgrading
+
+- Nothing to do: pull and restart. The database gains one table for the iPhone sign-in codes.
+
 ## v0.111.1 — 2026-12-08
 
 **Keiyoushi extensions install again.** The extension engine now converts extensions built with R8, such as the Keiyoushi Runtime, into code Java accepts. Before, they failed at install with `java.lang.VerifyError`.
