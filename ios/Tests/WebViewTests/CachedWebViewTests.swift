@@ -48,7 +48,7 @@ final class CachedWebViewTests: XCTestCase {
         try await waitFor(web, "document.documentElement.hasAttribute('data-host-navigation')")
         let state = try XCTUnwrap(model.navigation)
         XCTAssertEqual(state.auth, .offline)
-        XCTAssertEqual(state.items.filter(\.enabled).map(\.id), [.offline])
+        XCTAssertEqual(state.items.filter(\.enabled).map(\.id), [.home, .library, .offline])
         XCTAssertEqual(state.appearance?.accent, "#7c5cff")
         XCTAssertEqual(state.appearance?.muted, "#9292a3", "Inactive glyphs match Sidebar's fog-400")
         XCTAssertEqual(state.appearance?.selection.count, 9, "Selection preserves the web background alpha")
@@ -138,10 +138,11 @@ final class CachedWebViewTests: XCTestCase {
             try await gateway.start()
             web = try await NativeWebView.make(profile: profile, policy: gateway.policy)
             mount(web!)
-            // Cold launches enter through Home. The real frontend must reach downloads
-            // itself when the upstream is unavailable and the saved identity is valid.
+            // Cold Home renders the saved collection without contacting the server.
             web!.load(URLRequest(url: profile.localOrigin))
-            try await waitFor(web!, "location.pathname === '/downloads/' && document.body.innerText.includes('Offline fixture')")
+            try await waitFor(web!, "location.pathname === '/' && !!document.querySelector('[data-offline-home]') && document.body.innerText.includes('Offline fixture')")
+            web!.load(URLRequest(url: URL(string: profile.localOrigin.absoluteString + "/library/?device=1")!))
+            try await waitFor(web!, "location.pathname === '/library/' && new URL(location.href).searchParams.get('device') === '1' && document.body.innerText.includes('Offline fixture')")
             let registrations = try await web!.callAsyncJavaScript("return (await navigator.serviceWorker.getRegistrations()).length", arguments: [:], in: nil, contentWorld: .page) as? Int
             XCTAssertEqual(registrations, 0, "The native host registered a service worker")
             // Both reader routes/chunks have never been visited. The upstream port refuses connections.

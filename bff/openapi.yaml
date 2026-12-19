@@ -127,6 +127,19 @@ components:
         Named UCHIYOMI-SESSION rather than KOMGA-SESSION so a real Komga on the same host does not
         overwrite it in the phone's cookie jar. POST /auth/logout clears it from a browser too.
   schemas:
+    OfflineSeriesMetadata:
+      type: object
+      description: Locally browsable series details and the viewer's Library preferences at download time.
+      properties:
+        author: { type: string }
+        status: { type: string }
+        summary: { type: string }
+        genres: { type: array, items: { type: string } }
+        publisher: { type: string }
+        ageRating: { type: [integer, "null"] }
+        adult: { type: boolean, description: Hidden in Library when Show 18+ is off. }
+        adultHiding: { type: boolean, description: The server enables the 18+ switch. }
+        adultConfigured: { type: boolean, description: This viewer can reveal hidden titles. }
     BlockGroupsBody:
       type: object
       required: [groups]
@@ -7538,6 +7551,7 @@ paths:
                   bookId: { type: string }
                   seriesId: { type: string }
                   seriesTitle: { type: string }
+                  seriesMetadata: { $ref: '#/components/schemas/OfflineSeriesMetadata' }
                   title: { type: string }
                   number: {}
                   numberSort: { type: number, description: Reading order independent of the display number. }
@@ -7549,6 +7563,9 @@ paths:
                       page: { type: integer, minimum: 0 }
                       completed: { type: boolean }
                       lastModified: { type: string, format: date-time }
+                  scanlator: { type: string }
+                  releaseDate: { type: string }
+                  chapterTitle: { type: string }
                   pageCount: { type: integer }
                   readingDirection: { type: string }
                   mediaType: { type: [string, "null"] }
@@ -7610,6 +7627,44 @@ paths:
           description: OK
         "400":
           description: Malformed body or parameter
+        "401":
+          description: Not authenticated
+  /api/downloads/series-metadata:
+    post:
+      tags: [downloads]
+      summary: Refresh the viewer's saved series details and Library visibility flags.
+      operationId: postApiDownloadsSeriesMetadata
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [seriesIds]
+              properties:
+                seriesIds: { type: array, minItems: 1, maxItems: 100, items: { type: string, minLength: 1, maxLength: 128 } }
+      responses:
+        "200":
+          description: Missing and inaccessible series are omitted. Each visible series appears once.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [series]
+                properties:
+                  series:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: '#/components/schemas/OfflineSeriesMetadata'
+                        - type: object
+                          required: [seriesId]
+                          properties:
+                            seriesId: { type: string }
+        "400":
+          description: Invalid or oversized ID batch
         "401":
           description: Not authenticated
   /api/downloads/{bookId}:

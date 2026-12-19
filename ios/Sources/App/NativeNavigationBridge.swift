@@ -70,7 +70,7 @@ final class NativeNavigationBridge: NSObject, WKScriptMessageHandler {
         const navigationDocument = crypto.randomUUID();
         const navigationListeners = new Set();
         const navigation = Object.freeze({
-          version: 2, documentID: navigationDocument,
+          version: 2, documentID: navigationDocument, offlineHome: true, offlineLibrary: true,
           send: message => window.webkit.messageHandlers.navigation.postMessage({document: navigationDocument, message}),
           subscribe: receive => { navigationListeners.add(receive); return () => navigationListeners.delete(receive); },
           deliver: (documentID, message) => {

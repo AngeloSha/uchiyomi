@@ -12,6 +12,7 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
+import { serverReachableHint } from './desktop';
 import { fetchAllBooks } from './seriesBooks';
 import type { Series } from './types';
 
@@ -44,7 +45,7 @@ export function usePrefetchSeriesOnClick(enabled: boolean): void {
     if (!enabled) return;
     const on = (e: MouseEvent) => {
       const id = seriesClicked(e, location.origin);
-      if (!id) return;
+      if (!id || !serverReachableHint()) return;
       // Fresh answers are kept as they are (the client's 30 s staleTime), so a series opened twice asks once.
       void qc.prefetchQuery(seriesQuery(id));
       void qc.prefetchQuery(seriesBooksQuery(id));

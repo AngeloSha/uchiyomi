@@ -42,6 +42,6 @@ test('the address moves in place, never through the router, so crossing into a c
   // `router.replace` asks for the route again and loads the whole page when it cannot use the answer: after a deploy, every
   // open reader reloaded at its next chapter, and the chapter before was gone from the track. Reintroduce it: this test and
   // walk263 "crossing into the next chapter never reloads the page" fail.
-  assert.match(src, /window\.history\.replaceState\(null, '', `\/reader\/\?book=\$\{readingChapterId\}`\);/);
+  assert.match(src, /window\.history\.replaceState\(null, '', `\/reader\/\?book=\$\{readingChapterId\}\$\{readerSource\}`\);/);
   assert.doesNotMatch(src, /router\.(replace|push)\(`\/reader\/\?book=\$\{readingChapterId\}/);
 });

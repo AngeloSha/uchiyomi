@@ -24,6 +24,6 @@ test('the series page shows the notice to an admin, above the chapter list, and 
   // Reintroduce by dropping `isAdmin &&`: a member gets a key that answers 403.
   assert.match(page, /\{isAdmin && <LanguageNotice notice=\{versionsData\?\.otherLanguage\} busy=\{acting \|\| !!started\} onFetch=\{\(ids\) => void refetchMany\(ids\)\} \/>\}/);
   const chapters = page.slice(page.indexOf('const Chapters = ('));
-  assert.ok(chapters.indexOf('<LanguageNotice') >= 0 && chapters.indexOf('<LanguageNotice') < chapters.indexOf("{tr('Chapters')}"),
+  assert.ok(chapters.indexOf('<LanguageNotice') >= 0 && chapters.indexOf('<LanguageNotice') < chapters.indexOf('<ChapterToolbar '),
     'the notice is not above the chapter list');
 });

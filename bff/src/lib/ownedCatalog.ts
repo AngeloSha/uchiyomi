@@ -2,7 +2,7 @@
 // the lib_* tables. enrichSeries/booksForUser in catalog.ts then add per-user state exactly as before.
 import { q, one } from './db';
 import { cbzPageDims, DL_ROOT, LIBRARY_ROOT, pagesInNameOrder, persistScan } from './library';
-import { ViewCtx, Params, visible, browsable, ADULT_RATING } from './visibility';
+import { ViewCtx, Params, visible, browsable, adultFilterConfigured, ADULT_RATING } from './visibility';
 import { cleanDescription } from './htmlText';
 import { effectiveLang } from './seriesLang';
 import { noticeBook, noticeShown, visibleBookCount } from './noticeChapters';
@@ -706,6 +706,26 @@ export const owned = {
     const r = await one(`SELECT ${SERIES_COLS} FROM ${src} WHERE id = ${p.add(id)}`, p.values as any[]);
     if (!r) throw Object.assign(new Error('series not found'), { statusCode: 404 });
     return seriesDto(r);
+  },
+
+  // The by-id gate protects every row. Ask the same question as the Series grid with the
+  // reveal switched off, even when a download was requested while Show 18+ was active.
+  offlineSeries: async (ctx: ViewCtx, ids: string[]) => {
+    const p = new Params();
+    const src = seriesSrc(ctx, p);
+    const onShelf = browsable('candidate', { ...ctx, hideAdultLibraries: true }, p);
+    const rows = await q(
+      `SELECT id, title, summary, status, genres, author, age_rating, reading_direction,
+              NOT EXISTS (SELECT 1 FROM lib_series candidate WHERE candidate.id = sv.id AND ${onShelf}) AS adult
+         FROM ${src} WHERE id = ANY(${p.add(ids)})`,
+      p.values,
+    );
+    const canReveal = ctx.hideAdultLibraries && (ctx.maxAgeRating === null || ctx.maxAgeRating >= ADULT_RATING);
+    const configured = canReveal && (rows.some(row => row.adult) || adultFilterConfigured(ctx)
+      || (await owned.libraries(ctx)).some(l => l.adult));
+    return rows.map(r => ({
+      id: r.id, metadata: seriesDto(r).metadata, adult: r.adult, adultConfigured: configured,
+    }));
   },
 
   seriesNew: async (ctx: ViewCtx, pg = 0, size = 20) => {

@@ -150,12 +150,16 @@ test('the catalog routes are wired to the backend they claim', { skip }, async (
       // download-manifest called the raw Komga HTTP client rather than `content`, from the first commit
       // onwards. In owned mode there is no Komga to answer, so it threw, hit its own catch, and returned
       // 404 for every chapter that exists. The PWA asks for this before it can store anything offline.
+      await q(`UPDATE lib_books SET published_at='2026-01-01T00:00:00Z', chapter_name='The return', scanlator='Team' WHERE id=$1`, [`b_${S1}`]);
       const r = await app.inject({
         method: 'GET', url: `/api/books/b_${S1}/download-manifest`, headers: auth,
       });
       assert.equal(r.statusCode, 200, 'a real chapter must not 404 -- offline downloads depend on this');
       const m = r.json();
       assert.equal(m.bookId, `b_${S1}`);
+      assert.equal(m.chapterTitle, 'The return');
+      assert.equal(m.scanlator, 'Team');
+      assert.equal(m.releaseDate, '2026-01-01T00:00:00.000Z');
       assert.ok(m.coverUrl.includes(`b_${S1}`), 'the cover url should address the book');
       assert.ok(Array.isArray(m.pages), 'pages must be a list');
     });
