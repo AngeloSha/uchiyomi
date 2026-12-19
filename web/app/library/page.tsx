@@ -171,7 +171,13 @@ function LibraryInner({ device }: { device: DeviceView | null }) {
     // `folder` points one arrival at a tile in Downloads ("Open in library" on an add still downloading its
     // first chapter). Any change made on the page has moved on from it.
     next.delete('folder');
-    router.replace(`/library/?${next.toString()}`, { scroll: k !== 'device' });
+    // Both /library and /library/ serve this page. Changing the slash would make
+    // PageTransition unmount the toolbar, so only update the query for this filter.
+    if (k === 'device') {
+      window.history.replaceState(null, '', window.location.pathname + (next.size ? '?' + next : '') + window.location.hash);
+      return;
+    }
+    router.replace(`/library/?${next.toString()}`);
     if (k === 'sort' && validSort(v)) saveOrder(v, naturalDir(SORTS.find((s) => s.key === v)!));
     else if (k === 'dir' && validDir(v)) saveOrder(sortKey, v);
   };
