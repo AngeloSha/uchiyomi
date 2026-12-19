@@ -14,7 +14,7 @@ services:
       PROXY_AUTH_BLACKLIST: "/api/setup,/api/setup/*"
 
   server:
-    image: ghcr.io/angelosha/uchiyomi:v0.111.1@sha256:0c5f69a5da72f1844678b4b6b61925c53a4de662c35430897165e2738330c196
+    image: ghcr.io/angelosha/uchiyomi:v0.112.0@sha256:6fc413f9e3ba121eb3316d0ee3841abc56b7b3f9f389b1c722e3f234e58fdbb8
     restart: on-failure
     # The app finishes the chapter it is writing on stop, then the embedded Postgres checkpoints.
     stop_grace_period: 40s
