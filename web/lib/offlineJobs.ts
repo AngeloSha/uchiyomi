@@ -130,11 +130,13 @@ async function checkpoint(db: IDBPDatabase<JobsDB>, batch: Batch, complete = fal
 // unpublished bytes can only belong to the first unfinished chapter of this batch.
 async function settleControl(db: IDBPDatabase<JobsDB>, batch: Batch) {
   const pending = batch.chapters.find(c => !c.saved);
-  if (pending) await clearOfflineAttempt(pending.bookId, batch.ownerId, batch.id);
+  if (pending) await clearOfflineAttempt(pending.bookId, batch.ownerId, batch.lease?.token ?? batch.id);
   const tx = db.transaction('jobs', 'readwrite');
   const row = await tx.store.get(batch.id);
   requireOwner(batch.ownerId);
-  if (!row || row.ownerId !== batch.ownerId || row.control !== batch.control || row.lease?.token !== batch.lease?.token) return;
+  // An abort can arrive before the next checkpoint, and Cancel can supersede Pause.
+  if (!row || row.ownerId !== batch.ownerId || row.lease?.token !== batch.lease?.token) return;
+  if (!row.control || row.control === 'paused') return;
   if (row.control === 'cancelling') await tx.store.delete(row.id);
   else await tx.store.put({ ...row, control: 'paused' });
   await tx.done;
@@ -301,31 +303,31 @@ class Worker {
       if (!this.active) return;
       if (row.error || row.control === 'paused') continue;
       await exclusive(row, () => this.interrupt(row.id, false), async (db, batch) => {
-        if (!this.active || batch.error || batch.ownerId !== this.owner) return;
+        if (!this.active || batch.error || batch.ownerId !== this.owner || batch.control === 'paused') return;
+        const controller = new AbortController();
+        this.activeRequest = { id: batch.id, controller };
         try {
-          if (batch.control === 'paused') return;
-          if (batch.control) {
-            await settleControl(db, batch);
-            if (this.active) {
-              this.interrupt(batch.id, false);
-              await this.refresh();
-              if (this.active) this.channel?.postMessage({ owner: this.owner });
-            }
-            return;
-          }
-          const controller = new AbortController();
-          this.activeRequest = { id: batch.id, controller };
-          await this.advance(db, batch, controller.signal);
+          if (!batch.control) await this.advance(db, batch, controller.signal);
         } catch (error) {
-          if (!this.active || this.activeRequest?.controller.signal.aborted) return;
-          if (batch.control) throw error;
+          if (!this.active || controller.signal.aborted) return;
           batch.error = classify(error);
           this.interrupt(batch.id, false);
           if (!await checkpoint(db, batch)) return;
           await this.refresh();
           this.finished(batch);
           if (this.active) this.channel?.postMessage({ owner: this.owner });
-        } finally { this.activeRequest = undefined; }
+        } finally {
+          this.activeRequest = undefined;
+          // Finish a stop under this job's lock, before another batch can block the worker.
+          if (this.active && !batch.error && (batch.control || controller.signal.aborted)) {
+            await settleControl(db, batch);
+            if (this.active) {
+              this.interrupt(batch.id, false);
+              await this.refresh();
+              if (this.active) this.channel?.postMessage({ owner: this.owner });
+            }
+          }
+        }
       });
     }
   }

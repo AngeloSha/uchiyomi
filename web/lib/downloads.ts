@@ -403,6 +403,22 @@ export async function downloadChapter(
   assertActor(owner);
   const key = chapterKey(bookId, owner);
   let active = activeDownloads.get(key);
+  if (active && options.signal) {
+    // A manual batch can stop waiting for a Smart Offline save while the
+    // original transfer continues. Each caller owns its progress listener.
+    const { signal } = options;
+    signal.throwIfAborted();
+    const progress: PageProgress = (...args) => onProgress?.(...args);
+    active.listeners.add(progress);
+    let abort!: () => void;
+    const stopped = new Promise<never>((_, reject) => { abort = () => reject(signal.reason); });
+    signal.addEventListener('abort', abort, { once: true });
+    try { return await Promise.race([active.pending, stopped]); }
+    finally {
+      signal.removeEventListener('abort', abort);
+      active.listeners.delete(progress);
+    }
+  }
   if (!active) {
     const listeners = new Set<PageProgress>();
     const progress: PageProgress = (...args) => listeners.forEach(fn => fn(...args));
@@ -433,7 +449,10 @@ async function saveChapter(bookId: string, actor: string, onProgress: PageProgre
   if (ifMissing) {
     const copy = await getOfflineChapter(bookId, actor);
     assertActor(actor);
-    if (copy) return copy;
+    if (copy) {
+      invalidateDownloadedSeries();
+      return copy;
+    }
   }
   const requestedAt = Date.now();
   const manifest = await api<DownloadManifest>(`/api/books/${bookId}/download-manifest`, { expectedOwnerId: actor, signal });
@@ -509,6 +528,7 @@ async function saveChapter(bookId: string, actor: string, onProgress: PageProgre
         await tx.objectStore('pages').delete(stagedPages(key, attempt));
         await tx.done;
         assertActor(actor);
+        invalidateDownloadedSeries();
         return current;
       }
       for(const p of manifest.pages){

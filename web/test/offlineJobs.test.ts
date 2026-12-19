@@ -3,7 +3,7 @@ import test, { after, beforeEach, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDB } from 'idb';
 import { setCurrentUser } from '../lib/api';
-import { downloadChapter, getOfflineChapter, getPageBlob } from '../lib/downloads';
+import { downloadChapter, downloadedSeriesIds, getOfflineChapter, getPageBlob } from '../lib/downloads';
 import { controlOfflineJob, queueOfflineChapters, startOfflineWorker, retryOfflineJob, dismissOfflineJob } from '../lib/offlineJobs';
 import { batchBytes, DownloadRates } from '../lib/offlineDownloadProgress';
 import { runSmartOffline } from '../lib/offlineSync';
@@ -310,6 +310,52 @@ test('cancelling a partial chapter leaves earlier saves in place and releases th
   assert.equal(await getOfflineChapter('unstarted', reader), undefined);
 });
 
+for (const action of ['pause', 'cancel'] as const) {
+  test(`${action} settles before the worker starts the next batch`, { timeout: 5000 }, async t => {
+    const pages: string[] = [];
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith('/download-manifest')) return manifest(url.split('/')[3]);
+      if (url === '/api/downloads') return Response.json({});
+      pages.push(url);
+      const signal = init!.signal!;
+      return new Promise<Response>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+    });
+    await queueOfflineChapters(reader, series, 'Series', [action + '-a']);
+    await queueOfflineChapters(reader, series, 'Series', [action + '-b']);
+    const [first, second] = await batches();
+    t.after(startOfflineWorker(reader));
+    await t.waitFor(() => assert.equal(pages[0], '/pages/' + first.chapters[0].bookId));
+    await controlOfflineJob(reader, first.id, action);
+    await t.waitFor(() => assert.equal(pages[1], '/pages/' + second.chapters[0].bookId));
+    const stopped = (await batches()).find(row => row.id === first.id);
+    if (action === 'pause') assert.equal(stopped?.control, 'paused');
+    else assert.equal(stopped, undefined);
+  });
+}
+
+test('a leased worker settles a pause discovered at checkpoint before starting another batch', async t => {
+  const count = restore.length;
+  browserValue(navigator, 'locks', undefined);
+  t.after(() => { for (const reset of restore.splice(count)) reset(); });
+  await queueOfflineChapters(reader, series, 'Series', ['lease-a']);
+  await queueOfflineChapters(reader, series, 'Series', ['lease-b']);
+  const [first] = await batches();
+  const db = await openDB('uchiyomi-offline-jobs');
+  t.after(() => db.close());
+  let stateAtNextPage: QueuedBatch | undefined;
+  smartOfflinePlan(t, [], async book => {
+    const row = await db.get('jobs', first.id);
+    // Another tab persisted the pause without delivering a broadcast.
+    if (book === first.chapters[0].bookId) await db.put('jobs', { ...row, control: 'pausing' });
+    else stateAtNextPage = row;
+  });
+  t.after(startOfflineWorker(reader));
+  await t.waitFor(async () => assert.equal((await batches()).length, 1));
+  assert.equal(stateAtNextPage?.control, 'paused');
+  assert.ok(stateAtNextPage.chapters[0].saved);
+});
+
 test('a queued chapter and Smart Offline share an in-flight request', async t => {
   const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const requests = smartOfflinePlan(t, ['shared'], async () => {
@@ -326,6 +372,62 @@ test('a queued chapter and Smart Offline share an in-flight request', async t =>
   assert.deepEqual(requests, ['shared']);
   assert.equal(await (await getPageBlob('shared', 1, reader))?.text(), 'shared');
 });
+
+test('aborting a joiner stops its progress callbacks while Smart Offline finishes once', { timeout: 5000 }, async t => {
+  const book = 'abort-joined';
+  const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const requests = smartOfflinePlan(t, [book], async () => {
+    started.resolve();
+    await release.promise;
+  });
+  const sync = runSmartOffline(1);
+  t.after(async () => { release.resolve(); await sync; });
+  await started.promise;
+  const controller = new AbortController();
+  let updates = 0;
+  const joined = downloadChapter(book, () => updates++, reader, { ifMissing: true, signal: controller.signal });
+  controller.abort();
+  await assert.rejects(joined, { name: 'AbortError' });
+  await assert.rejects(downloadChapter(book, undefined, reader, { signal: controller.signal }), { name: 'AbortError' });
+  release.resolve();
+  assert.equal(await sync, 1);
+  assert.equal(updates, 0);
+  assert.deepEqual(requests, [book]);
+  assert.equal(await (await getPageBlob(book, 1, reader))?.text(), book);
+});
+
+for (const locks of [true, false]) {
+  test(`finding another tab’s copy ${locks ? 'after the chapter lock' : 'at publish'} refreshes local lists`, async t => {
+    const book = locks ? 'copy-under-lock' : 'copy-at-publish';
+    assert.equal((await downloadedSeriesIds(reader)).has(book), false);
+    const db = await openDB('yomi-offline');
+    t.after(() => db.close());
+    const key = reader + ':' + book;
+    const publishCopy = async () => { await db.put('chapters', { key, userId: reader, bookId: book, seriesId: book }); };
+    const requests = smartOfflinePlan(t, [], locks ? undefined : publishCopy);
+    let changes = 0;
+    const changed = () => changes++;
+    browser.addEventListener('uchiyomi-offline-chapters-changed', changed);
+    t.after(() => browser.removeEventListener('uchiyomi-offline-chapters-changed', changed));
+    const save = () => downloadChapter(book, undefined, reader, { ifMissing: true });
+    if (locks) {
+      let pending!: ReturnType<typeof save>;
+      await navigator.locks.request('uchiyomi-offline-chapter-' + key, async () => {
+        pending = save();
+        await publishCopy();
+      });
+      await pending;
+    } else {
+      const count = restore.length;
+      browserValue(navigator, 'locks', undefined);
+      t.after(() => { for (const reset of restore.splice(count)) reset(); });
+      await save();
+    }
+    assert.deepEqual(requests, locks ? [] : [book]);
+    assert.equal(changes, 1);
+    assert.ok((await downloadedSeriesIds(reader)).has(book));
+  });
+}
 
 test('a restart reclaims just the abandoned pages and skips an already published copy', async t => {
   const book = 'saved-while-closed';
