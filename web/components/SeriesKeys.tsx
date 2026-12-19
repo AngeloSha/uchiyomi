@@ -69,7 +69,7 @@ export interface SeriesKeyProps {
   /** The word under the icon. */
   label: string;
   /**
-   * What a screen reader says, when it is more than the word: the Offline key is "Save all offline". It contains the
+   * What a screen reader says, when it is more than the word: the Offline key is "Choose chapters to save offline". It contains the
    * word, so a voice command naming what is on screen still finds the key.
    */
   name?: string;

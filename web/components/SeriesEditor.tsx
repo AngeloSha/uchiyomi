@@ -34,7 +34,7 @@ import { useToast } from './Toast';
 import { msgOf } from './ConfirmDialog';
 import { MoveToLibrary } from './MoveToLibrary';
 import { moveSeriesToLibrary, type LibraryDestination } from '@/lib/moveLibrary';
-import { Backdrop, useRtl } from './ui';
+import { Backdrop, keepFocusIn, useRtl } from './ui';
 import { ProgressRing } from './ProgressRing';
 import { HeroTitle } from './HeroTitle';
 import { TitleExtractionButton } from './TitleExtraction';
@@ -117,20 +117,6 @@ const ages = (current: string): number[] => {
 };
 
 type ArtKind = 'cover' | 'banner' | 'logo';
-
-/** Tab through the dialog and round again, never out of it: the page under a modal is not there to the keyboard. */
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]';
-function keepFocusIn(panel: HTMLElement, e: KeyboardEvent): void {
-  // Shown and in the tab order: a hidden tab's fields, the file input and a radio group's unchecked radios are not.
-  const all = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.tabIndex >= 0 && el.getClientRects().length > 0);
-  if (!all.length) return;
-  const first = all[0];
-  const last = all[all.length - 1];
-  const at = document.activeElement;
-  if (!at || at === panel || !panel.contains(at)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
-  else if (e.shiftKey && at === first) { e.preventDefault(); last.focus(); }
-  else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
-}
 
 export function SeriesEditor({ id, series, tab: opening = 'details', onClose, onSaved, onOpenSources, onNewBanner }: {
   id: string;

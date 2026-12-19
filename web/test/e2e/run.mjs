@@ -432,27 +432,122 @@ try {
   console.log('\n  offline reading');
   if (!seriesHref) console.log('    [ .. ] no series, skipping');
   else {
-    await page.goto(BASE + seriesHref, { waitUntil: 'networkidle2', timeout: 60000 });
-    await sleep(2500);
-    const started = await page.evaluate(() => {
-      const b = [...document.querySelectorAll('button')].find((x) => /save all offline/i.test(x.getAttribute('aria-label') || x.innerText || ''));
-      if (!b) return false;
-      b.click();
-      return true;
-    });
-    if (!started) bad('the series page has no "Save all offline" button');
-    else {
-      // Wait for the seeded chapters to finish before leaving Series. Navigating early interrupts the save.
-      const id = new URL(seriesHref, BASE).searchParams.get('id');
-      const books = await fetch(`${BASE}/api/series/${encodeURIComponent(id)}/books?size=100&sort=metadata.numberSort,asc`, {
-        headers: { authorization: `Bearer ${hashTok}` },
-      }).then(r => r.json());
-      const expected = books.content.filter(book => !book.pruned).map(book => book.id);
-      await page.waitForFunction(count =>
-        document.querySelectorAll('[data-chapter-rows] button[aria-label="Remove from this device"]').length === count,
-      { timeout: 60000 }, expected.length);
-      await page.goto(`${BASE}/downloads`, { waitUntil: 'networkidle2', timeout: 60000 });
-      await sleep(2500);
+    const id = new URL(seriesHref, BASE).searchParams.get('id');
+    const books = await fetch(`${BASE}/api/series/${encodeURIComponent(id)}/books?size=100&sort=metadata.numberSort,asc`, {
+      headers: { authorization: `Bearer ${hashTok}` },
+    }).then(r => r.json());
+    const expected = books.content.filter(book => !book.pruned).map(book => book.id);
+    await page.goto(BASE + '/library/', { waitUntil: 'networkidle2', timeout: 60000 });
+    // Hold the real chapter manifests so even a fast runner sees the queue before and after the first commit.
+    const previousViewport = page.viewport();
+    await setViewportSettled(page, { width: 390, height: 844, deviceScaleFactor: 3, isMobile: true, hasTouch: true });
+    let firstManifest, releaseFirst, releaseRest;
+    const firstChapter = new Promise(resolve => { releaseFirst = resolve; });
+    const remainingChapters = new Promise(resolve => { releaseRest = resolve; });
+    const holdManifest = async (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith('/download-manifest')) {
+        firstManifest ??= path;
+        await (path === firstManifest ? firstChapter : remainingChapters);
+      }
+      await request.continue().catch(() => {});
+    };
+    let saved;
+    await page.setBypassServiceWorker(true);
+    await page.setRequestInterception(true);
+    page.on('request', holdManifest);
+    // An element can be inside the viewport but under the floating bottom nav. Use an actual unobstructed tap.
+    const tapVisible = async (target) => {
+      await target.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+      await page.waitForFunction(el => {
+        const box = el.getBoundingClientRect();
+        return !el.disabled && el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      }, { timeout: 10000 }, target);
+      await target.tap();
+    };
+    let phase = 'opening the library series';
+    try {
+      const libraryLink = await page.waitForFunction(href =>
+        [...document.querySelectorAll('a')].find(link => link.getAttribute('href') === href), {}, seriesHref);
+      await tapVisible(libraryLink.asElement());
+      await page.waitForSelector('[data-chapter-rows] [id^="ch-"]');
+      phase = 'queuing the series';
+      const saveButton = await page.waitForSelector('::-p-aria(Choose chapters to save offline)');
+      // A moving route makes the fixed sheet relative to the series page until PageTransition
+      // removes its transform. Measure changes from switching presets once the route has settled.
+      await page.waitForFunction(el => {
+        const route = el.closest('main > div');
+        return !route || getComputedStyle(route).transform === 'none';
+      }, {}, saveButton);
+      await tapVisible(saveButton);
+      const preset = range => page.waitForSelector('input[name="offline-range"][value="' + range + '"]');
+      const rowTops = () => page.$$eval('input[name="offline-range"]', rows => rows.map(row => row.getBoundingClientRect().top));
+      await page.waitForSelector('input[name="offline-range"]:checked');
+      const before = await rowTops();
+      const decrement = async () => tapVisible(await page.waitForSelector('[data-shell-sheet] button[aria-label="Less"]'));
+      const checkCounts = async (next, first) => {
+        const label = range => page.$eval('input[name="offline-range"][value="' + range + '"]', el => el.getAttribute('aria-label'));
+        if (await label('next') !== `Next ${next} chapters` || await label('first') !== `First ${first} chapters`)
+          bad('the chapter presets did not keep independent counts');
+      };
+      const selectPreset = async (range, expected) => {
+        await tapVisible(await preset(range));
+        await page.waitForSelector('input[name="offline-range"][value="' + range + '"]:checked');
+        const value = await page.evaluate(() => document.querySelector('#offline-count')?.value);
+        if (value !== expected) bad('unexpected count editor for ' + range);
+        if ((await rowTops()).some((y, i) => Math.abs(y - before[i]) > 0.5)) bad('offline presets moved on ' + range);
+      };
+      await decrement();
+      await checkCounts(9, 10);
+      await selectPreset('unread');
+      await selectPreset('all');
+      await selectPreset('first', '10');
+      await decrement();
+      await decrement();
+      await checkCounts(9, 8);
+      await selectPreset('next', '9');
+      await selectPreset('first', '8');
+      await selectPreset('all');
+      phase = 'choosing chapters inside the download sheet';
+      await tapVisible(await page.waitForSelector('::-p-aria(Choose chapters)'));
+      const pick = await page.waitForSelector('[data-offline-book]:enabled');
+      await tapVisible(pick);
+      if (!await page.$('[data-offline-book]:checked') || firstManifest) bad('a manual choice should wait for confirmation');
+      await tapVisible(await page.waitForSelector('[data-shell-sheet] button[aria-label="Back"]'));
+      await page.waitForSelector('input[name="offline-range"][value="all"]:checked');
+      if (firstManifest || await page.$('[data-selection-toolbar]')) bad('the picker changed the series selection or queued early');
+      phase = 'queuing the series';
+      const confirm = await page.waitForSelector('[data-offline-save-confirm]');
+      await tapVisible(confirm);
+      phase = 'opening the queued download';
+      const progressButton = await page.waitForFunction(() =>
+        [...document.querySelectorAll('button')].find(b => /view offline downloads/i.test(b.textContent || '')));
+      await tapVisible(progressButton.asElement());
+      await page.waitForSelector('#offline-jobs [data-offline-job]');
+      const beforeSave = await page.evaluate(() => ({
+        chapterCount: document.querySelectorAll('[data-offline-series-list] ul a[href*="/reader"]').length,
+        showsEmptyState: document.body.innerText.includes('No downloads yet'),
+      }));
+      if (beforeSave.chapterCount || beforeSave.showsEmptyState) bad('an active save with no committed chapters shows the wrong Offline state');
+      else ok('the series progress key opens the queued save before the first chapter commits');
+      phase = 'saving the first chapter';
+      releaseFirst();
+      await page.waitForFunction(total => {
+        const progress = document.querySelector('[data-offline-job] [role="progressbar"]');
+        return progress?.getAttribute('aria-valuenow') === '1' && progress.getAttribute('aria-valuemax') === String(total)
+          && document.querySelectorAll('[data-offline-series-list] ul a[href*="/reader"]').length === 1;
+      }, { timeout: 60000 }, expected.length);
+      await shot('phone-offline-download-progress');
+      phase = 'pausing and resuming with one chapter saved';
+      const control = name => page.waitForSelector(`[data-offline-job] ::-p-aria(${name}[role="button"])`);
+      await tapVisible(await control('Pause'));
+      const resume = await control('Resume');
+      const count = await page.$eval('[data-offline-job] [role="progressbar"]', bar => bar.getAttribute('aria-valuenow'));
+      if (count !== '1') bad('pausing lost the saved chapter count');
+      await tapVisible(resume);
+      await control('Pause');
+      ok('the partially saved download can be paused and resumed');
+      phase = 'opening the initially collapsed series';
       await page.waitForFunction(() =>
         /\d+ chapters? · [1-9]\d*(?:\.\d+)? [KMG]?B/.test(document.querySelector('[data-offline-summary]')?.textContent || ''));
       ok('the Offline summary shows the saved chapter count and measured bytes');
@@ -466,11 +561,18 @@ try {
           && (list.getClientRects().length > 0) === open;
       }, {}, rows, expanded);
       await waitForDisclosure(false);
-      await toggle.click();
+      await tapVisible(toggle);
       await waitForDisclosure(true);
-      await toggle.click();
+      phase = 'saving the remaining chapters';
+      releaseRest();
+      await page.waitForFunction(total =>
+        !document.querySelector('[data-offline-job]') && document.querySelectorAll('[data-offline-series-list] ul a[href*="/reader"]').length === total,
+      { timeout: 60000 }, expected.length);
+      await waitForDisclosure(true);
+      await tapVisible(toggle);
       await waitForDisclosure(false);
-      await page.click(card + ' button.btn-key-danger');
+      phase = 'checking the collapsed series actions';
+      await tapVisible(await page.waitForSelector(card + ' button.btn-key-danger'));
       await page.waitForSelector('[role="dialog"]', { visible: true });
       await page.keyboard.press('Escape');
       await page.waitForSelector('[role="dialog"]', { hidden: true });
@@ -478,34 +580,50 @@ try {
       await toggle.focus();
       await page.keyboard.press('Space');
       await waitForDisclosure(true);
-      ok('saved series starts collapsed and reopens with the keyboard after cancelling deletion');
-
+      ok('saved series starts collapsed, stays open as chapters arrive, and reopens with the keyboard after closing');
+      phase = 'selecting chapters without shifting the list';
       const layout = () => page.$eval(card, series => [series, series.querySelector('li')].flatMap(el => {
         const box = el.getBoundingClientRect();
         return [Math.round(box.top + scrollY), box.height];
       }));
       const beforeSelect = await layout();
       const select = await page.waitForSelector('[data-offline-select]');
-      await select.click();
+      await tapVisible(select);
       await page.waitForSelector('[data-selection-toolbar]', { visible: true });
       await waitForDisclosure(true);
       const duringSelect = await layout();
-      await page.click(card + ' li label');
+      await tapVisible(await page.waitForSelector(card + ' li label'));
       await page.waitForSelector(card + ' li input:checked');
-      await select.click();
+      await tapVisible(select);
       await page.waitForSelector('[data-selection-toolbar]', { hidden: true });
       await waitForDisclosure(true);
-      if (duringSelect.some((n, i) => n !== beforeSelect[i])) bad('selecting chapters moved the series or its rows');
-      else ok('Select keeps the expanded list in place and Done exits without deleting');
+      if (duringSelect.some((n, i) => n !== beforeSelect[i])) bad('selecting chapters moved the saved series or chapter rows');
+      else ok('Select keeps the expanded chapter list in place and Done exits selection');
 
-      const saved = await page.evaluate(() =>
-        [...document.querySelectorAll('[data-offline-series-list] ul a[href*="/reader"]')].map((a) => a.getAttribute('href')));
+      saved = await page.evaluate(() =>
+        [...document.querySelectorAll('[data-offline-series-list] ul a[href*="/reader"]')].map(a => a.getAttribute('href')));
+      ok('saved chapters appeared on the open Offline page as the queue finished');
+    } catch (error) {
+      bad(`Offline walk failed while ${phase}: ${error.message}`);
+    } finally {
+      releaseFirst();
+      releaseRest();
+      page.off('request', holdManifest);
+      await page.setRequestInterception(false);
+      await page.setBypassServiceWorker(false);
+      await setViewportSettled(page, previousViewport);
+    }
+    if (saved) {
       if (saved.length < 2) bad(`only ${saved.length} chapter(s) downloaded — cannot test the offline chapter list`);
       else {
         const savedIds = saved.map(href => new URL(href, BASE).searchParams.get('book'));
         if (savedIds.length !== expected.length || savedIds.some((id, i) => id !== expected[i]))
           bad('the saved chapters do not match the series in reading order');
         else ok(`downloaded ${saved.length} chapters in reading order`);
+        await page.goto(BASE + seriesHref, { waitUntil: 'networkidle2', timeout: 60000 });
+        await page.waitForFunction(count =>
+          document.querySelectorAll('[data-chapter-rows] button[aria-label="Remove from this device"]').length === count,
+        { timeout: 60000 }, expected.length);
         let cutApi = true;
         // ⚠️ Past the service worker, or the cut is not a cut: request interception sees only what the PAGE sends to the
         // network, and a page the worker controls hands its /api calls to the worker, whose own fetches go out untouched

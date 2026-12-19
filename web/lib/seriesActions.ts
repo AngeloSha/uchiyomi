@@ -127,7 +127,7 @@ export function seriesActionGroups(x: SeriesActionsInput): SeriesActionGroup[] {
 }
 
 /**
- * Whether the Offline key (Save all offline) is drawn: not on a series with nothing to save, and never in Uchiyomi
+ * Whether the Offline key (Choose chapters to save offline) is drawn: not on a series with nothing to save, and never in Uchiyomi
  * Desktop, where the chapters are already files on this computer (lib/desktop.ts) and a copy in the window's storage
  * would store every one twice.
  */

@@ -156,7 +156,9 @@ try{
   check('owner explicitly publishes the same server identity',(await uiRequest(`/api/series/${seriesId}/privacy`)).data.isPrivate===false);
   await clickText('Change visibility');await clickText('Make private','[role=dialog] button');await page.waitForFunction(()=>document.querySelector('[data-series-privacy]')?.textContent.includes('Private library'));
   check('owner makes the same copy private again',(await uiRequest(`/api/series/${seriesId}/privacy`)).data.isPrivate===true);
-  await page.locator('::-p-aria(Save all offline)').click();
+  await page.locator('::-p-aria(Choose chapters to save offline)').click();
+  await page.locator('input[name="offline-range"][value="all"]').click();
+  await page.locator('[data-offline-save-confirm]').click();
   for(let i=0;i<40&&!((await dbChapters()).some(row=>row.userId===owner.id&&row.bookId===bookId));i++)await sleep(250);
   check('explicit offline copy is stored under the owner identity',(await dbChapters()).some(row=>row.key===`${owner.id}:${bookId}`));
   check('private API and image replies never enter implicit service-worker caches',(await privateCacheEntries()).length===0);
