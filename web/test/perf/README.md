@@ -30,6 +30,7 @@ VARIANTS=ab BASE=… node test/perf/scroll.mjs              # + one row per effe
 VARIANTS=ab AB_WHEN=on BASE=… node test/perf/scroll.mjs   # …only with the switch on: what still costs
 EXTRA='{"my idea":".fx-mesh{contain:strict}"}' BASE=… node test/perf/scroll.mjs   # your own A/B row
 PERF_OUT=/tmp/perf BASE=… node test/perf/scroll.mjs       # also write the raw JSON there
+ONLY='library 1440' BASE=… node test/perf/scroll.mjs     # one row of the matrix (#464)
 ```
 
 - Node ≥ 22.12 and the puppeteer Chrome (`npx puppeteer browsers install chrome@152.0.7977.75`). For Firefox,
@@ -156,6 +157,42 @@ read 12.3 / 9 and 8.9 / 8.7 / 11.7).
 | `will-change: transform` on the mesh | **7.8** | – |
 
 None bought a frame, so the default was left exactly as v0.42.0 drew it.
+
+## Firefox and Zen with the switch on (#464)
+
+"The Library drops frames in Firefox and Zen; fine in Chromium." Re-measured 2026-12-19 with headless Firefox 162 against
+the v0.111.1 server and main's web build, the Library at 1440 (`ONLY='library 1440'`, 3 runs a row):
+
+- **By default: 5.3 fps**, as #71 found (7.6 then, another Firefox and another host). Nothing invisible moved it: one row
+  each for `content-visibility: auto` on the tiles (6.4, and it clips the hover lift: idleWork.test.ts), `z-index: 0` in
+  place of the grid's `isolation: isolate` (5.2), no tilt-reset transforms (5.2). Taking a whole effect away does not
+  get there either: the mesh 8.1, all three cinematic layers 8.0, the masked rims 7.5.
+- **With Reduce effects on: 35 fps, where v0.43.0 measured 57.9** (Firefox 155, another host: read it as a direction). The switch had regressed in Firefox. One row per
+  thing still on, switch on: the grid's pointer events off **54.6**, the grid's transitions off 46, every box-shadow off
+  40.9, no text lines 35.1, no sticky bars 36.3, no badges 36.7, covers hidden 60 (the covers are the content).
+- The cause is hover. The rig's pointer sits over the grid while the wheel turns, as a hand on a mouse does, and Firefox
+  keeps hover live during a scroll: every cover sliding under the pointer gets `:hover` (the lift, the 40-px glow, the
+  cover's 1.07 zoom over 500 ms) and loses it a few frames later, so a dozen of those transitions run at once. Chromium
+  updates hover only once a scroll ends, which fits the same page being smooth there.
+- The fix (lib/scrollHoverPause.ts, **switch only**): while the window scrolls, the grid is marked `data-scrolling` and
+  takes no pointer events; the mark goes 120 ms after the last scroll event, or at the first real mouse move.
+
+| Library, Firefox 162, Reduce effects ON | without the pause | with it |
+|---|---|---|
+| 1440×900 | 34.2 fps (p95 83 ms, 39 % over 33 ms) | **51.2** (p95 34 ms, 12 %) |
+| 390×844 | 55.3 | **58.7** |
+
+Same build, one after the other: the "without" row injects
+`html.reduce-effects [data-library-grid][data-scrolling]{pointer-events:auto!important}`.
+
+- ⚠️ **The rig had stopped measuring the switch.** `setReduceEffects` opened `/profile/?tab=Settings`, which no longer
+  holds the row since the profile became a console of pages, and `requireReduceEffects` took that for "a build before
+  v0.43.0": every run printed its default rows and silently skipped every Reduce effects row. It opens
+  `?tab=appearance` now. A run that prints "no Reduce effects switch on this build" against a current build is this
+  again, not a finding.
+- ⚠️ The pause ends on a `pointermove` only when it carries movement. A browser that updates hover under a still
+  pointer may report that as a move, and ending on any move would undo the pause on the first frame of every scroll.
+  Whether Firefox dispatches those moves at all was not checked; the 51.2 row shows that they do not end the pause.
 
 ## The webtoon column (v0.61.0): `reader.mjs`
 
