@@ -989,6 +989,17 @@ Since v0.50.0 a series rated 18+ itself (its own rating, or the admin's override
 library, and *Always show* lets a title through all three rules — the library's rating, its own and its genres.
 It is a shelf switch, not a permission: an account capped below the series' rating still cannot see it.
 
+**Per-library rules (#535).** `adultLibraries` on `PATCH /api/admin/settings` (read back as `adult_libraries`) ticks whole
+libraries: every series in one is hidden from listings as though the library were rated 18+, and `GET /api/libraries`
+marks it `adult: true` (not to an account capped below 18, which is never offered the reveal). Unlike the rating it is
+never a permission: `max_age_rating` does not read it, so a capped account still opens every series in a ticked library
+by id. `adultGenreLibraries` (read back as `adult_genre_scopes`) narrows a genre on `adultGenres` to some libraries,
+`{ "genre": ["library id", ...] }`: the genre then hides only series in those libraries, and marks no Discover search
+result or AniList recommendation, which are in no library. A genre with no entry counts in every library, exactly as
+before, so an existing list is unchanged by the upgrade. Both are read in SQL by the same predicate every listing uses
+(`browsable()` in `bff/src/lib/visibility.ts`), so they reach the same surfaces as the genre list: listings, OPDS, the
+Komga-compatible API, notification digests and the automatic banner rule. *Always show* lets a title through both.
+
 **Since v0.42.0 the same default covers Discover's sources.** A source whose extension declares itself
 adult (`isNsfw`) is a listing like any other, and hiding 18+ libraries while painting twelve adult
 providers' covers on the browse screen was issue #64. The rule now reaches `GET /api/sources` (the provider
@@ -1097,6 +1108,17 @@ on (Admin → Settings). The engine runs on the server itself, and pages never l
   the newest request goes first, one page at a time. `GET /api/books/:id/translations?lang=` answers `{available,
   problem, pages, failed, pending}`, where `pages` maps each translated page to its stamp. Both are **404** for a
   chapter the account cannot open; the POST is **409** `translate_off` while the feature is off.
+- **Translate ahead** (#519). `POST /api/series/:id/translations {lang, books, text?}` queues up to 25 chapters of the
+  series (book ids, in the order to translate them) behind every reader's request, into the same stored translations
+  the reader reads. Only pages not translated yet are queued; the answer counts `queued`, `already` (nothing left to
+  translate), `skipped` (not this series', or not visible) and `full` (over the server's 60 waiting chapters; **429**
+  `queue_full` when none fit). `GET /api/series/:id/translations?lang=` answers `{available, problem, chapters}`, each
+  chapter still waiting with `pages`, `done`, `waiting` and `mine`. `DELETE /api/series/:id/translations?lang=`
+  cancels the account's own (an admin's: everyone's) and answers `cancelled`; the page in work is finished.
+- **Also translate text outside speech bubbles** (#519, opt-in). `text=all` on the routes above (a query parameter on
+  GET and DELETE, a body field on POST), and `tx=all` on the picture, reads pages with fainter text kept, captions
+  and contents pages translated and short text outside bubbles set too. Those translations are stored apart from the
+  default ones, so neither mode is ever served the other's page.
 - **The pictures.** `GET /img/lib/books/:id/page/:n?tl=<lang>&tv=<stamp>` (and `/img/books/...`) is the page drawn in
   that language, cached like any page. A page that is not translated yet is the original with `Cache-Control:
   no-store`.
@@ -1221,6 +1243,8 @@ POST   /api/series/:id/listing-progress
 DELETE /api/series/:id/listing-progress
 GET    /api/translate             GET    /api/books/:id/translations
 POST   /api/books/:id/translations
+GET    /api/series/:id/translations  POST   /api/series/:id/translations
+DELETE /api/series/:id/translations
 ```
 
 **Related works and More like this** (since v0.61.0). `GET /api/series/:id/related` answers `{lookups, content:
@@ -2028,8 +2052,12 @@ POST   /api/admin/series/:id/merge
 GET    /api/admin/series/deleted
 POST   /api/admin/series/:id/check
 GET    /api/admin/series/:id/check
+GET    /api/admin/series/:id/preferred-copies POST   /api/admin/series/:id/preferred-copies
 GET    /api/admin/series/:id/numbering POST   /api/admin/series/:id/numbering
 GET    /api/admin/art/overview    GET    /api/admin/art/candidates/:id
+GET    /api/admin/comicvine/search
+GET    /api/admin/series/:id/comicvine PUT    /api/admin/series/:id/comicvine
+DELETE /api/admin/series/:id/comicvine
 GET    /api/admin/series/:id/cover-candidates
 POST   /api/admin/art/backfill    GET    /api/admin/art/backfill/status
 POST   /api/admin/trackers/relink GET    /api/admin/trackers/relink/status
@@ -2083,6 +2111,36 @@ enrichment for series currently in that library. It writes no negative lookup ca
 links, type or direction already stored; moving a series immediately makes the destination library's policy apply.
 Explicit Admin Art, Relink, Check online matches, tracker import/sync and Discover actions remain available because
 they are manual actions; clients should say that those actions may contact AniList.
+
+**ComicVine as a library's provider** ([#508](https://github.com/AngeloSha/uchiyomi/issues/508)). `comicvineLookup` on
+`POST` and `PATCH /api/admin/libraries`, `comicvine_lookup` on each row of the GET, false for every library until an
+admin chooses it. A library has one automatic metadata provider at most: AniList (`anilist_lookup` true), ComicVine
+(`comicvine_lookup` true) or none. `comicvineLookup: true` switches `anilist_lookup` off; `anilistLookup: true` switches
+ComicVine off; sending both true is a **400** `one_provider`; `anilistLookup: false` alone (an older client's save)
+leaves a ComicVine library as it is. A library that chooses ComicVine is looked up at once, in the background.
+
+Nothing is sent to ComicVine unless a key is set: `comicvineApiKey` on `PATCH /api/admin/settings` (a string sets it,
+`''` or null clears it), else the `COMICVINE_API_KEY` environment variable. The key is write-only: `GET
+/api/admin/settings` answers `comicvine: {set, from}` (`from` is `settings`, `env` or null), and the audit log records
+only `set` or `cleared`. With a key, the nightly repair's `details` step first looks up the series of the libraries that
+chose ComicVine (at most `COMICVINE_LOOKUP_MAX`, default 50, a run): one volume search each, by the series' name without
+bracketed asides, kept only when the volume is named as the series is and, when the series' name carries a year in
+brackets (`Batman (2016)`), started that year -- two candidates left is no match. A match is stored as the series' link
+(`series_comicvine`) and gives the series its volume's cover where its automatic cover is empty; a miss is asked again
+after 30 days. This look runs whatever `fillDetails` says, as AniList's art lookups do. With `fillDetails` on, a linked
+series in such a library that has no description of its own gets the volume's (stripped of HTML; English only), from
+the stored link, with no further request. The client sends a generic `User-Agent: Uchiyomi`, makes one request at a
+time at least a second apart, at most 180 per ComicVine resource an hour (ComicVine allows 200), rests a resource for an
+hour after a 420, caches answers for a day and gives each request 15 seconds.
+
+Edit details' ComicVine row: `GET /api/admin/comicvine/search?q=&year=` (up to 20 volumes `{id, name, aliases,
+startYear, publisher, cover, thumb, issueCount, siteUrl, description}`, the ones that started in `year` first; **409**
+`comicvine_not_configured` with no key, **429** `comicvine_rate_limited`, **502** `comicvine_bad_key` or
+`comicvine_unavailable`). `GET /api/admin/series/:id/comicvine` answers `{configured, automatic, link, query, year}`
+and sends nothing. `PUT /api/admin/series/:id/comicvine {volumeId}` links the series by hand, in any library (a manual
+action, as Admin Art is for AniList); the automatic look leaves a hand-made link alone, and `volumeId: null` records
+"none of these". `DELETE` unlinks it, takes back the cover the link gave where it still shows, and hands the series back
+to the automatic look.
 
 **Server settings.** `GET /api/admin/settings` is the one row: `server_name`, `allow_registration`,
 `updater_hours`, `extension_hours`, `extension_auto_update`, `update_check`, `install_ping`, `install_ping_last`,
@@ -2673,14 +2731,33 @@ reading direction nothing has said yet — at most `REPAIR_DIRECTIONS_MAX` (500)
 ids per MangaDex request and 50 per AniList request — and reports `directions: {asked, learned}`.
 `groups` (since v0.47.0) does nothing unless group upgrades are switched on —
 `groupUpgrade` on `PATCH /api/admin/settings`, `group_upgrade` on its GET, off by default — and each swap it
-makes is audited as `book.group_upgraded`. `names` (also v0.47.0) borrows chapter names from another source
+makes is audited as `book.group_upgraded`. It never looks at a file with no group: that file could already be the
+preferred group's copy. **Replace with preferred copies** (#530) is the one-off, per-series exception, on its own
+route rather than this body: `GET /api/admin/series/:id/preferred-copies` is the dry run -- the stored listing and
+preferences, no source asked -- answering `{chapters, numbers, waiting, max, paused, ranked}`: how many chapter
+files with no group a press would try (their `numbers`), how many qualify but wait out a failed attempt
+(`waiting`, a week), how many one press takes (`max`, `REPAIR_PREFERRED_MAX`, 50), whether the series' updates are
+paused (nothing is replaced then) and whether its preferences rank any group at all. A file qualifies only when
+its own source lists the number with no group either (the copy it was written from, when the row names it; a
+source that no longer lists the number does not count), the replacement comes from a **different** source the
+series follows, and its group is one the preferences **rank**; every other group-upgrade rule applies as it is
+(owned files only, never a picked, hidden or page-missing chapter, a listing refresh first, the page count before
+the download and never a shorter copy, `upgrade_tried_at` stamped on every attempt). `POST` starts it as a repair
+run scoped to the series -- kind `preferred_copies`, `only: ["groups"]` -- and answers `{ok: true, started: true,
+run, chapters}` (followed on the status route below, like any run), or **200** `{ok: false, error}` with `unranked`,
+`paused`, `nothing`, `sweep_running` or `busy`; **404** for a series that is gone, **409** `busy` while another task
+is changing its folder. It ignores the `groupUpgrade` switch (a press, like Run now ignores `repair_enabled`); each
+swap is audited as `book.group_upgraded`, and the run as `library.repair` with `preferredCopies: true`.
+`names` (also v0.47.0) borrows chapter names from another source
 and likewise does nothing unless `borrowNames` is on for the server or for a series (`borrow_names` on the
 settings GET, `borrowNames` on `PATCH /api/admin/series/:id`, where `null` follows the server); it writes
 `lib_books.chapter_name` only, marked with the donor in `chapter_name_source`, and switching it off clears
 exactly those. `details` (since v0.73.0) fills in a description, genres or an author for the series that have none of
 their own, and a cover for one with no chapters yet — from AniList in one batched request by id (series linked there,
 in libraries whose AniList lookups are on, in English), then from a series' own source and the ones it follows, for at
-most `REPAIR_DETAILS_MAX` (15) series a night that are kept updated. It does nothing unless `fillDetails` is on
+most `REPAIR_DETAILS_MAX` (15) series a night that are kept updated; in a library whose provider is ComicVine, the
+description comes from the ComicVine volume the series is linked to (see *ComicVine as a library's provider*). Apart
+from ComicVine's look, which runs first for the libraries that chose it, it does nothing unless `fillDetails` is on
 (`fill_details` on the settings GET, off by default), and reports `details: {asked, filled}` (`{off: true, …}` while
 off). What it fills in sits below the series' own details and an admin's edit (`series_auto_details`), and switching
 it off deletes it.

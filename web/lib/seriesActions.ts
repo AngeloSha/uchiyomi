@@ -12,7 +12,7 @@
 import { t as tr } from './i18n';
 
 export type SeriesActionId =
-  | 'notes' | 'markAllRead' | 'markAllUnread'
+  | 'notes' | 'markAllRead' | 'markAllUnread' | 'translateAhead'
   | 'findMissing' | 'hidden' | 'archive' | 'checkNew' | 'upload'
   | 'copyLink' | 'openTab'
   | 'edit' | 'cover' | 'move' | 'newBanner' | 'rename' | 'remove';
@@ -63,6 +63,11 @@ export interface SeriesActionsInput {
   busy?: Partial<Record<SeriesActionId, boolean>>;
   /** This series' saved pages and notes, once asked for (More asks when it opens); null before. */
   notes?: { moments: number; notes: number } | null;
+  /**
+   * #519: the server offers Translate pages (an admin downloaded the engine and turned it on) and the series has unread
+   * chapters with pages: Translate next unread chapters. Absent or false: the item is not there at all.
+   */
+  mayTranslate?: boolean;
 }
 
 /**
@@ -88,6 +93,7 @@ export function seriesActionGroups(x: SeriesActionsInput): SeriesActionGroup[] {
       { id: 'markAllRead' as const, label: tr('Mark all read'), disabled: offline },
       { id: 'markAllUnread' as const, label: tr('Mark all unread'), disabled: offline },
     ] : []),
+    ...(some && x.mayTranslate ? [{ id: 'translateAhead' as const, label: tr('Translate next unread chapters'), hook: 'translate-ahead', disabled: offline }] : []),
   ];
   const chapters: SeriesAction[] = [
     ...(x.mayUpload ? [{ id: 'upload' as const, label: tr('Upload chapters'), hook: 'upload-chapters', disabled: offline }] : []),

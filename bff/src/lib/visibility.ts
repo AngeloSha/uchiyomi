@@ -58,6 +58,20 @@ export interface ViewCtx {
    * read it from here (see `sourceRatedAdult`): this copy is the 18+ switch's, loaded only while it hides.
    */
   readonly adultSources: readonly string[];
+  /**
+   * Libraries the admin ticked in the 18+ filter (#535, `server_settings.adult_libraries`): every series in one is treated
+   * as 18+ by the switch. Like `adultGenres`, only tells whether the filter is configured -- `browsable()` reads the list
+   * in SQL -- and like it a surfacing rule, never a permission: `libraries.age_rating` is the permission. Optional, so a
+   * ViewCtx literal that predates it degrades to "none ticked".
+   */
+  readonly adultLibraries?: readonly string[];
+  /**
+   * The genres the admin scoped to some libraries (#535, `server_settings.adult_genre_scopes`): genre, folded, to the
+   * library ids it counts in. A genre on `adultGenres` with no entry here counts in every library, as before. Read by the
+   * JS judges of things that are in NO library (an AniList entry, a source's search result, adultOk and ratingOf): a
+   * genre scoped to libraries does not mark those. Optional for the same reason as above.
+   */
+  readonly adultGenreScopes?: Readonly<Record<string, readonly string[]>>;
 }
 
 /**
@@ -182,6 +196,57 @@ export function sanitiseSourceIds(values: unknown): string[] {
 }
 
 /**
+ * The libraries ticked in the 18+ filter (#535): library ids, as stored (`lib`, `lib_<hex>`, `private_<uuid>`), de-duplicated.
+ * Held to what an id looks like, so a hand edit of the column cannot store something no library could be. Never reaches a
+ * query string either: `browsable()` reads the column itself.
+ */
+export function sanitiseLibraryIds(values: unknown): string[] {
+  if (!Array.isArray(values)) return [];
+  const out = new Set<string>();
+  for (const v of values) {
+    if (typeof v !== 'string') continue;
+    const t = v.trim();
+    if (/^[\w.:\-]{1,120}$/u.test(t)) out.add(t);
+  }
+  return [...out];
+}
+
+/** At most this many genres may be scoped, and each to at most this many libraries: the settings route's own limits. */
+export const MAX_SCOPED_GENRES = 500;
+export const MAX_SCOPE_LIBRARIES = 200;
+
+/**
+ * The genres scoped to some libraries (#535), tidied: `{ genre: [library id, ...] }`, the genre kept as typed and trimmed
+ * (folded where it is matched, as `sanitiseAdultList` keeps it), de-duplicated case-blind, and a genre whose library list
+ * comes out empty dropped. Empty means "every library", which is what a genre with no entry already means, so storing it
+ * would be two spellings of one rule. Anything that is not an object is no scopes at all, so a stored value this does not
+ * understand behaves exactly as an install that never set one.
+ */
+export function sanitiseGenreScopes(value: unknown): Record<string, string[]> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const out = new Map<string, [string, string[]]>();
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    const t = k.trim();
+    if (!t || t.length > 60 || /[\p{Cc}]/u.test(t) || out.has(t.toLowerCase())) continue;
+    const libs = sanitiseLibraryIds(v).slice(0, MAX_SCOPE_LIBRARIES);
+    if (libs.length) out.set(t.toLowerCase(), [t, libs]);
+    if (out.size >= MAX_SCOPED_GENRES) break;
+  }
+  return Object.fromEntries([...out.values()]);
+}
+
+/**
+ * The admin's 18+ genres that count everywhere, folded (trimmed, lower case): those with no library scope. What a JS judge
+ * of something outside every library (an AniList entry, a source's search result) compares against -- a genre the admin
+ * scoped to an R18 library says nothing about a title that is in no library at all. Reintroduce by comparing against the
+ * whole list: "a scoped genre does not mark a Discover result" in adultFilter.int.test.ts finds the clean title 18+.
+ */
+export function everywhereGenres(genres: readonly string[] | undefined, scopes: Readonly<Record<string, readonly string[]>> | undefined): Set<string> {
+  const scoped = new Set(Object.entries(scopes ?? {}).filter(([, v]) => (v ?? []).length).map(([k]) => k.trim().toLowerCase()));
+  return new Set((genres ?? []).map((g) => String(g).trim().toLowerCase()).filter((g) => g && !scoped.has(g)));
+}
+
+/**
  * The configured lists, cached briefly.
  *
  * Read on every request that builds a view context, so it is cached for a few seconds and dropped
@@ -189,13 +254,25 @@ export function sanitiseSourceIds(values: unknown): string[] {
  * the failure mode of showing something that would have been tidied away is the right one -- the
  * permission (`maxAgeRating`) is a different field and is never sourced from here.
  */
-let adultCache: { at: number; genres: string[]; sources: string[] } | null = null;
+export interface AdultFilterLists {
+  genres: string[];
+  sources: string[];
+  /** Libraries ticked in the 18+ filter (#535). */
+  libraries: string[];
+  /** Genres scoped to some libraries (#535), as sanitiseGenreScopes keeps them. */
+  scopes: Record<string, string[]>;
+}
+let adultCache: (AdultFilterLists & { at: number }) | null = null;
 const ADULT_CACHE_MS = 15_000;
 export function invalidateAdultFilter(): void { adultCache = null; }
-export async function adultFilter(): Promise<{ genres: string[]; sources: string[] }> {
+export async function adultFilter(): Promise<AdultFilterLists> {
   if (adultCache && Date.now() - adultCache.at < ADULT_CACHE_MS) return adultCache;
+  // The two #535 columns are read apart: a database a step behind this build (a restore, a migration that has not run)
+  // still answers the genres and sources, rather than the whole filter reading as empty.
   const row = await one<{ adult_genres: unknown; adult_sources: unknown; adult_hiding: unknown }>(
     'SELECT adult_genres, adult_sources, adult_hiding FROM server_settings WHERE id = 1').catch(() => null);
+  const per = await one<{ adult_libraries: unknown; adult_genre_scopes: unknown }>(
+    'SELECT adult_libraries, adult_genre_scopes FROM server_settings WHERE id = 1').catch(() => null);
   // The same column is the Adult only rating that `sourceAllowedFor` refuses by (v0.73.0): every read refreshes that
   // copy too, so it cannot drift from what is stored. A failed read leaves it as it was, never empty. So does the
   // server's own switch (#406).
@@ -204,6 +281,8 @@ export async function adultFilter(): Promise<{ genres: string[]; sources: string
     at: Date.now(),
     genres: sanitiseAdultList(row?.adult_genres),
     sources: sanitiseSourceIds(row?.adult_sources),
+    libraries: sanitiseLibraryIds(per?.adult_libraries),
+    scopes: sanitiseGenreScopes(per?.adult_genre_scopes),
   };
   return adultCache;
 }
@@ -290,6 +369,12 @@ export async function rateSourceAdult(id: string, adult: boolean): Promise<strin
  * Hiding a series from a home rail is tidying. Refusing to record that someone read it is data loss.
  *
  * So: listings call this, by-id resolvers call `visible()`, and the split is the whole design.
+ *
+ * ⚠️ Every 18+ rule the switch applies to a library series lives here (or in the two SQL helpers below it calls): the
+ * library's rating, a library ticked in the 18+ filter (#535), the series' rating, the admin's genres and their library
+ * scopes (#535), and "Always show". Shelves, search, Home, OPDS and the Komga API all inherit them from this one call, so a
+ * new rule added anywhere else is a rule some surface misses. None of them may move into `visible()`: an account's age
+ * limit is `libraries.age_rating` and the ratings, and a tick or a scope is only ever tidying.
  */
 export function browsable(alias: string, ctx: ViewCtx, p: Params): string {
   const base = visible(alias, ctx, p);
@@ -304,6 +389,12 @@ export function browsable(alias: string, ctx: ViewCtx, p: Params): string {
   const exempt = `COALESCE((SELECT o_ex0.adult_exempt FROM series_overrides o_ex0 WHERE o_ex0.series_id = ${alias}.id), false)`;
   const parts = [base, `(${exempt} OR NOT EXISTS (
     SELECT 1 FROM libraries l_ad WHERE l_ad.id = ${alias}.library_id AND l_ad.age_rating >= ${ADULT_RATING}))`];
+  // A library the admin ticked in the 18+ filter (#535): everything in it is 18+ to the switch, exactly as a library rated
+  // 18+ is -- and, unlike the rating, nothing more. `base` is `visible()`, which never reads the tick, so an account
+  // limited below 18 may still open every series in it; it is only kept off what is listed unasked. "Always show" lets
+  // one series through, as it does out of a rated library. Reintroduce by dropping this clause: "a ticked library hides
+  // only its own series" in adultFilter.int.test.ts lists them.
+  parts.push(`(${exempt} OR NOT ${adultLibrarySql(`${alias}.library_id`)})`);
   // The SERIES' own rating, as `visible()` resolves it (admin override, then what the scan read). Only the
   // library's rating was consulted above, so rating a single series 18+ in an ordinary library did nothing to
   // any listing: it stayed on Home's Continue Reading, in Library and in every rail while "Show 18+" was off.
@@ -328,14 +419,60 @@ export function browsable(alias: string, ctx: ViewCtx, p: Params): string {
     OR NOT (
       EXISTS (
         SELECT 1 FROM unnest(${genresByIdOf(alias)}) AS g_ad
-        WHERE lower(btrim(g_ad)) IN (
-          SELECT lower(btrim(x_ad)) FROM server_settings s2_ad, jsonb_array_elements_text(s2_ad.adult_genres) AS x_ad
-           WHERE s2_ad.id = 1 AND jsonb_typeof(s2_ad.adult_genres) = 'array')
+        WHERE ${adultGenreSql('g_ad', `${alias}.library_id`)}
       )
       AND NOT ${exempt}
     )
   )`);
   return parts.join(' AND ');
+}
+
+/**
+ * SQL: the library `libraryId` (an expression) is ticked in the 18+ filter (#535). Interpolates only the expression it is
+ * given, so it can be dropped into any query without renumbering its parameters, as `browsable()` needs.
+ */
+export function adultLibrarySql(libraryId: string): string {
+  return `EXISTS (SELECT 1 FROM server_settings s_al WHERE s_al.id = 1 AND jsonb_typeof(s_al.adult_libraries) = 'array'
+    AND s_al.adult_libraries ? ${libraryId})`;
+}
+
+/**
+ * SQL: the genre `genre` (a text expression) is one of the admin's 18+ genres for a series in library `libraryId`.
+ *
+ * ⚠️ THE ONE PLACE A GENRE IS JUDGED 18+ FOR A LIBRARY SERIES. `browsable()` (every shelf, search, Home rail, OPDS feed and
+ * Komga/Mihon listing goes through it) and the automatic banner rule (lib/autoHero.ts heroEligible) both call this; a
+ * third copy of the rule would be the 24th hand-written predicate this file exists to prevent, and the first one to miss
+ * the next change.
+ *
+ * A genre counts when it is on `adult_genres` and either has no library scope (`adult_genre_scopes`, #535) -- every
+ * library, which is what every genre meant before scopes existed, so a stored list behaves identically after upgrade --
+ * or has one that names this library. Two halves on purpose, for speed: the first is uncorrelated with the series, so
+ * Postgres builds the set of everywhere-genres once per query, exactly as the single IN did before #535; only the second
+ * names the series' library, and it sits behind an uncorrelated "any scope at all" test, so an install with no scopes
+ * pays nothing per row for it. Folded with `lower(btrim())` on every side, as the genre list always was. Reintroduce a
+ * plain IN over adult_genres: "a scoped genre hides only in the libraries it names" in adultFilter.int.test.ts finds the
+ * other library's series hidden.
+ */
+export function adultGenreSql(genre: string, libraryId: string): string {
+  const scopesOf = (s: string) => `CASE WHEN jsonb_typeof(${s}.adult_genre_scopes) = 'object' THEN ${s}.adult_genre_scopes ELSE '{}'::jsonb END`;
+  return `(
+    lower(btrim(${genre})) IN (
+      SELECT lower(btrim(x_ag)) FROM server_settings s_ag, jsonb_array_elements_text(s_ag.adult_genres) AS x_ag
+       WHERE s_ag.id = 1 AND jsonb_typeof(s_ag.adult_genres) = 'array'
+         AND NOT EXISTS (SELECT 1 FROM jsonb_each(${scopesOf('s_ag')}) AS c_ag
+                          WHERE lower(btrim(c_ag.key)) = lower(btrim(x_ag))
+                            AND jsonb_typeof(c_ag.value) = 'array' AND jsonb_array_length(c_ag.value) > 0))
+    OR (
+      EXISTS (SELECT 1 FROM server_settings s_sg WHERE s_sg.id = 1 AND jsonb_typeof(s_sg.adult_genre_scopes) = 'object'
+                 AND s_sg.adult_genre_scopes <> '{}'::jsonb)
+      AND EXISTS (
+        SELECT 1 FROM server_settings s_sc, jsonb_each(${scopesOf('s_sc')}) AS c_sc
+         WHERE s_sc.id = 1 AND jsonb_typeof(s_sc.adult_genres) = 'array'
+           AND lower(btrim(c_sc.key)) = lower(btrim(${genre}))
+           AND jsonb_typeof(c_sc.value) = 'array' AND c_sc.value ? ${libraryId}
+           AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(s_sc.adult_genres) AS y_sc WHERE lower(btrim(y_sc)) = lower(btrim(c_sc.key))))
+    )
+  )`;
 }
 
 /**
@@ -471,7 +608,7 @@ export function sourceAllowedFor(src: { id?: string; isNsfw?: boolean } | null |
  */
 export function adultFilterConfigured(ctx: ViewCtx): boolean {
   if (ctx.maxAgeRating !== null && ctx.maxAgeRating < ADULT_RATING) return false;
-  return (ctx.adultGenres ?? []).length > 0 || (ctx.adultSources ?? []).length > 0;
+  return (ctx.adultGenres ?? []).length > 0 || (ctx.adultSources ?? []).length > 0 || (ctx.adultLibraries ?? []).length > 0;
 }
 
 /**
@@ -534,11 +671,12 @@ export async function viewCtxFor(
   }
   // Loaded even for an admin: the 18+ switch is a surfacing preference everyone has, not a restriction
   // only capped accounts carry, and an admin is exactly who turns it on to tidy their own home screen.
-  const { genres: adultGenres, sources: adultSources } = hideAdultLibraries
+  const { genres: adultGenres, sources: adultSources, libraries: adultLibraries, scopes: adultGenreScopes } = hideAdultLibraries
     ? await adultFilter()
-    : { genres: [] as string[], sources: [] as string[] };
+    : { genres: [] as string[], sources: [] as string[], libraries: [] as string[], scopes: {} as Record<string, string[]> };
+  const lists = { adultGenres, adultSources, adultLibraries, adultGenreScopes };
   if (!userId) {
-    return { userId, libraryIds: null, maxAgeRating: null, hideAdultLibraries, adultGenres, adultSources };
+    return { userId, libraryIds: null, maxAgeRating: null, hideAdultLibraries, ...lists };
   }
   // Deliberately NOT caught. Both restrictions are expressed by a NON-null value, so any fallback here is a
   // fallback to "unrestricted": `.catch(() => [])` collapsed through `rows.length ? ... : null` into
@@ -557,8 +695,8 @@ export async function viewCtxFor(
   // No account behind the id (deleted while a cookie or token signed for it still lives), or a disabled one: it
   // sees nothing. Without this a vanished row read as null for BOTH restrictions -- the same "fallback to
   // unrestricted" as above, with the deleted grants widening the viewer to every library and no age cap.
-  if (!cap || cap.disabled) return { userId, libraryIds: [], maxAgeRating: 0, hideAdultLibraries, adultGenres, adultSources };
-  if (role === 'admin') return {userId,libraryIds:null,maxAgeRating:null,hideAdultLibraries,adultGenres,adultSources};
+  if (!cap || cap.disabled) return { userId, libraryIds: [], maxAgeRating: 0, hideAdultLibraries, ...lists };
+  if (role === 'admin') return {userId,libraryIds:null,maxAgeRating:null,hideAdultLibraries,...lists};
   // A capped account is refused the sources rated Adult only from the in-memory copy (sourceRatedAdult). A boot that
   // could not read it leaves it empty, which would let this account in: read it first, and fail as the reads above do.
   if (cap.max_age_rating !== null && cap.max_age_rating < ADULT_RATING && !ratedAdultRead) await loadAdultSources();
@@ -567,8 +705,7 @@ export async function viewCtxFor(
     libraryIds: rows.length ? rows.map((r) => r.library_id) : null,
     maxAgeRating: cap?.max_age_rating ?? null,
     hideAdultLibraries,
-    adultGenres,
-    adultSources,
+    ...lists,
   };
 }
 

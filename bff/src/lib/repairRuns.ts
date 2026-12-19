@@ -64,7 +64,7 @@ const TYPICAL_OF = 5;
 /** The history digests are re-read at most this often, or when a run finishes (which invalidates them). */
 const MEMO_MS = 60_000;
 
-type Opts = { only?: readonly string[] | null; seriesId?: string; bookId?: string; sourceId?: string; now?: boolean };
+type Opts = { only?: readonly string[] | null; seriesId?: string; bookId?: string; sourceId?: string; now?: boolean; preferredCopies?: true };
 
 /**
  * The run's kind, which is what its "usually" is the median of. The three Health chips have names of their
@@ -78,6 +78,9 @@ export function kindOf(opts: Opts): string {
     if (only[0] === 'short' && opts.bookId) return 'fix_short';
     if (only[0] === 'gaps' && opts.seriesId) return 'fill';
     if (only[0] === 'failures' && opts.sourceId) return 'retry';
+    // #530: a series page's "Replace with preferred copies", named apart from the nightly's group upgrades so its
+    // "usually" is its own and Recent repairs can say what was pressed.
+    if (only[0] === 'groups' && opts.seriesId && opts.preferredCopies) return 'preferred_copies';
   }
   return `steps:${only.sort().join('+')}${opts.now ? ':now' : ''}`;
 }

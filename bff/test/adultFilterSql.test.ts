@@ -29,7 +29,8 @@ test('no configured value ever appears in the SQL, whatever the context holds', 
   const p = new V.Params();
   const sql = V.browsable('s', ctx(hostile), p);
   for (const h of hostile) assert.ok(!sql.includes(h), `the value ${JSON.stringify(h)} reached the query`);
-  assert.match(sql, /jsonb_array_elements_text\(s2_ad\.adult_genres\)/, 'the list is read from the column');
+  // The list is read where the genre is judged since #535 (adultGenreSql), still from the column.
+  assert.match(sql, /jsonb_array_elements_text\(s_ag\.adult_genres\)/, 'the list is read from the column');
   assert.deepEqual(p.values, [], 'browsable() bound a parameter, which its 25 call sites cannot carry');
 });
 
@@ -105,4 +106,30 @@ test('"Always show" never reaches visible(): it is a shelf switch, and the age c
   const v = V.visible('s', ctx([], { maxAgeRating: 12 }), new V.Params());
   assert.doesNotMatch(v, /adult_exempt/, 'the permission reads the shelf switch');
   assert.match(v, /IS NULL OR .*<= \$1/s, 'the cap itself is still bound');
+});
+
+test('the per-library rules (#535) are read from their columns too, and never reach visible()', () => {
+  // Reintroduce by interpolating ctx.adultLibraries or a scope's ids into browsable(): the hostile id appears in the query.
+  // By reading adult_libraries in visible(): the permission tidies, and a capped account loses series by id.
+  const hostile = "lib') OR true --";
+  const p = new V.Params();
+  const sql = V.browsable('s', ctx(['ecchi'], { adultLibraries: [hostile], adultGenreScopes: { ecchi: [hostile] } }), p);
+  assert.ok(!sql.includes(hostile), 'a configured library id reached the query');
+  assert.match(sql, /s_al\.adult_libraries \? s\.library_id/, 'the ticked libraries are not read from their column');
+  assert.match(sql, /adult_genre_scopes/, 'the genre scopes are not read');
+  assert.deepEqual(p.values, []);
+  const v = V.visible('s', ctx([], { maxAgeRating: 12, adultLibraries: ['lib'] }), new V.Params());
+  assert.doesNotMatch(v, /adult_libraries|adult_genre_scopes/, 'the permission reads a surfacing rule');
+});
+
+test('sanitiseGenreScopes keeps genre -> library ids, drops empty scopes, and anything else is no scope', () => {
+  // Reintroduce by keeping an empty list: it would store a second spelling of "every library".
+  assert.deepEqual(
+    V.sanitiseGenreScopes({ ' Yuri ': ['lib_ab', 'lib_ab', 'bad id!'], yuri: ['lib'], Empty: [], 'line\nbreak': ['lib'] }),
+    { Yuri: ['lib_ab'] },
+  );
+  for (const notMap of [null, undefined, [], ['yuri'], 'yuri', 42]) assert.deepEqual(V.sanitiseGenreScopes(notMap), {});
+  assert.deepEqual(V.sanitiseLibraryIds(['lib', 'private_0f8e-1a', ' lib_ab ', 'lib', 42, 'x y']), ['lib', 'private_0f8e-1a', 'lib_ab']);
+  // A JS judge of something in no library ignores a scoped genre, and keeps an unscoped one.
+  assert.deepEqual([...V.everywhereGenres(['Yuri', ' Ecchi'], { yuri: ['lib'] })], ['ecchi']);
 });

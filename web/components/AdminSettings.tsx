@@ -17,7 +17,7 @@
 // ("Thank you — counted" / "No longer counted", because opting out destroys the identifier) and the read-chapter cleanup
 // ("Read chapters will be deleted" / "Read chapters are kept", because it deletes files). Every other row's outcome is
 // its own state plus the tick.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { useToast } from '@/components/Toast';
@@ -207,6 +207,11 @@ function AdultHidingRow({ data, save }: { data: any; save: Save }) {
  *
  * One row that names the genres (v0.86.0), and an editor where each genre is a square key that stays lit while it is
  * hidden.
+ *
+ * Per-library rules (#535), both surfacing only like the genres: whole libraries to treat as 18+ (an R18 shelf kept off
+ * Home without rating it, which would also close it to accounts limited below 18), and a lit genre narrowed to some
+ * libraries, so a tag an R18 library uses stops hiding the same tag everywhere else. A genre with no libraries picked
+ * counts in every library, as every genre always has.
  */
 function AdultFilterSection({ data, save }: { data: any; save: Save }) {
   const toast = useToast();
@@ -250,10 +255,51 @@ function AdultFilterSection({ data, save }: { data: any; save: Save }) {
   };
   const named = genres.map((k) => allGenres.find((g) => g.key === k)?.label || k);
 
+  // #535: the libraries, for the ticks and the genre scopes. The admin console's own list (same key, so one answer).
+  const { data: libData } = useQuery({
+    queryKey: ['admin-libraries'],
+    queryFn: () => api<{ content: Array<{ id: string; name: string; age_rating: number | null }> }>('/api/admin/libraries'),
+    staleTime: 60_000,
+  });
+  const libraries = libData?.content ?? [];
+  const libName = (id: string) => libraries.find((l) => l.id === id)?.name ?? id;
+  // Held locally and saved whole, as the genres are, for the same two-quick-clicks reason.
+  const [ticked, setTicked] = useState<string[]>(() => (Array.isArray(data.adult_libraries) ? data.adult_libraries : []));
+  useEffect(() => { setTicked(Array.isArray(data.adult_libraries) ? data.adult_libraries : []); }, [data.adult_libraries]);
+  const scopesFrom = (v: unknown): Record<string, string[]> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, string[]> : {});
+  const [scopes, setScopes] = useState<Record<string, string[]>>(() => scopesFrom(data.adult_genre_scopes));
+  useEffect(() => { setScopes(scopesFrom(data.adult_genre_scopes)); }, [data.adult_genre_scopes]);
+  // Stored keys are folded where they are matched (bff lib/visibility.ts), so they are looked up folded here too.
+  const scopeOf = (k: string): string[] => Object.entries(scopes).find(([g]) => g.trim().toLowerCase() === k)?.[1] ?? [];
+  const [scoping, setScoping] = useState<string | null>(null);
+  const tickLibrary = (id: string) => {
+    const was = ticked;
+    const next = was.includes(id) ? was.filter((x) => x !== id) : [...was, id];
+    setTicked(next);
+    // Every query: a tick changes which tabs Library shows (`adult` on /api/libraries) and what every listing answers.
+    save({ adultLibraries: next }).then(() => qc.invalidateQueries())
+      .catch(() => { setTicked(was); toast(tr('Could not save'), 'error'); });
+  };
+  const scopeGenre = (k: string, id: string) => {
+    const was = scopes;
+    const cur = scopeOf(k);
+    const list = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+    // Only the genres still lit keep a scope: one left behind by an unlit genre would come back with it, unseen.
+    const next: Record<string, string[]> = {};
+    for (const g of genres) {
+      const l = g === k ? list : scopeOf(g);
+      if (l.length) next[g] = l;
+    }
+    setScopes(next);
+    save({ adultGenreLibraries: next }).then(() => qc.invalidateQueries({ queryKey: ['adult-filter'] }))
+      .catch(() => { setScopes(was); toast(tr('Could not save'), 'error'); });
+  };
+  const rated = libraries.filter((l) => (l.age_rating ?? 0) >= 18);
+
   return (
     <>
       <SummaryRow id="adult-filter" ref={editor.row} label={tr('18+ filter')} onClick={editor.show}
-        value={named.length ? named.join(', ') : tr('None')} />
+        value={named.length || ticked.length ? [...ticked.map(libName), ...named].join(', ') : tr('None')} />
       <EditorSheet title={tr('18+ filter')} open={editor.open} onClose={editor.close}>
         <div className="py-3 first:pt-1">
           <p className="mb-2 max-w-prose text-[12px] leading-relaxed text-fog-400">
@@ -270,7 +316,62 @@ function AdultFilterSection({ data, save }: { data: any; save: Save }) {
               </button>
             ))}
           </div>
+          {genres.length > 0 && libraries.length > 1 && (
+            <div className="mt-4" data-adult-genre-scopes>
+              <p className="mb-2 max-w-prose text-[12px] leading-relaxed text-fog-400">
+                {tr('A lit genre counts in every library. Pick libraries under it to count it only there, so a tag an 18+ library uses does not hide the same tag everywhere else.')}
+              </p>
+              <div className="divide-y divide-ink-800/80">
+                {genres.map((k) => {
+                  const scope = scopeOf(k);
+                  const open = scoping === k;
+                  return (
+                    <div key={k} className="py-2" data-adult-scope={k}>
+                      <button type="button" aria-expanded={open} onClick={() => setScoping(open ? null : k)}
+                        className="flex w-full items-baseline justify-between gap-3 text-start text-[12px]">
+                        <span className="text-fog-200">{allGenres.find((g) => g.key === k)?.label || k}</span>
+                        <span className="truncate text-[11px] text-fog-500">
+                          {scope.length ? scope.map(libName).join(', ') : tr('All libraries')}
+                        </span>
+                      </button>
+                      {open && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {libraries.map((l) => (
+                            <button key={l.id} type="button" onClick={() => scopeGenre(k, l.id)} aria-pressed={scope.includes(l.id)}
+                              className={`btn-key whitespace-nowrap ${scope.includes(l.id) ? 'btn-key-accent' : ''}`}>
+                              {l.name}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
+        {libraries.length > 0 && (
+          <div className="py-3" data-adult-libraries>
+            <p className="mb-2 max-w-prose text-[12px] leading-relaxed text-fog-400">
+              {tr('Libraries to keep off the shelf while “Show 18+” is off: every series in a lit library is treated as 18+. Unlike rating a library 18+, this does not stop accounts limited below 18 from opening them.')}
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {libraries.map((l) => (
+                <button key={l.id} type="button" onClick={() => tickLibrary(l.id)} aria-pressed={ticked.includes(l.id)}
+                  className={`btn-key whitespace-nowrap ${ticked.includes(l.id) ? 'btn-key-accent' : ''}`}>
+                  {l.name}
+                </button>
+              ))}
+            </div>
+            {rated.length > 0 && (
+              <p className="mt-2 max-w-prose text-[11px] leading-relaxed text-fog-500" data-adult-rated-note>
+                {tr('Already rated 18+: {names}. Those are hidden while “Show 18+” is off and closed to accounts limited below 18, lit or not.',
+                  { names: rated.map((l) => l.name).join(', ') })}
+              </p>
+            )}
+          </div>
+        )}
         <p className="max-w-prose py-3 text-[11px] leading-relaxed text-fog-500" data-source-ratings-note>
           {tr('A whole source is rated on its own sheet: Sources ▸ the source ▸ Age rating. Adult only also keeps it from accounts limited below 18.')}
         </p>
@@ -584,6 +685,7 @@ function SeriesSection({ data, save }: { data: any; save: Save }) {
         <SwitchRow id="fill-details" label={tr('Fill in missing details')}
           help={tr('Off by default. Once a night, a series with no description, genres or author of its own gets them from AniList, when it is linked there and in English, or else from its own source or one it follows; a series with no chapters yet gets a cover too. A series’ own details always win, and so does anything you set in Edit details. Switching this off takes back everything it filled in.')}
           on={data.fill_details === true} onChange={(next) => save({ fillDetails: next })} />
+        <ComicVineKeyRow data={data} save={save} />
         {/* Off by default: outbound traffic to sources that carry nothing else for a series. A series can
             switch it for itself on its Sources & translations sheet. */}
         <SwitchRow id="borrow-names" label={tr('Borrow chapter names from other sources')}
@@ -606,6 +708,41 @@ function SeriesSection({ data, save }: { data: any; save: Save }) {
  * The interval is a menu of hours (v0.86.0): the number box took any number and clamped it after, and a value stored
  * before stays one of the menu's until another is picked (lib/settingsChoices.ts intervalChoices).
  */
+/**
+ * #508: the ComicVine API key, for the libraries that choose ComicVine as their provider (Admin -> Content -> Library).
+ * Write-only: the server answers whether one is set and where from (`comicvine: { set, from }`), never the key, so the
+ * box is always empty and the line above it says what is set. It saves as every row here does, when it is left or on
+ * Enter -- an empty box saves nothing, so tabbing through never clears a key; Remove does that. A key from
+ * COMICVINE_API_KEY cannot be removed here, only replaced.
+ */
+function ComicVineKeyRow({ data, save }: { data: any; save: Save }) {
+  const fid = useId();
+  const { status, run } = useAutosave();
+  const [draft, setDraft] = useState('');
+  const cv = data.comicvine as { set: boolean; from: 'settings' | 'env' | null } | undefined;
+  const state = !cv?.set ? tr('No key is set') : cv.from === 'env' ? tr('A key is set on the server (COMICVINE_API_KEY)') : tr('A key is set');
+  const put = (key: string | null) => run(async () => { await save({ comicvineApiKey: key }); setDraft(''); });
+  const commit = () => { if (draft.trim()) void put(draft.trim()); };
+  return (
+    <Row id="comicvine-key" label={tr('ComicVine API key')} htmlFor={fid} stacked status={status}
+      help={tr('For the libraries you set to look up comic details on ComicVine. A free key comes with a ComicVine account. Nothing is sent to ComicVine without one, or for any other library. The key stays on the server and is not shown again.')}>
+      <p className="mb-2 text-xs text-fog-400" data-comicvine-key={cv?.set ? 'set' : 'unset'}>{state}</p>
+      <div className="flex max-w-md gap-2">
+        <input id={fid} type="password" autoComplete="off" spellCheck={false} value={draft} maxLength={200}
+          onChange={(e) => setDraft(e.target.value)} onBlur={commit} className="field min-w-0 flex-1 font-mono"
+          placeholder={cv?.set ? tr('Paste a new key to replace it') : tr('Paste your key')}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') { e.preventDefault(); commit(); }
+            else if (e.key === 'Escape' && draft) { e.preventDefault(); setDraft(''); }
+          }} />
+        {cv?.from === 'settings' && (
+          <button type="button" className="btn-key h-auto self-stretch" onClick={() => void put(null)} data-comicvine-key-remove>{tr('Remove')}</button>
+        )}
+      </div>
+    </Row>
+  );
+}
+
 function SchedulesSection({ data, save }: { data: any; save: Save }) {
   const interval: number = data.updater_hours ?? 6;
   return (

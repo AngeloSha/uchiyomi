@@ -31,7 +31,7 @@ const AdmZip = require('adm-zip');
 
 const S = 's_tr_series', FOLDER = 'T!tr/Ribbon';
 const A = 'b_tr_ch1', B = 'b_tr_ch2';
-const USERS = ['tr-admin', 'tr-member', 'tr-walled'];
+const USERS = ['tr-admin', 'tr-member', 'tr-walled', 'tr-other'];
 const ids: Record<string, string> = {};
 /** Each page is a plain picture whose width says which page it is: 300 + 10 x chapter + page. */
 const widthOf = (ch: number, page: number) => 300 + 10 * ch + page;
@@ -44,6 +44,8 @@ let imgCookie = '';
 
 /** What the fakes saw, in order. */
 const read: number[] = [];
+/** Whether each OCR call asked for the relaxed bars (#519). */
+const relaxed: boolean[] = [];
 const told: { system: string; content: any }[] = [];
 let ocrGate: Promise<void> | null = null;
 let ocrScore = 0.97;
@@ -53,9 +55,10 @@ let vision = false;
 
 const fakeEngine = () => ({
   ocr: {
-    async read(bytes: Buffer) {
+    async read(bytes: Buffer, _lang?: string, _timeout?: number, opts?: { relaxed?: boolean }) {
       const w = (await sharp(bytes).metadata()).width as number;
       read.push(w);
+      relaxed.push(opts?.relaxed === true);
       if (ocrGate) await ocrGate;
       return { lines: [{ box: [20, 20, 200, 44] as [number, number, number, number], text: '笛子!', score: ocrScore, tall: false }], width: w, height: 400, ms: 1 };
     },
@@ -139,6 +142,7 @@ beforeEach(async () => {
   await queue._queueSettled();
   queue.clearQueue();
   read.length = 0;
+  relaxed.length = 0;
   told.length = 0;
   ocrGate = null; ocrScore = 0.97; modelFails = null; vision = false;
   await q('DELETE FROM page_translations WHERE book_id = ANY($1)', [[A, B]]);
@@ -353,4 +357,119 @@ test('translations go with their chapter, and names with their series', { skip }
   // Put chapter 2 back for any later run of this file.
   await q(`INSERT INTO lib_books (id, series_id, source, file, number, title, pages, root) VALUES ($1,$2,'T!tr',$3,2,'Chapter 2',2,$4)`,
     [B, S, `${FOLDER}/${B}.cbz`, join(ROOT, 'dl')]);
+});
+
+// ---- #519: translate ahead, from the series page, and "Also translate text outside speech bubbles" ----
+
+const ahead = (books: string[], who = 'tr-member', extra: Record<string, unknown> = {}) =>
+  app.inject({ method: 'POST', url: `/api/series/${S}/translations`, headers: as(ids[who]), payload: { lang: 'en', books, ...extra } });
+const aheadNow = async (who = 'tr-member') => {
+  const r = await app.inject({ method: 'GET', url: `/api/series/${S}/translations?lang=en`, headers: as(ids[who]) });
+  assert.equal(r.statusCode, 200, r.body);
+  return r.json();
+};
+
+test('#519: chapters translated ahead go behind a reader, in the order asked, into the reader\'s own translations', { skip }, async () => {
+  let open!: () => void;
+  ocrGate = new Promise<void>((r) => { open = r; });
+  const r = await ahead([B, A]);
+  assert.equal(r.statusCode, 202, r.body);
+  assert.equal(r.json().queued, 2);
+  while (!read.length) await new Promise((res) => setTimeout(res, 5));
+  // Chapter 2's first page is being read; the series page shows both chapters waiting, progress and all.
+  const st = await aheadNow();
+  assert.deepEqual(st.chapters.map((c: any) => [c.id, c.pages, c.done, c.waiting, c.mine]), [[A, 3, 0, 3, true], [B, 2, 0, 2, true]]);
+  // A reader opens chapter 1 at page 3 meanwhile: it goes first, then the rest of what was asked ahead.
+  await ask(A, 3);
+  ocrGate = null;
+  open();
+  await queue._queueSettled();
+  // Reintroduce newest-first for ahead asks (or ahead asks before the reader's): chapter 1 page 3 is not second.
+  assert.deepEqual(read, [widthOf(2, 1), widthOf(1, 3), widthOf(1, 1), widthOf(1, 2), widthOf(2, 2)]);
+  // The same stored translations the reader reads: opening the chapters now needs nothing more.
+  assert.deepEqual(Object.keys((await status(A)).pages).sort(), ['1', '2', '3']);
+  assert.deepEqual(Object.keys((await status(B)).pages).sort(), ['1', '2']);
+  assert.deepEqual((await aheadNow()).chapters, [], 'nothing waits any more');
+  // Asked again, a chapter already translated is not queued.
+  const again = await ahead([A]);
+  assert.deepEqual([again.json().queued, again.json().already], [0, 1]);
+  await queue._queueSettled();
+  assert.equal(read.length, 5);
+});
+
+test('#519: translate ahead is cancelled by whoever asked (or an admin), and only for chapters of that series they can open', { skip }, async () => {
+  let open!: () => void;
+  ocrGate = new Promise<void>((r) => { open = r; });
+  await ahead([A, B]);
+  while (!read.length) await new Promise((res) => setTimeout(res, 5));
+  const other = await app.inject({ method: 'DELETE', url: `/api/series/${S}/translations?lang=en`, headers: as(ids['tr-other']) });
+  // Another member of the household: not theirs to cancel.
+  // Reintroduce by cancelling every ask regardless of who made it: one member stops another's.
+  assert.equal(other.json().cancelled, 0);
+  assert.equal(other.json().chapters.every((c: any) => c.mine === false), true);
+  const mine = await app.inject({ method: 'DELETE', url: `/api/series/${S}/translations?lang=en`, headers: as(ids['tr-member']) });
+  assert.equal(mine.statusCode, 200, mine.body);
+  assert.equal(mine.json().cancelled, 2);
+  ocrGate = null;
+  open();
+  await queue._queueSettled();
+  // Reintroduce by leaving the asks in the queue: chapter 1's other pages and chapter 2 are read after Cancel.
+  assert.deepEqual(read, [widthOf(1, 1)], 'the page in work is finished, nothing after it');
+  assert.deepEqual(Object.keys((await status(A)).pages), ['1']);
+
+  // An admin may cancel anyone's.
+  ocrGate = new Promise<void>((r) => { open = r; });
+  await ahead([B]);
+  while (read.length < 2) await new Promise((res) => setTimeout(res, 5));
+  const admin = await app.inject({ method: 'DELETE', url: `/api/series/${S}/translations?lang=en`, headers: as(ids['tr-admin']) });
+  assert.equal(admin.json().cancelled, 1);
+  ocrGate = null;
+  open();
+  await queue._queueSettled();
+
+  // Reintroduce by dropping seriesVisible: the walled member queues (or reads) a series they cannot see.
+  assert.equal((await ahead([A], 'tr-walled')).statusCode, 404);
+  assert.equal((await app.inject({ method: 'GET', url: `/api/series/${S}/translations?lang=en`, headers: as(ids['tr-walled']) })).statusCode, 404);
+  // A chapter of another series, or none at all, is skipped rather than queued.
+  const odd = await ahead(['b_tr_nope']);
+  assert.deepEqual([odd.statusCode, odd.json().queued, odd.json().skipped], [202, 0, 1]);
+  assert.equal((await ahead([])).statusCode, 400);
+  assert.equal((await ahead(Array.from({ length: 26 }, (_, i) => `b_${i}`))).statusCode, 400, 'never a whole library in one ask');
+  await setSwitch(false);
+  // Reintroduce by skipping the switch here: translate ahead runs with Translate pages off.
+  assert.equal((await ahead([A])).statusCode, 409);
+  await setSwitch(true);
+  await queue._queueSettled();
+  assert.equal(read.length, 2);
+});
+
+test('#519: "Also translate text outside speech bubbles" reads with the relaxed bars into its own translations, served at tx=all', { skip }, async () => {
+  const r = await app.inject({ method: 'POST', url: `/api/books/${A}/translations`, headers: as(ids['tr-member']), payload: { lang: 'en', from: 3, text: 'all' } });
+  assert.equal(r.statusCode, 202, r.body);
+  await queue._queueSettled();
+  // Reintroduce by not passing the mode to the OCR: the faint captions are dropped before the model sees them.
+  assert.deepEqual(relaxed, [true]);
+  assert.match(told[0].system, /tables of contents are translated too/);
+  const row = (await q(`SELECT engine, regions FROM page_translations WHERE book_id = $1 AND page = 3`, [A]))[0];
+  // Reintroduce by storing it under the default key: the default reader is served the other mode's page, and back.
+  assert.equal(row.engine, 'small-v1-all');
+  assert.equal(row.regions[0].keep, true);
+  // The default mode knows nothing of it, and the opt-in mode does.
+  assert.deepEqual((await status(A)).pages, {});
+  const st = (await app.inject({ method: 'GET', url: `/api/books/${A}/translations?lang=en&text=all`, headers: as(ids['tr-member']) })).json();
+  assert.deepEqual(Object.keys(st.pages), ['3']);
+  const drawn = await app.inject({ method: 'GET', url: `/img/lib/books/${A}/page/3?tl=en&tx=all&tv=${st.pages['3']}`, headers: { cookie: imgCookie } });
+  assert.match(String(drawn.headers['cache-control']), /immutable/);
+  const plain = await app.inject({ method: 'GET', url: `/img/lib/books/${A}/page/3?tl=en&tv=${st.pages['3']}`, headers: { cookie: imgCookie } });
+  assert.equal(plain.headers['cache-control'], 'private, no-store', 'the default mode has no translation of this page yet');
+  // The default path reads as it always has.
+  await ask(B, 1);
+  await queue._queueSettled();
+  assert.deepEqual(relaxed, [true, false, false]);
+  // And translate ahead takes the mode too.
+  await q('DELETE FROM page_translations WHERE book_id = $1', [B]);
+  relaxed.length = 0;
+  await ahead([B], 'tr-member', { text: 'all' });
+  await queue._queueSettled();
+  assert.deepEqual(relaxed, [true, true]);
 });

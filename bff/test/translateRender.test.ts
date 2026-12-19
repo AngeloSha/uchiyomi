@@ -64,6 +64,16 @@ test('a sound effect on the art is left as drawn; a longer caption on the art ge
   assert.ok(await ink(caption.buffer, TEXT_BOX) < was / 2, 'the caption is boxed and rewritten');
 });
 
+test('#519: a short text outside a bubble is set too when its region is marked keep (the opt-in mode)', async () => {
+  const before = await page({ bubble: false });
+  const was = await ink(before, TEXT_BOX);
+  // An artbook's two-character name under an illustration: by default it reads as a sound effect and is left alone.
+  assert.equal(await ink((await renderPage(before, [region({ source: '笛子', text: 'Fueko' })], 'en', NO_FONTS)).buffer, TEXT_BOX), was);
+  // Reintroduce by dropping the `keep` check in renderPage: the name stays untranslated in the opt-in mode.
+  const kept = await renderPage(before, [region({ source: '笛子', text: 'Fueko', keep: true })], 'en', NO_FONTS);
+  assert.ok(await ink(kept.buffer, TEXT_BOX) < was / 2, 'boxed and rewritten');
+});
+
 test('a page keeps its format, and a region with nothing to say changes nothing', async () => {
   const jpg = await page({ bubble: true, format: 'jpeg' });
   const out = await renderPage(jpg, [region()], 'en', NO_FONTS);

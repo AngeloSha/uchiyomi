@@ -270,7 +270,7 @@ export function SeriesEditor({ id, series, tab: opening = 'details', onClose, on
               </section>
               <div className={`min-w-0 [&_.field]:max-w-none ${tab === 'art' ? 'hidden md:block' : ''}`}>
                 <Pane id={paneId('details')} tab={tabId('details')} shown={fields === 'details'} name="details">
-                  <DetailsPane meta={meta} save={saveMeta} />
+                  <DetailsPane id={id} meta={meta} save={saveMeta} onSaved={onSaved} />
                 </Pane>
                 <Pane id={paneId('reading')} tab={tabId('reading')} shown={fields === 'reading'} name="reading">
                   <ReadingPane id={id} series={series} meta={meta} save={saveMeta} onSaved={onSaved} />
@@ -296,7 +296,7 @@ function Pane({ id, tab, shown, name, children }: { id: string; tab: string; sho
 
 /* =============================== Details =============================== */
 
-function DetailsPane({ meta, save }: { meta: SeriesMeta; save: (p: Partial<SeriesMeta>) => Promise<void> }) {
+function DetailsPane({ id, meta, save, onSaved }: { id: string; meta: SeriesMeta; save: (p: Partial<SeriesMeta>) => Promise<void>; onSaved: () => void }) {
   // The route's own caps (bff routes/admin.ts), so a field cannot hold what the save would refuse.
   return (
     <>
@@ -307,7 +307,125 @@ function DetailsPane({ meta, save }: { meta: SeriesMeta; save: (p: Partial<Serie
         onSave={(author) => save({ author })} />
       <StatusRow value={meta.status} onSave={(status) => save({ status })} />
       <GenresRow genres={meta.genres} onSave={(genres) => save({ genres })} />
+      <ComicVineRow id={id} save={save} onSaved={onSaved} />
     </>
+  );
+}
+
+/** A volume as GET /api/admin/comicvine/search lists it (bff lib/comicvine.ts ComicVineVolume). */
+interface ComicVineVolume {
+  id: string; name: string; startYear: number | null; publisher: string | null; cover: string | null; thumb: string | null;
+  issueCount: number | null; siteUrl: string | null; description: string;
+}
+interface ComicVineInfo {
+  configured: boolean;
+  automatic: boolean;
+  query: string;
+  year: number | null;
+  link: { volumeId: string | null; name: string | null; startYear: number | null; publisher: string | null; issueCount: number | null;
+    siteUrl: string | null; manual: boolean } | null;
+}
+
+/** "Image · 2012 · 66 issues": what tells two volumes of one name apart. */
+function volumeFacts(v: { publisher: string | null; startYear: number | null; issueCount: number | null }): string {
+  const parts = [v.publisher, v.startYear ? String(v.startYear) : null,
+    v.issueCount == null ? null : v.issueCount === 1 ? tr('1 issue') : tr('{n} issues', { n: v.issueCount })];
+  return parts.filter(Boolean).join(' · ');
+}
+
+/**
+ * #508: the series' ComicVine volume, and a search to pick it by hand. Nothing at all while no ComicVine key is set (bff
+ * GET /api/admin/series/:id/comicvine says `configured`), so an install that never set one sees Edit details as it was.
+ * Link stores the volume (bff lib/comicvineDetails.ts: an empty automatic cover follows it, and the automatic look leaves
+ * a hand-made link alone); Use description writes the volume's description into Description, as typing it would.
+ */
+function ComicVineRow({ id, save, onSaved }: { id: string; save: (p: Partial<SeriesMeta>) => Promise<void>; onSaved: () => void }) {
+  const fid = useId();
+  const qc = useQueryClient();
+  const toast = useToast();
+  const { run } = useAutosave();
+  const { data: info } = useQuery({
+    queryKey: ['comicvine', id],
+    queryFn: () => api<ComicVineInfo>(`/api/admin/series/${id}/comicvine`),
+    staleTime: 60_000,
+  });
+  const [term, setTerm] = useState<string | null>(null);
+  const [found, setFound] = useState<ComicVineVolume[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!info?.configured) return null;
+  const query = term ?? info.query;
+  const search = async () => {
+    if (!query.trim() || busy) return;
+    setBusy(true);
+    try {
+      const year = term == null && info.year ? `&year=${info.year}` : '';
+      const r = await api<{ content: ComicVineVolume[] }>(`/api/admin/comicvine/search?q=${encodeURIComponent(query.trim())}${year}`);
+      setFound(r.content);
+    } catch (e) {
+      toast(msgOf(e, tr('ComicVine did not answer')), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const setLink = (volumeId: string | null, remove = false) => run(async () => {
+    await api(`/api/admin/series/${id}/comicvine`, remove ? { method: 'DELETE' } : { method: 'PUT', json: { volumeId } });
+    await qc.invalidateQueries({ queryKey: ['comicvine', id] });
+    onSaved();
+  });
+  const link = info.link;
+  return (
+    <Row label={tr('ComicVine')} htmlFor={fid} stacked
+      help={link?.volumeId
+        ? undefined
+        : info.automatic ? tr('This library looks series up on ComicVine by itself, by name and year. Search to pick the volume by hand.')
+          : tr('Search ComicVine for this series’ volume. Linking it gives the series its cover where it has none.')}>
+      <div data-comicvine>
+        {link?.volumeId && (
+          <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" data-comicvine-linked={link.volumeId}>
+            <span className="min-w-0 text-fog-200">
+              {tr('Linked to {name}', { name: link.name ?? link.volumeId })}
+              <span className="ms-1 text-fog-500">{volumeFacts(link)}</span>
+            </span>
+            {link.siteUrl && <a href={link.siteUrl} target="_blank" rel="noreferrer noopener" className="text-accent">{tr('Open on ComicVine')}</a>}
+            <button type="button" className="text-fog-400 hover:text-fog-100" onClick={() => void setLink(null, true)}>{tr('Unlink')}</button>
+          </div>
+        )}
+        <div className="flex gap-2">
+          <input id={fid} className="field min-w-0 flex-1" dir="auto" value={query} maxLength={200}
+            onChange={(e) => setTerm(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void search(); } }} />
+          <button type="button" className="btn-key h-auto self-stretch" disabled={busy || !query.trim()} onClick={() => void search()}>
+            {busy ? tr('Searching…') : tr('Search')}
+          </button>
+        </div>
+        {found && !found.length && <p className="mt-2 text-xs text-fog-500">{tr('ComicVine has no volume by that name.')}</p>}
+        {found && found.length > 0 && (
+          <ul className="mt-2 space-y-1.5" data-comicvine-results>
+            {found.map((v) => (
+              <li key={v.id} className="flex items-start gap-2.5 rounded-lg border border-ink-700 bg-ink-900/40 p-2" data-comicvine-volume={v.id}>
+                {v.thumb
+                  ? <img src={v.thumb} alt="" referrerPolicy="no-referrer" loading="lazy" className="h-16 w-11 shrink-0 rounded-sm object-cover" />
+                  : <span aria-hidden className="h-16 w-11 shrink-0 rounded-sm bg-ink-800" />}
+                <span className="min-w-0 flex-1">
+                  <span dir="auto" className="block truncate text-xs font-medium text-fog-100">{v.name}</span>
+                  <span className="block text-[11px] text-fog-500">{volumeFacts(v)}</span>
+                  <span className="mt-1 flex flex-wrap gap-1.5">
+                    {link?.volumeId === v.id
+                      ? <span className="text-[11px] text-accent">{tr('Linked')}</span>
+                      : <button type="button" className="btn-ghost px-2 py-0.5 text-[11px]" onClick={() => void setLink(v.id)}>{tr('Link')}</button>}
+                    {v.description && (
+                      <button type="button" className="btn-ghost px-2 py-0.5 text-[11px]" onClick={() => void save({ summary: v.description })}>
+                        {tr('Use description')}
+                      </button>
+                    )}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </Row>
   );
 }
 

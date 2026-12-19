@@ -17,6 +17,18 @@ export const REC_MIN_WIDTH = 320;
 /** Lines are recognised this many at a time, narrowest first so a batch pads little. */
 export const REC_BATCH = 6;
 
+/**
+ * What the OCR keeps: a detected box's mean probability (DB's box_thresh) and a recognised line's score. The default is
+ * RapidOCR's, and what every page has been read with. RELAXED is "Also translate text outside speech bubbles" (#519):
+ * an artbook's captions and a contents page are thin or small type straight on the art, the kind of text whose boxes and
+ * lines score lowest, and anything under a bar is dropped before the model ever sees it. The relaxed bars let fainter
+ * text through; what they let through that is not text (screentone, a stray stroke) the model blanks as noise.
+ * ⚠️ Not tuned on a measured set of pages: the relaxed values are a step down, not a calibration. The default stays.
+ */
+export const OCR_DEFAULT = { boxThresh: 0.5, minScore: 0.5 } as const;
+export const OCR_RELAXED = { boxThresh: 0.35, minScore: 0.3 } as const;
+export const ocrBars = (relaxed: boolean) => (relaxed ? OCR_RELAXED : OCR_DEFAULT);
+
 export interface Box { x0: number; y0: number; x1: number; y1: number; score: number; contentBox?: [number, number, number, number] }
 export interface OcrLine {
   box: [number, number, number, number]; text: string; score: number; tall: boolean;

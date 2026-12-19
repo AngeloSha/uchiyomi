@@ -3,7 +3,7 @@
 // is checked (prompt.ts). Pure; no model, no database. Each case names the edit that breaks it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { alphabet, ctcDecode, dbBoxes, detSize, isTall, recWidth, REC_HEIGHT, type OcrLine } from '../src/lib/translate/ocrCore';
+import { alphabet, ctcDecode, dbBoxes, detSize, isTall, ocrBars, OCR_DEFAULT, recWidth, REC_HEIGHT, type OcrLine } from '../src/lib/translate/ocrCore';
 import { bubblesOf, ocrLooksUnreliable } from '../src/lib/translate/bubbles';
 import { answerSchema, pageText, parseAnswer, systemPrompt } from '../src/lib/translate/prompt';
 
@@ -46,6 +46,17 @@ test('each blob of text in the probability map is one box, grown around the text
 test('a faint blob is not text', () => {
   // Reintroduce by dropping the box threshold: the 0.4 smudge (over the 0.3 line, under 0.5) is read as a line.
   assert.deepEqual(dbBoxes(map(50, 50, [[5, 5, 30, 15]], 0.4), 50, 50, 50, 50), []);
+});
+
+test('#519: with "Also translate text outside speech bubbles" a fainter box is kept; by default it is not', () => {
+  // A caption printed thin on the art: its box scores 0.45, between the relaxed bar and the default one.
+  const faint = map(50, 50, [[5, 5, 30, 15]], 0.45);
+  // Reintroduce by lowering OCR_DEFAULT.boxThresh: the default reads the faint box, and every existing page reads differently.
+  assert.deepEqual(dbBoxes(faint, 50, 50, 50, 50, { boxThresh: ocrBars(false).boxThresh }), []);
+  assert.deepEqual(OCR_DEFAULT, { boxThresh: 0.5, minScore: 0.5 }, 'the default bars are RapidOCR\'s, unchanged');
+  // Reintroduce by having ocrBars ignore `relaxed`: the caption is dropped in the opt-in mode too.
+  assert.equal(dbBoxes(faint, 50, 50, 50, 50, { boxThresh: ocrBars(true).boxThresh }).length, 1);
+  assert.ok(ocrBars(true).minScore < ocrBars(false).minScore, 'and fainter recognised lines');
 });
 
 test('a line at least 1.5 times taller than wide is vertical; its width at 48 px high keeps its aspect, capped', () => {
@@ -160,4 +171,15 @@ test('the model is told the target language, the names and the lines before, and
   assert.match(text, /exactly 2 strings/);
   assert.doesNotMatch(text, /The image is this page/);
   assert.match(pageText(bubbles, { sourceLang: 'ja', names: [], previous: [] }, true), /^The image is this page\./m);
+});
+
+test('#519: the model is told captions and contents pages are text only with the opt-in, and the default prompt is unchanged', () => {
+  // Reintroduce by giving the default prompt the new lines: every existing translation's instructions change.
+  assert.match(systemPrompt('en'), /only OCR noise \(stray letters, page numbers, watermarks, site names\)/);
+  assert.doesNotMatch(systemPrompt('en'), /tables of contents/);
+  // Reintroduce by ignoring `all`: a contents page's titles and page numbers are blanked as noise again.
+  const all = systemPrompt('en', true);
+  assert.match(all, /tables of contents are translated too/);
+  assert.doesNotMatch(all, /page numbers, watermarks/, 'a page number is not noise there');
+  assert.match(all, /natural English/);
 });

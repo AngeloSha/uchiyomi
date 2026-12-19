@@ -11,7 +11,10 @@
 //     self-declared NSFW source does, and is not asked at all;
 //   - the genre list is read in SQL from its column (browsable() cannot bind), so a hostile value stored
 //     straight into the column, past the PATCH route, must neither break a listing nor change its answer,
-//     and a legitimate name with an apostrophe must still match.
+//     and a legitimate name with an apostrophe must still match;
+//   - #535's per-library rules: a library ticked in the filter hides only its own series, a genre scoped to some
+//     libraries hides only there (and marks nothing outside every library), and neither touches what an account
+//     limited below 18 may open.
 //
 // Skipped automatically unless TEST_DATABASE_URL is set.
 import test from 'node:test';
@@ -33,6 +36,12 @@ const RETAGGED = 's_af_retagged';
 const QUOTED = 's_af_quoted';
 const PLAIN = 's_af_plain';
 const SERIES = [TAGGED, EXEMPT, RETAGGED, QUOTED, PLAIN];
+/** #535: a second unrated library, the one the per-library rules name, and a series in each carrying the scoped genre. */
+const LIB_R18 = 'lib_af_r18';
+const R18_PLAIN = 's_af_r18_plain';
+const R18_SCOPED = 's_af_r18_yuri';
+const CLEAN_SCOPED = 's_af_clean_yuri';
+const PER_LIB = [R18_PLAIN, R18_SCOPED, CLEAN_SCOPED];
 const TITLE = (id: string) => `Zzz AF ${id}`;
 const ADMIN = 'af-admin';
 const MEMBER = 'af-member';
@@ -76,12 +85,13 @@ test('the 18+ filter hides named genres and sources, and nothing else', { skip }
   } as any);
 
   const cleanup = async () => {
-    await q('DELETE FROM series_overrides WHERE series_id = ANY($1)', [SERIES]).catch(() => {});
-    await q('DELETE FROM lib_series WHERE id = ANY($1)', [SERIES]).catch(() => {});
-    await q('DELETE FROM libraries WHERE id = $1', [LIB]).catch(() => {});
+    await q('DELETE FROM series_overrides WHERE series_id = ANY($1)', [[...SERIES, ...PER_LIB]]).catch(() => {});
+    await q('DELETE FROM lib_series WHERE id = ANY($1)', [[...SERIES, ...PER_LIB]]).catch(() => {});
+    await q('DELETE FROM libraries WHERE id = ANY($1)', [[LIB, LIB_R18]]).catch(() => {});
     await q('DELETE FROM users WHERE username = ANY($1)', [[ADMIN, MEMBER, CAPPED]]).catch(() => {});
     // Shared database: leaving a list behind would quietly change what every later suite's listings return.
-    await q(`UPDATE server_settings SET adult_genres = '[]'::jsonb, adult_sources = '[]'::jsonb, adult_hiding = true WHERE id = 1`).catch(() => {});
+    await q(`UPDATE server_settings SET adult_genres = '[]'::jsonb, adult_sources = '[]'::jsonb, adult_hiding = true,
+               adult_libraries = '[]'::jsonb, adult_genre_scopes = '{}'::jsonb WHERE id = 1`).catch(() => {});
     applyAdultHiding(true);
     invalidateAdultFilter();
   };
@@ -103,6 +113,14 @@ test('the 18+ filter hides named genres and sources, and nothing else', { skip }
       `INSERT INTO lib_series (id, source, title, folder, books_count, library_id, genres, latest_mtime, created_at)
        VALUES ($1,'T!af',$2,$3,1,$4,$5, 1, now())`,
       [sid, TITLE(sid), `T!af/${sid}`, LIB, genresOf[sid]],
+    );
+  }
+  await q(`INSERT INTO libraries (id, name, path, age_rating) VALUES ($1,'AF R18 Shelf','/af-r18',NULL)`, [LIB_R18]);
+  for (const [sid, lib, genres] of [[R18_PLAIN, LIB_R18, ['Action']], [R18_SCOPED, LIB_R18, ['ZzzAF Yuri']], [CLEAN_SCOPED, LIB, ['zzzaf yuri ']]] as const) {
+    await q(
+      `INSERT INTO lib_series (id, source, title, folder, books_count, library_id, genres, latest_mtime, created_at)
+       VALUES ($1,'T!af',$2,$3,1,$4,$5, 1, now())`,
+      [sid, TITLE(sid), `T!af/${sid}`, lib, [...genres]],
     );
   }
   // The admin re-tagged this one without the adult genre; the override is what counts.
@@ -298,6 +316,108 @@ test('the 18+ filter hides named genres and sources, and nothing else', { skip }
       // With the list empty again, genres prove nothing either way.
       await patch({ adultGenres: [] });
       assert.deepEqual(await search('&adult=1'), ['Zzzafgenre clean:?', 'Zzzafgenre tagged:?']);
+    });
+
+    /** Which of the #535 series a listing names, as `listed` does for the others. */
+    const listedPer = async (adult = false, h: Record<string, string> = headers): Promise<string[]> => {
+      const r = await app.inject({ method: 'POST', url: `/api/series/search${adult ? '?adult=1' : ''}`, headers: h,
+        payload: { query: 'Zzz AF', size: 100 } });
+      assert.equal(r.statusCode, 200, `the listing failed: ${r.body}`);
+      return PER_LIB.filter((sid) => r.body.includes(sid)).sort();
+    };
+    const as = (id: string) => ({ authorization: `Bearer ${app.jwt.sign({ sub: id, role: 'user' })}` });
+    const libsFor = async (h: Record<string, string>) =>
+      ((await app.inject({ method: 'GET', url: '/api/libraries', headers: h })).json() as Array<{ id: string; adult: boolean }>);
+
+    await t.test('PREMISE (#535): with no per-library rules every series of both libraries is listed', async () => {
+      await patch({ adultGenres: [], adultSources: [] });
+      assert.deepEqual(await listedPer(), [...PER_LIB].sort());
+    });
+
+    await t.test('a ticked library hides only its own series (#535), and opens to a capped account as before', async () => {
+      // Reintroduce by dropping the adult_libraries clause from browsable(): R18_PLAIN and R18_SCOPED stay listed.
+      const row = await patch({ adultLibraries: [LIB_R18, LIB_R18, 'not a library id!'] });
+      assert.deepEqual(row.adult_libraries, [LIB_R18], 'stored de-duplicated, and an id no library could have is dropped');
+      assert.deepEqual(await listedPer(), [CLEAN_SCOPED], 'the tick did not hide exactly that library');
+      assert.deepEqual(await listed(), [...SERIES].sort(), 'the tick reached another library');
+      assert.deepEqual(await listedPer(true), [...PER_LIB].sort(), 'the reveal did not bring them back');
+      // The library list marks it 18+ for whoever may reveal it, so its tab hides with the rated ones'; and the reveal is
+      // offered on its account. Reintroduce by marking rated libraries alone in owned.libraries: the first assert fails.
+      assert.equal((await libsFor(as(member))).find((l) => l.id === LIB_R18)?.adult, true, 'the ticked library is not marked 18+');
+      assert.equal((await libsFor(as(member))).find((l) => l.id === LIB)?.adult, false);
+      assert.equal(await offered(member), true, 'a ticked library did not offer the reveal');
+      // Surfacing only. The capped account is never offered the reveal, its listing stays tidy, and it still opens every
+      // series in the library: the tick is not libraries.age_rating. Reintroduce by reading adult_libraries in visible():
+      // seriesVisible answers false.
+      const { seriesVisible, viewCtxFor } = await import('../src/lib/visibility');
+      assert.equal(await offered(capped), false, 'an account capped below 18 was offered the reveal');
+      assert.equal((await libsFor(as(capped))).find((l) => l.id === LIB_R18)?.adult, false, 'the capped account was offered a reveal by the library list');
+      assert.deepEqual(await listedPer(false, as(capped)), [CLEAN_SCOPED]);
+      for (const sid of [R18_PLAIN, R18_SCOPED]) {
+        assert.equal(await seriesVisible(sid, await viewCtxFor(capped, 'user', { hideAdult: true })), true, `the tick refused ${sid} to a capped account`);
+      }
+      // "Always show" lets one series out of a ticked library, as out of a rated one.
+      await q(`INSERT INTO series_overrides (series_id, adult_exempt) VALUES ($1, true)
+               ON CONFLICT (series_id) DO UPDATE SET adult_exempt = true`, [R18_PLAIN]);
+      try {
+        assert.deepEqual(await listedPer(), [CLEAN_SCOPED, R18_PLAIN].sort(), '"Always show" did not lift the tick');
+      } finally {
+        await q('DELETE FROM series_overrides WHERE series_id = $1', [R18_PLAIN]);
+      }
+      await patch({ adultLibraries: [] });
+      assert.deepEqual(await listedPer(), [...PER_LIB].sort(), 'unticking did not bring them back');
+      assert.equal(await offered(member), false, 'an emptied tick list still offered the reveal');
+    });
+
+    await t.test('a scoped genre hides only in the libraries it names (#535); an unscoped one everywhere, as before', async () => {
+      // Unscoped first: the genre counts in every library, exactly as a list stored before #535 does.
+      await patch({ adultGenres: ['ZzzAF Yuri'] });
+      assert.deepEqual(await listedPer(), [R18_PLAIN], 'PREMISE: an unscoped genre hides in every library');
+      // Scoped to the R18 shelf: the clean shelf's series with the same genre comes back. Spelt differently on purpose:
+      // the scope's key folds as the genre list does. Reintroduce a plain IN over adult_genres in adultGenreSql:
+      // CLEAN_SCOPED stays hidden.
+      const row = await patch({ adultGenreLibraries: { ' zzzaf YURI': [LIB_R18], 'zzzaf unused': [] } });
+      assert.deepEqual(row.adult_genre_scopes, { 'zzzaf YURI': [LIB_R18] }, 'stored trimmed, and an empty scope (every library) dropped');
+      assert.deepEqual(await listedPer(), [CLEAN_SCOPED, R18_PLAIN].sort(), 'the scoped genre did not hide only in its library');
+      assert.deepEqual(await listedPer(true), [...PER_LIB].sort(), 'the reveal did not bring it back');
+      // Other genres on the list keep counting everywhere: TAGGED and EXEMPT carry Ecchi in the clean library.
+      await patch({ adultGenres: ['ZzzAF Yuri', 'ZzzAF Ecchi'] });
+      assert.deepEqual(await listed(), [PLAIN, QUOTED, RETAGGED].sort(), 'a scope on one genre changed another');
+      // The digest's context carries no lists: the scope is read in SQL, so it holds there too.
+      const { browsableIds, SYSTEM_CTX, seriesVisible, viewCtxFor } = await import('../src/lib/visibility');
+      assert.deepEqual([...await browsableIds(PER_LIB, { ...SYSTEM_CTX, hideAdultLibraries: true })].sort(), [CLEAN_SCOPED, R18_PLAIN].sort());
+      // Never a permission: the capped account opens the series the scoped genre hides.
+      assert.equal(await seriesVisible(R18_SCOPED, await viewCtxFor(capped, 'user', { hideAdult: true })), true);
+      // The automatic banner rule reads the same predicate; it must at least still be a query.
+      const { heroEligible } = await import('../src/lib/autoHero');
+      await q(`SELECT s.id FROM lib_series s WHERE s.id = ANY($1) AND ${heroEligible('s')}`, [PER_LIB]);
+      // A stored scope value this build does not understand (a hand edit) is no scope at all: the genre counts everywhere.
+      await q(`UPDATE server_settings SET adult_genre_scopes = '["zzzaf yuri"]'::jsonb WHERE id = 1`);
+      invalidateAdultFilter();
+      assert.deepEqual(await listedPer(), [R18_PLAIN], 'a non-object scope value changed the rule');
+      await patch({ adultGenres: [], adultGenreLibraries: {} });
+    });
+
+    await t.test('a scoped genre does not mark a Discover result, which is in no library (#535)', async () => {
+      // Reintroduce by comparing ratingOf against the whole genre list: the tagged title still reads 18+.
+      const search = async () => {
+        const r = await app.inject({ method: 'GET', url: '/api/sources/search-all?q=Zzzafscope&wait=3000&adult=1', headers });
+        assert.equal(r.statusCode, 200, r.body);
+        return (r.json().content as Array<{ title: string; rating?: string }>)
+          .filter((g) => g.title.startsWith('Zzzafscope ')).map((g) => `${g.title}:${g.rating ?? '?'}`).sort();
+      };
+      await patch({ adultGenres: ['ZzzAF Ecchi'] });
+      assert.ok((await search()).includes('Zzzafscope tagged:adult'), 'PREMISE: an unscoped genre marks the result');
+      await patch({ adultGenreLibraries: { 'zzzaf ecchi': [LIB_R18] } });
+      assert.ok(!(await search()).includes('Zzzafscope tagged:adult'), 'a genre scoped to a library marked a result in none');
+      await patch({ adultGenres: [], adultGenreLibraries: {} });
+    });
+
+    await t.test('the PATCH route refuses a 501st scoped genre (#535)', async () => {
+      // Reintroduce by dropping the refine on adultGenreLibraries: the 501 below is stored.
+      const many = Object.fromEntries(Array.from({ length: 501 }, (_, i) => [`zzzaf tag ${i}`, [LIB_R18]]));
+      const over = await app.inject({ method: 'PATCH', url: '/api/admin/settings', headers, payload: { adultGenreLibraries: many } });
+      assert.notEqual(over.statusCode, 200, over.body);
     });
 
     await t.test("with the server's 18+ hiding off (#406), nothing is hidden, and an age limit still holds", async () => {

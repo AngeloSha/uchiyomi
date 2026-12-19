@@ -43,6 +43,7 @@ import { makeMainQuestion, mayMakeMain } from '@/lib/mainSource';
 import { MigrateSourceSheet } from '@/components/MigrateSourceSheet';
 import { leftoversText, type SourceLeftovers } from '@/lib/sourceLeftovers';
 import { deletedText } from '@/lib/counted';
+import { PreferredCopies } from '@/components/PreferredCopies';
 
 // The patience field, and only that: `w-14`, not the page's `w-full` field class, so "Patience [ 2 ] days ·
 // Currently 2" and the two buttons share one row -- on a phone the footer sits under the sheet's cap and
@@ -1030,6 +1031,9 @@ export function SourcesSheet({ id, title: seriesTitle, series, groups, admin, er
         {/* A block hides at once; a blocked group's chapters already downloaded are removed only when asked (#396) --
             here, for whoever decides later, while the question under a row just blocked is not already asking. */}
         {isAdmin && !blockedNow && <BlockedChaptersAsk seriesId={id} />}
+        {/* #530: only where a group is ranked -- without one there is nothing to prefer, and the key would only ever
+            answer so. The ranking is the series' own or the server's (`effective`), as the server judges it. */}
+        {isAdmin && !!admin?.effective.priority.length && <PreferredCopies seriesId={id} onDone={onSaved} />}
       </section>
 
       {/* Last, below Translated by: Prefer and Block live there, and at 390 px every line above them is one they lose.

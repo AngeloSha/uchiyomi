@@ -854,8 +854,11 @@ export const serveLibBookThumb = async (req: FastifyRequest, reply: FastifyReply
  * cached like any page -- the reader adds it, with the translation's stamp as `tv`, only for a page that is done. A page
  * with no translation by the installed engine, or with the feature off, is the original, `no-store`: the URL is the
  * translated page's, and must not keep the original once the translation is there.
+ *
+ * `tx=all` (#519): the translation made with "Also translate text outside speech bubbles", stored under its own engine
+ * key (and so its own cache key, which carries the engine).
  */
-export const serveLibBookPage = async (req: FastifyRequest, reply: FastifyReply, id: string, pageNo: number, w: number, fit = 0, tl: string | null = null) => {
+export const serveLibBookPage = async (req: FastifyRequest, reply: FastifyReply, id: string, pageNo: number, w: number, fit = 0, tl: string | null = null, tlAll = false) => {
   const abs = await bookFileAbs(id, vc(req));
   if (!abs) return reply.code(404).send({ error: 'no_book' });
   // The reader changes ?cv= after reversible page edits. The disk cache must identify the new bytes too,
@@ -873,7 +876,7 @@ export const serveLibBookPage = async (req: FastifyRequest, reply: FastifyReply,
     return page;
   };
   if (tl && !w) {
-    const engine = (await translateOn()) ? await engineKey() : null;
+    const engine = (await translateOn()) ? await engineKey(tlAll) : null;
     const done = engine ? await doneTranslation(id, pageNo, tl, engine) : null;
     if (done && engine) {
       return serveImage(req, reply, `lib-page:${id}:${pageNo}:tl${tl}:${engine}:r${RENDER_VERSION}:${done.at}${fit ? `:fit${fit}` : ''}:${fileVersion}`, async () => {
@@ -1022,7 +1025,7 @@ export default async function imageRoutes(app: FastifyInstance) {
     if (!Number.isInteger(pageNo) || pageNo < 1) return reply.code(400).send({ error: 'bad_page' });
     const w = Number((req.query as Record<string, string>).w);
     const fit = fitOf((req.query as Record<string, string>).fit);
-    if (id.startsWith('b_')) return serveLibBookPage(req, reply, id, pageNo, w, fit, readerLang((req.query as Record<string, string>).tl));
+    if (id.startsWith('b_')) return serveLibBookPage(req, reply, id, pageNo, w, fit, readerLang((req.query as Record<string, string>).tl), (req.query as Record<string, string>).tx === 'all');
 
     if (fit && !w) {
       return serveImage(req, reply, `page:${id}:${pageNo}:fit${fit}`, async () => {
@@ -1095,7 +1098,7 @@ export default async function imageRoutes(app: FastifyInstance) {
     const pageNo = Number(n);
     if (!Number.isInteger(pageNo) || pageNo < 1) return reply.code(400).send({ error: 'bad_page' });
     const query = req.query as Record<string, string>;
-    return serveLibBookPage(req, reply, id, pageNo, Number(query.w), fitOf(query.fit), readerLang(query.tl));
+    return serveLibBookPage(req, reply, id, pageNo, Number(query.w), fitOf(query.fit), readerLang(query.tl), query.tx === 'all');
   });
 
   // Proxy a remote source cover (for search results); handles Cloudflare sites via FlareSolverr cookies.
