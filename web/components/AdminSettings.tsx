@@ -17,7 +17,7 @@
 // ("Thank you — counted" / "No longer counted", because opting out destroys the identifier) and the read-chapter cleanup
 // ("Read chapters will be deleted" / "Read chapters are kept", because it deletes files). Every other row's outcome is
 // its own state plus the tick.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
 import { useToast } from '@/components/Toast';
@@ -584,6 +584,7 @@ function SeriesSection({ data, save }: { data: any; save: Save }) {
         <SwitchRow id="fill-details" label={tr('Fill in missing details')}
           help={tr('Off by default. Once a night, a series with no description, genres or author of its own gets them from AniList, when it is linked there and in English, or else from its own source or one it follows; a series with no chapters yet gets a cover too. A series’ own details always win, and so does anything you set in Edit details. Switching this off takes back everything it filled in.')}
           on={data.fill_details === true} onChange={(next) => save({ fillDetails: next })} />
+        <ComicVineKeyRow data={data} save={save} />
         {/* Off by default: outbound traffic to sources that carry nothing else for a series. A series can
             switch it for itself on its Sources & translations sheet. */}
         <SwitchRow id="borrow-names" label={tr('Borrow chapter names from other sources')}
@@ -606,6 +607,41 @@ function SeriesSection({ data, save }: { data: any; save: Save }) {
  * The interval is a menu of hours (v0.86.0): the number box took any number and clamped it after, and a value stored
  * before stays one of the menu's until another is picked (lib/settingsChoices.ts intervalChoices).
  */
+/**
+ * #508: the ComicVine API key, for the libraries that choose ComicVine as their provider (Admin -> Content -> Library).
+ * Write-only: the server answers whether one is set and where from (`comicvine: { set, from }`), never the key, so the
+ * box is always empty and the line above it says what is set. It saves as every row here does, when it is left or on
+ * Enter -- an empty box saves nothing, so tabbing through never clears a key; Remove does that. A key from
+ * COMICVINE_API_KEY cannot be removed here, only replaced.
+ */
+function ComicVineKeyRow({ data, save }: { data: any; save: Save }) {
+  const fid = useId();
+  const { status, run } = useAutosave();
+  const [draft, setDraft] = useState('');
+  const cv = data.comicvine as { set: boolean; from: 'settings' | 'env' | null } | undefined;
+  const state = !cv?.set ? tr('No key is set') : cv.from === 'env' ? tr('A key is set on the server (COMICVINE_API_KEY)') : tr('A key is set');
+  const put = (key: string | null) => run(async () => { await save({ comicvineApiKey: key }); setDraft(''); });
+  const commit = () => { if (draft.trim()) void put(draft.trim()); };
+  return (
+    <Row id="comicvine-key" label={tr('ComicVine API key')} htmlFor={fid} stacked status={status}
+      help={tr('For the libraries you set to look up comic details on ComicVine. A free key comes with a ComicVine account. Nothing is sent to ComicVine without one, or for any other library. The key stays on the server and is not shown again.')}>
+      <p className="mb-2 text-xs text-fog-400" data-comicvine-key={cv?.set ? 'set' : 'unset'}>{state}</p>
+      <div className="flex max-w-md gap-2">
+        <input id={fid} type="password" autoComplete="off" spellCheck={false} value={draft} maxLength={200}
+          onChange={(e) => setDraft(e.target.value)} onBlur={commit} className="field min-w-0 flex-1 font-mono"
+          placeholder={cv?.set ? tr('Paste a new key to replace it') : tr('Paste your key')}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') { e.preventDefault(); commit(); }
+            else if (e.key === 'Escape' && draft) { e.preventDefault(); setDraft(''); }
+          }} />
+        {cv?.from === 'settings' && (
+          <button type="button" className="btn-key h-auto self-stretch" onClick={() => void put(null)} data-comicvine-key-remove>{tr('Remove')}</button>
+        )}
+      </div>
+    </Row>
+  );
+}
+
 function SchedulesSection({ data, save }: { data: any; save: Save }) {
   const interval: number = data.updater_hours ?? 6;
   return (

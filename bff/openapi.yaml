@@ -444,9 +444,38 @@ components:
               type: object
               additionalProperties: { type: integer, minimum: 0 }
         error: { type: [string, "null"] }
+    ComicVineVolume:
+      type: object
+      description: A ComicVine volume (a run of a comic), as this server reads it (#508). Plain text, numbers as numbers.
+      required: [id, name, aliases, startYear, publisher, cover, thumb, issueCount, siteUrl, description]
+      properties:
+        id: { type: string, description: The number in its 4050-… address. }
+        name: { type: string }
+        aliases: { type: array, items: { type: string } }
+        startYear: { type: [integer, "null"] }
+        publisher: { type: [string, "null"] }
+        cover: { type: [string, "null"], description: "Full size; null for ComicVine's no-image placeholder." }
+        thumb: { type: [string, "null"] }
+        issueCount: { type: [integer, "null"] }
+        siteUrl: { type: [string, "null"] }
+        description: { type: string, description: "Stripped of HTML (figures and tables dropped); the short deck when there is none." }
+    ComicVineLink:
+      type: object
+      description: The ComicVine volume a series is linked to (#508).
+      required: [volumeId, name, startYear, publisher, issueCount, siteUrl, cover, manual, lookedAt]
+      properties:
+        volumeId: { type: [string, "null"], description: "Null: looked up and nothing matched, or an admin chose none." }
+        name: { type: [string, "null"] }
+        startYear: { type: [integer, "null"] }
+        publisher: { type: [string, "null"] }
+        issueCount: { type: [integer, "null"] }
+        siteUrl: { type: [string, "null"] }
+        cover: { type: [string, "null"] }
+        manual: { type: boolean, description: An admin made it in Edit details; the automatic look leaves it alone. }
+        lookedAt: { type: string, format: date-time }
     AdminLibrary:
       type: object
-      required: [id, name, path, paths, age_rating, anilist_lookup, n, pinned, members]
+      required: [id, name, path, paths, age_rating, anilist_lookup, comicvine_lookup, n, pinned, members]
       properties:
         id: { type: string }
         name: { type: string }
@@ -459,6 +488,13 @@ components:
             Whether automatic art, title/id matching, type/direction repair, startup match checks and scheduled
             AniList enrichment may contact AniList for series currently in this library. Manual actions remain
             available and existing metadata is preserved when false.
+        comicvine_lookup:
+          type: boolean
+          description: >-
+            #508: ComicVine is the library's automatic metadata provider instead: with a ComicVine API key set, the
+            nightly links its series to their ComicVine volumes by name and year, fills an empty automatic cover, and,
+            with Fill in missing details on, a missing description. Never true together with anilist_lookup; false for
+            every library until an admin chooses it.
         n: { type: integer, minimum: 0, description: Visible series in the library. }
         pinned: { type: integer, minimum: 0, description: Series filed into this library by hand. }
         members: { type: array, items: { type: string } }
@@ -8968,6 +9004,15 @@ paths:
                   fill_details:
                     type: boolean
                     description: Whether the nightly repair fills in missing descriptions, genres, authors and covers. See fillDetails on PATCH.
+                  comicvine:
+                    type: object
+                    required: [set, from]
+                    description: >-
+                      #508: whether a ComicVine API key is set, and where from -- `settings` (comicvineApiKey on PATCH) or
+                      `env` (COMICVINE_API_KEY). The key itself is never returned.
+                    properties:
+                      set: { type: boolean }
+                      from: { type: [string, "null"], enum: [settings, env, null] }
                   archive_paused: { type: boolean, description: "The slow archive (#117) is paused server-wide. See archivePaused on PATCH." }
                   archive_per_hour: { type: integer, minimum: 1, maximum: 30 }
                   archive_window_from: { type: [integer, "null"], minimum: 0, maximum: 23 }
@@ -9225,8 +9270,18 @@ paths:
                     given a cover too. What it fills in is kept in a layer of its own below the scan: a series'
                     own details always win, an admin's edit wins over both, and the 18+ filter judges the genres
                     a series shows. A series asked is asked again after 30 days. A manual follow asks at once.
-                    Switching this off deletes everything it filled in, and puts back any cover it set.
+                    Switching this off deletes everything it filled in, and puts back any cover it set. For a library
+                    whose provider is ComicVine (comicvineLookup on the library), the description comes from the
+                    ComicVine volume the series is linked to instead of AniList (#508).
                   type: boolean
+                comicvineApiKey:
+                  type: [string, "null"]
+                  maxLength: 200
+                  description: >-
+                    #508: the ComicVine API key, used only for libraries whose provider is ComicVine and for Edit
+                    details' ComicVine search. Write-only: GET answers `comicvine: { set, from }`, never the key, and the
+                    audit log records only that it was set or cleared. '' or null clears it (COMICVINE_API_KEY, when set,
+                    is then the one used).
                 archivePaused:
                   type: boolean
                   description: >-
@@ -12491,7 +12546,14 @@ paths:
                 anilistLookup:
                   type: boolean
                   default: true
-                  description: Permit automatic AniList enrichment for series currently in this library.
+                  description: Permit automatic AniList enrichment for series currently in this library. Defaults to false when comicvineLookup is true.
+                comicvineLookup:
+                  type: boolean
+                  default: false
+                  description: >-
+                    #508: make ComicVine the library's automatic metadata provider (see AdminLibrary.comicvine_lookup).
+                    Not together with anilistLookup true (400 one_provider). The library's series are looked up in the
+                    background at once.
                 readerPrefs:
                   description: Reading defaults for the library's series (mode, spread, pagedDirection); null clears them. Layered under a source's and a series' own. No theme, which stays each reader's own; an unknown key is dropped.
                   type: [object, "null"]
@@ -12640,7 +12702,13 @@ paths:
                   maximum: 18
                 anilistLookup:
                   type: boolean
-                  description: Permit automatic AniList enrichment for series currently in this library.
+                  description: Permit automatic AniList enrichment for series currently in this library. True also switches comicvineLookup off.
+                comicvineLookup:
+                  type: boolean
+                  description: >-
+                    #508: true makes ComicVine the library's automatic metadata provider and switches anilistLookup off
+                    (its series are looked up in the background at once); false switches it off. Not together with
+                    anilistLookup true (400 one_provider).
                 readerPrefs:
                   description: Reading defaults for the library's series (mode, spread, pagedDirection); null clears them. Layered under a source's and a series' own. No theme, which stays each reader's own; an unknown key is dropped.
                   type: [object, "null"]
@@ -13352,6 +13420,168 @@ paths:
                       nobanner: { type: integer }
                       nocover: { type: integer }
                       fixed: { type: integer }
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+  /api/admin/comicvine/search:
+    get:
+      tags:
+        - admin
+      summary: Search ComicVine's volumes by name (#508).
+      operationId: getApiAdminComicvineSearch
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. Edit details'
+        manual search: up to 20 volumes, the ones that started in `year` first. One ComicVine request, cached for a day,
+        through the client's queue (one request at a time, a second apart, at most 180 a resource an hour). 409 while no
+        ComicVine API key is set; nothing is sent then.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, maxLength: 200 }
+        - name: year
+          in: query
+          required: false
+          schema: { type: integer }
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: The volumes found.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  content:
+                    type: array
+                    items: { $ref: "#/components/schemas/ComicVineVolume" }
+        "400":
+          description: No search term.
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+        "409":
+          description: No ComicVine API key is set (`comicvine_not_configured`).
+        "429":
+          description: ComicVine's hourly limit, or this server's cap under it, is reached (`comicvine_rate_limited`).
+        "502":
+          description: ComicVine refused the key (`comicvine_bad_key`) or did not answer (`comicvine_unavailable`).
+  /api/admin/series/{id}/comicvine:
+    get:
+      tags:
+        - admin
+      summary: A series' ComicVine link, and what a search for it starts with (#508).
+      operationId: getApiAdminSeriesIdComicvine
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. `configured`: a
+        ComicVine API key is set (Edit details shows its ComicVine row only then). `automatic`: the series' library chose
+        ComicVine, so the nightly looks it up by itself. `link`: the volume it is linked to (`volumeId` null: looked up,
+        nothing matched, or an admin chose none), or null when never looked up. `query` and `year`: its name without
+        bracketed asides, and the year in brackets it carries. Sends nothing to ComicVine.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  configured: { type: boolean }
+                  automatic: { type: boolean }
+                  query: { type: string }
+                  year: { type: [integer, "null"] }
+                  link:
+                    oneOf:
+                      - { $ref: "#/components/schemas/ComicVineLink" }
+                      - { type: "null" }
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+        "404":
+          description: Not found, or not visible to this account
+    put:
+      tags:
+        - admin
+      summary: Link a series to a ComicVine volume by hand (#508).
+      operationId: putApiAdminSeriesIdComicvine
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. Fetches the volume
+        (one request) and stores the link as this admin's, which the automatic look then leaves alone; works in any
+        library, as manual AniList actions do. The volume's cover becomes the series' automatic cover where it has none
+        (or still shows the one an earlier link gave); with Fill in missing details on, in a library that chose ComicVine,
+        its description is filled in at once where the series has none. `volumeId: null` records "none of these".
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [volumeId]
+              properties:
+                volumeId: { type: [string, "null"], pattern: '^[0-9]{1,12}$' }
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: Linked.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  link: { $ref: "#/components/schemas/ComicVineLink" }
+        "400":
+          description: Not a volume id.
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+        "404":
+          description: No such series, or ComicVine has no such volume.
+        "409":
+          description: No ComicVine API key is set.
+        "429":
+          description: ComicVine's hourly limit is reached.
+        "502":
+          description: ComicVine refused the key or did not answer.
+    delete:
+      tags:
+        - admin
+      summary: Unlink a series from ComicVine (#508).
+      operationId: deleteApiAdminSeriesIdComicvine
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. The link goes, and
+        the cover it gave where that is still the series' automatic cover; a library that chose ComicVine looks the
+        series up again at the next run. Sends nothing to ComicVine.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: Unlinked.
         "401":
           description: Not authenticated
         "403":

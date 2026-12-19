@@ -125,13 +125,21 @@ test('the dialog keeps a list of folders, sends `paths`, and the browser\'s rows
   const dialog = slice(admin, 'function LibraryDialog(', 'function LibrariesSection(');
   assert.match(dialog, /const folders = addFolder\(paths, typed\);/, 'Save forgets a folder typed and not added');
   // Reintroduce `path: path.trim()` in either request: "the create does not send paths" / "the edit does not".
-  assert.match(dialog, /json: \{ name: name\.trim\(\), paths: folders, ageRating, anilistLookup, readerPrefs: readerPrefs\(\) \}/, 'the create does not send paths or the AniList preference');
+  assert.match(dialog, /json: \{ name: name\.trim\(\), paths: folders, ageRating, anilistLookup, comicvineLookup, readerPrefs: readerPrefs\(\) \}/, 'the create does not send paths or the AniList preference');
   assert.match(dialog, /if \(!isLib && !unchanged\) body\.paths = folders;/, 'the edit does not send paths');
   assert.match(dialog, /const \[anilistLookup, setAniListLookup\] = useState\(editing\?\.anilist_lookup \?\? true\);/,
     'a new or older library does not keep the compatible AniList-on default');
-  assert.match(dialog, /const body: Record<string, unknown> = \{ name: name\.trim\(\), ageRating, anilistLookup, readerPrefs: readerPrefs\(\) \};/,
+  assert.match(dialog, /const body: Record<string, unknown> = \{ name: name\.trim\(\), ageRating, anilistLookup, comicvineLookup, readerPrefs: readerPrefs\(\) \};/,
     'an edited library does not save the AniList preference');
   assert.match(dialog, /data-library-anilist-lookup/, 'the dialog has no AniList privacy control');
+  // #508. Reintroduce by dropping pickComicVine's setAniListLookup(false): both boxes stay ticked, the server refuses the
+  // save (one_provider), and this finds no exclusive pick; default to `?? true`: every library starts on ComicVine.
+  assert.match(dialog, /const pickComicVine = \(on: boolean\) => \{ setComicVineLookup\(on\); if \(on\) setAniListLookup\(false\); \};/,
+    'ticking ComicVine leaves AniList ticked');
+  assert.match(dialog, /const pickAniList = \(on: boolean\) => \{ setAniListLookup\(on\); if \(on\) setComicVineLookup\(false\); \};/,
+    'ticking AniList leaves ComicVine ticked');
+  assert.match(dialog, /useState\(editing\?\.comicvine_lookup === true\)/, 'a new or older library does not start with ComicVine off');
+  assert.match(dialog, /data-library-comicvine-lookup/, 'the dialog has no ComicVine choice');
   assert.match(dialog, /automatic lookups do not send this library's titles to AniList[\s\S]*manual AniList actions can still connect/,
     'the control does not explain its privacy boundary and manual exception');
   assert.match(dialog, /<FolderPicker chosen=\{paths\} held=\{held\} onToggle=\{toggle\} \/>/);

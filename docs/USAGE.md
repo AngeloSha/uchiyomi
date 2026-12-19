@@ -2836,7 +2836,8 @@ everything**, which does what its key on Health does and can merge, delete and i
   asked. What it fills in never replaces anything: a series' own details win the moment a scan brings them, and so does
   anything you set in **Edit details**; the 18+ filter judges the genres it adds like any others. A series it could
   not describe is asked again after a month, and following a source by hand asks at once. Switching it off takes back
-  everything it filled in.
+  everything it filled in. In a library that uses ComicVine instead of AniList (below, under *Libraries*), the
+  description comes from the series' ComicVine volume.
 
 A whole run starts at most five searches, however many findings there are, shared between the steps that
 need one — and the short chapters may take at most two of them, so a library full of short chapters cannot
@@ -3318,6 +3319,28 @@ and type lookups for series currently filed there, including the startup online-
 Nothing already learned is erased, and moving a series follows the destination library's choice. Admin Art, Relink,
 Check online matches, tracker import/sync and Discover still work when you choose them; those manual actions say that
 they may contact AniList.
+
+**ComicVine for comics** ([#508](https://github.com/AngeloSha/uchiyomi/issues/508), @Kedryn's idea). Western comics are
+mostly not on AniList, so a comics library can use [ComicVine](https://comicvine.gamespot.com) instead: tick **Look up
+comic details on ComicVine automatically** on its card (ticking it unticks AniList's box, and the other way round — a
+library uses one or neither). ComicVine needs a free API key, which comes with a ComicVine account: paste it under
+**Admin → Settings → Series & chapters → ComicVine API key** (or set `COMICVINE_API_KEY` on the server, see
+CONFIGURATION.md). The key stays on the server; the page only says whether one is set. Without a key, or for any library
+that did not choose ComicVine, nothing is sent to ComicVine.
+
+With both, each series in that library is matched to its ComicVine *volume* (a run, such as *Saga* (2012) or *Batman*
+(2016)) — right away when you tick the box, then with the nightly repair for series added later. The match goes by the
+series' name, and by the year when the name carries one in brackets, as comic folders usually do: a series called
+*Batman (2016)* gets the 2016 volume. When the name alone fits two volumes and there is no year, nothing is guessed. A
+match gives the series ComicVine's cover where it has no cover of its own from a source or an earlier find, and, with
+**Fill in missing details** on, ComicVine's description where it has none — never over what the files, the source or
+you in **Edit details** said. A series ComicVine had nothing for is looked up again after a month. ComicVine allows a
+key 200 requests an hour, so the server asks about at most 50 series a run, one at a time, and remembers the answers.
+
+In **Edit details → Details**, with a key set, a **ComicVine** row searches ComicVine for any series (prefilled with
+its name and year): **Link** picks its volume by hand — the nightly then leaves that choice alone — and **Use
+description** puts the volume's description into *Description*. **Unlink** hands the series back to the automatic
+match.
 
 **Age rating.** A library can carry one, and everything in it inherits it, so marking a shelf 18+ is one
 action rather than two hundred. A single title can still be rated differently from its own page, which is

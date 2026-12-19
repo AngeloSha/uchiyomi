@@ -66,7 +66,8 @@ import { automaticChapterAllowedFor, automaticCopiesFor, copyToChapter, seriesFo
 import { groupsOf, normGroup, type ReleasePrefs } from './releases';
 import { effectivePrefsFor, readSeriesPrefs } from './scanlatorPrefs';
 import { borrowNamesFor, NAMES_RETRY_MS } from './borrowNames';
-import { fillDetailsFromAniList, fillDetailsFromSources, fillDetailsOn, seriesLackingDetails } from './autoDetails';
+import { fillDetailsFromAniList, fillDetailsFromComicVine, fillDetailsFromSources, fillDetailsOn, seriesLackingDetails } from './autoDetails';
+import { comicVineLookups } from './comicvineDetails';
 import { busyFolders } from './bulkNewest';
 import { beginRun, dismissRun, endRun, stopRequested, type RunCard } from './downloadJobs';
 import { say } from './said';
@@ -1612,7 +1613,25 @@ async function stepDirections(r: RepairResult, log?: Log): Promise<void> {
  * stops between series for a Cancel or a shutdown.
  */
 async function stepDetails(r: RepairResult, log?: Log): Promise<RepairResult['stopped']> {
+  // ComicVine's look (#508, lib/comicvineDetails.ts) runs whatever Fill in missing details says: choosing ComicVine for
+  // a library is the opt-in, as AniList's art lookups need no switch beyond the library's. It links series to their
+  // volumes (and fills an empty automatic cover); only the description waits for the switch, below. Without a key, or
+  // with no library that chose ComicVine, it sends nothing and is not counted here.
+  try {
+    const c = await comicVineLookups({ log });
+    if (c.asked) log?.info(`repair: ComicVine looked up ${c.asked} series, ${c.linked} linked${c.stopped ? ` (stopped: ${c.stopped})` : ''}`);
+  } catch (e) {
+    log?.warn(`repair: ComicVine: ${(e as Error)?.message || e}`);
+  }
   if (!(await fillDetailsOn())) { r.details.off = true; return undefined; }
+  try {
+    const c = await fillDetailsFromComicVine();
+    r.details.asked += c.asked;
+    r.details.filled += c.filled;
+    if (c.filled) log?.info(`repair: details from ComicVine for ${c.filled} of ${c.asked} series`);
+  } catch (e) {
+    log?.warn(`repair: details from ComicVine: ${(e as Error)?.message || e}`);
+  }
   try {
     const a = await fillDetailsFromAniList();
     r.details.asked += a.asked;
