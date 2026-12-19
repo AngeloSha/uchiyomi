@@ -142,7 +142,11 @@ export const coversLoaded = (page) => page.evaluate(() => {
  * immediately undoes.
  */
 export async function setReduceEffects(page, on) {
-  await page.goto(BASE + '/profile/?tab=Settings', { waitUntil: 'networkidle2', timeout: 60000 });
+  // ⚠️ `?tab=appearance`, the page the row lives on since the profile became a console of pages. It was
+  // `?tab=Settings`, which now opens the profile's own page with no such row, and the rig then took the
+  // "no switch on this build" exit (requireReduceEffects): a run on a current build printed its default rows and
+  // silently skipped every Reduce effects row (#464).
+  await page.goto(BASE + '/profile/?tab=appearance', { waitUntil: 'networkidle2', timeout: 60000 });
   const sel = 'button[role=switch][aria-label="Reduce effects"]';
   await page.waitForSelector(sel, { timeout: 20000 });
   const now = await page.$eval(sel, (b) => b.getAttribute('aria-checked') === 'true');

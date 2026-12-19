@@ -560,6 +560,11 @@ html.reduce-effects .frame-flicker { animation: none; }
    scrolled at 32 fps in headless Firefox, and at 59.5 with only these rings gone. Every element wearing one
    keeps its own plain border underneath, so nothing loses its edge -- only the accent glint on it. */
 html.reduce-effects .grad-border::before { display: none; }
+/* #464: the Library's grid takes no hover while the page scrolls (lib/scrollHoverPause.ts marks it, and lets go once the
+   scrolling pauses or the mouse moves). In Firefox every cover sliding under a still pointer started its lift, glow and
+   zoom: with everything above already off, the 200-tile library at 1440 scrolled at 35 fps in headless Firefox, and at
+   54.6 with the grid's pointer events off. At rest the covers react to the pointer exactly as before. */
+html.reduce-effects [data-library-grid][data-scrolling] { pointer-events: none; }
 /* The reading button's cover-coloured glow (v0.60.0) goes back to the plain accent shadow every `.btn-accent` wears. */
 html.reduce-effects .cta-glow,
 html.reduce-effects .cta-glow:hover { box-shadow: 0 8px 30px -10px rgb(var(--accent) / 0.7); }

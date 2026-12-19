@@ -4533,6 +4533,9 @@ synchronously in this mode; the outgoing page cannot leave the main body hidden 
 - the slide of messages as they appear, and the line along their bottom edge that drains as their time runs out;
 - the glow and the tail on progress rings, which also stop turning and show a still dashed circle instead;
 - the accent rim on cards (each keeps its plain border).
+- the Library covers' hover while the page is scrolling, so a cover sliding under a still pointer no longer lifts and
+  glows as it passes (since [#464](https://github.com/AngeloSha/uchiyomi/issues/464); in Firefox and Zen that alone was
+  costing about a third of the frames). The hover comes back as soon as scrolling stops or you move the mouse.
 
 It applies the moment you flip it, is saved to your **account** (`reduceEffects` in your settings, like the
 accent colour), so it follows you to another device, and a copy is kept on the device for an offline launch —
