@@ -44,7 +44,7 @@ test("the scanner's insert passes the root it walked, in the column's position",
   // The column list and the values must agree: `root` is the 8th column and the 8th pushed value.
   const lib = readFileSync(join(SRC, 'lib', 'library.ts'), 'utf8');
   const cols = lib.match(/INSERT INTO lib_books \(([^)]*)\)/)![1].split(',').map((c) => c.trim());
-  const push = lib.match(/params\.push\(newBookId\(\), ([^;]*)\);/)![1];
+  const push = lib.match(/rows\.push\(\[newBookId\(\), ([^;]*)\]\);/)![1];
   const pushed = ['newBookId()', ...push.split(/,\s*(?![^(]*\))/).map((v) => v.trim())];
   assert.equal(pushed.length, cols.length, 'as many values as columns');
   assert.equal(pushed[cols.indexOf('root')], 'root', 'the value in the root column is the root being walked');
