@@ -23,6 +23,42 @@ export async function sheetNavigationWalk({ page, base, seriesHref, ok, bad, sho
         .every((y) => el.contains(document.elementFromPoint(x, y)));
   });
   try {
+    // Start on the desktop series page. Leave its chapters unsaved for the mobile download walk.
+    const offline = await page.waitForSelector('::-p-aria(Choose chapters to save offline[role="button"])');
+    await offline.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('input[name="offline-range"]:checked:focus');
+    await page.keyboard.press('Tab');
+    await page.waitForSelector('#offline-count:focus');
+    await page.keyboard.type('2');
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('input[name="offline-range"]:checked:focus');
+    if (await page.$eval('#offline-count', el => el.value) !== '2') bad('keyboard entry did not replace the chapter count');
+    await page.click('[data-shell-sheet] button[aria-label="More"]');
+    await page.waitForSelector('input[value="next"][aria-label="Next 3 chapters"]');
+    await page.click('input[name="offline-range"][value="first"]');
+    await page.waitForSelector('input[name="offline-range"][value="first"]:checked');
+    if (await page.$eval('#offline-count', el => el.value) !== '10') bad('typing or incrementing Next also changed First');
+    const choose = await page.waitForSelector('::-p-aria(Choose chapters[role="button"])');
+    await choose.click();
+    const back = await page.waitForSelector('[data-shell-sheet] button[aria-label="Back"]:focus');
+    const pick = await page.waitForSelector('[data-offline-book]:enabled');
+    await pick.click();
+    const save = await page.waitForSelector('[data-offline-save-confirm]:enabled');
+    if (!await reachable(save)) bad('desktop picker covers the Save button');
+    await save.focus();
+    await page.keyboard.press('Tab');
+    if (!await back.evaluate(el => el === document.activeElement)) bad('Tab left the chapter list');
+    await page.keyboard.down('Shift');
+    await page.keyboard.press('Tab');
+    await page.keyboard.up('Shift');
+    if (!await save.evaluate(el => el === document.activeElement)) bad('Shift+Tab left the chapter list');
+    await shot('desktop-offline-picker');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('[data-shell-sheet]', { hidden: true });
+    await page.waitForFunction(el => el === document.activeElement, {}, offline);
+    ok('Escape returns focus to Offline on the desktop series page');
+
     for (const [width, height, bottom] of layouts) {
       const label = `${width}x${height}-safe${bottom}`;
       await page.setViewport({ width, height });

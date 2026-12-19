@@ -462,7 +462,7 @@ Extensions without creator search support are left out. The chosen field stays i
   those rows show the number alone, since repeating it adds nothing — unless you switch on **borrowing**
   (below), which takes the names from another source.
 - Four keys sit under the cover (since v0.60.0): **Favourite** (heart; adds it to your favourites and smart offline
-  sync), **Offline** (*Save all offline*: copies every chapter to this device for reading with no connection), **List**
+  sync), **Offline** (choose chapters to save on this device), **List**
   (*Add to list*) and **More**. **More** holds the rest, grouped: *Reading* (notes and saved pages, mark all read
   or unread), *Chapters* (Find missing chapters, Archive slowly, and for an admin Check for new chapters and, while any
   is hidden, Show hidden chapters), *Share* (copy
@@ -4127,11 +4127,22 @@ Uchiyomi is a **PWA**. In your browser's menu choose **Install app** (or "Add to
 standalone, full-screen app icon; **Profile → Settings → This device → Install Uchiyomi** offers the same, with the
 steps for the browser you are in.
 
-**Offline:** favorite a series (or use the series page's **Offline** key, *Save all offline*, or a chapter's ⬇), and those chapters are stored on the
-device for reading with no connection. The **Offline** tab shows what's saved and a **Sync now** button;
-with **Keep favorites offline** on (**Profile → Settings → This device**), your favorites' next unread chapters
-auto-download while you're online. A cover with a
-small ⌁ badge has something saved on this device.
+To read without a connection, tap **Offline** on a series. Choose the **Next** chapters starting at
+your reading position, the **First** chapters from the beginning, **All unread** or **All chapters**.
+Tap the number to edit it or use the plus and minus buttons. The two counts are remembered separately
+on this device. **Choose chapters** opens a searchable checklist. The save button shows how many
+new copies you'll get, skipping chapters that are already saved, queued or unavailable. You can
+also use the arrow next to a chapter to save just that one.
+
+The series shows how many chapters have been saved. Tap the count or open **Offline** to see
+progress for the current chapter, bytes downloaded and the download speed. You can pause, resume
+or cancel a download. **Retry remaining** picks up unfinished chapters after an error. Canceling
+keeps the chapters already saved. Keep Uchiyomi open while downloading. If you close it, the queue
+is saved for when you return to the same account on this device.
+
+With **Keep favorites offline** on (**Profile → Settings → This device**), your favorites' next
+unread chapters download automatically while you're online. **Sync now** checks them immediately.
+A cover with a small ⌁ badge has something saved on this device.
 
 On **Offline**, tap a series title to see its saved chapters in your preferred order. Each series starts
 collapsed. Use **Continue** to resume your latest unfinished chapter or **Next** to open the next saved

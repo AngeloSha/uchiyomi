@@ -59,9 +59,13 @@ const readAt = (b: ContinueBook): number | null => {
 /** The list's order: by `metadata.numberSort` (the server's), the chapter number where there is none. Stable. */
 const placeOf = (b: ContinueBook): number => b.metadata?.numberSort ?? b.number;
 
+export function inReadingOrder<B extends ContinueBook>(books: readonly B[]): B[] {
+  return [...books].sort((a, b) => placeOf(a) - placeOf(b));
+}
+
 /** The one choice, from the chapter list in any order and the page's `openable` rule. */
 export function continueChoice<B extends ContinueBook>(books: readonly B[], openable: (b: B) => boolean): ContinueChoice<B> {
-  const list = [...books].sort((a, b) => placeOf(a) - placeOf(b));
+  const list = inReadingOrder(books);
   const open = list.filter(openable);
   if (!open.length) return { kind: 'none', book: null };
 
