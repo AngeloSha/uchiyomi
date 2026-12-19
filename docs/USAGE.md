@@ -40,7 +40,7 @@ Open the app at your `PUBLIC_ORIGIN` (e.g. `http://localhost:8080`) and **create
 browser** on first run (the first account created becomes the server admin). To read an existing collection,
 point `LIBRARY_PATH` at it first (`cp .env.example .env`, set `LIBRARY_PATH=/path/to/your/manga`, then
 `docker compose up -d`). Your library can be laid out however you already keep it: a folder counts as a series when it directly
-contains chapters, at any depth. Each chapter is a `.cbz`, a `.cbr`, or a folder of images (an archive may
+contains chapters, at any depth, and its subfolders with chapters are series of their own (see *What counts as a series*). Each chapter is a `.cbz`, a `.cbr`, or a folder of images (an archive may
 carry a `ComicInfo.xml` for metadata).
 
 **Bringing a library over** (since v0.55.4, [#158](https://github.com/AngeloSha/uchiyomi/issues/158)): a new
@@ -391,6 +391,43 @@ chapter**: a reflowable novel has no images in its spine, so it yields no pages 
 rather than adding something that opens to nothing. Uchiyomi is a manga reader, not an ebook library.
 
 Any folder depth works, and `ComicInfo.xml` is read when an archive carries one.
+
+### What counts as a series
+
+A folder is a series when it directly contains chapters, at any depth. A folder that holds no chapters of its own
+(a publisher, a source, an author) is only a grouping folder, and the series inside it are found one by one.
+
+A series folder can hold series of its own too. Since #510, a folder with chapter files of its own *and* subfolders
+with chapters gives you both: in
+
+```
+comics/
+├── Uncommon Stories.pdf
+└── Marvel/
+    ├── Dark Reign The List X-Men (2009).cbz
+    └── The Amazing Spider-Man/
+        ├── Amazing Spider-Man 001.cbz
+        └── Annuals/Annual 01.cbz
+```
+
+`comics` is a series of one chapter, and so are `Marvel` and `Annuals`, and `The Amazing Spider-Man` is a series of
+its own. Before, the scan stopped at `comics`, so one loose file at the top of a library hid everything below it. The
+loose files still form their folder's series exactly as before, and every series that was already in your library keeps
+its chapters and its place.
+
+Some subfolders of a series are part of that series, never series of their own:
+
+- a **folder of images** is one of its chapters (`Berserk/Volume 01/001.jpg`), and is never looked into;
+- its **`artwork/`** folder (cover and banner);
+- hidden folders and NAS junk (`.something`, `@eaDir`, `#recycle`, …);
+- a folder that holds **pages and an image subfolder but no chapter file** of its own (`Chapter 3/` with its pages
+  and an `extras/` folder): that is a chapter with extras, not a series, so it is left as part of the series it is in.
+  Its pages are not read as a chapter (put the extras somewhere else to make it one); anything deeper inside it is
+  still looked at.
+
+A folder of archives inside a series (`Berserk/Extras/Omake.cbz`) is a series of its own, named after the folder.
+To see what the scan decided folder by folder, set `LOG_LEVEL=debug`: it logs a `[scan]` line for each subfolder it
+read as part of a series and each series it found inside another.
 
 ### How a chapter's number is read
 
@@ -2762,8 +2799,8 @@ and before v0.48.2 each of them was skipped.
 the library and lists each one that is not in it, one line per folder, with the reason when the scan knows it
 and an **Open** for the series when there is one. A chapter that landed after the last scan began is left for the
 next scan, not counted as missing, and chapters of a series someone removed are only counted (Admin → Library
-puts it back). A file of your own where the scan never reads chapters — straight in the downloads folder, or in a
-subfolder of a series — is listed dimmed and never turns the check red. It reads the disk and the database directly, so it holds even when the scan itself did not notice
+puts it back). A file of your own where the scan never reads chapters — straight in the downloads folder, or deeper than
+`LIBRARY_MAX_DEPTH` — is listed dimmed and never turns the check red. It reads the disk and the database directly, so it holds even when the scan itself did not notice
 what it left out. An add or a *Fetch* whose chapters land on disk but not in the library also ends as an error
 on its card that says so.
 

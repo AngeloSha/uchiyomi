@@ -43,7 +43,7 @@ const MAX_PENDING_STATS = 2000;
 /**
  * Why a folder's files are not in the library, as far as can be said.
  * - `layout`: where the files sit means the scan never reads them as chapters -- straight in the downloads
- *   folder, deeper than it looks, or inside a folder it already reads as a series.
+ *   folder, or deeper than it looks.
  * - `scan`: the last scan said why -- it could not read the folder (or one above it), or the database refused it.
  * - `deleted`: the library still marks these chapters deleted, and no scan has read the files since.
  * - `unexplained`: nothing says why. The case this check exists for.
@@ -211,9 +211,6 @@ async function takeCensus(root: string, fsx: WalkFs): Promise<Census> {
     [root],
   );
   const row = new Map(rows.map((r) => [r.file, r]));
-  // Folders the library holds chapters from: a file below one of them sits inside something the scan read as a
-  // series, and a series' subfolders are never looked into.
-  const indexedFolders = new Set(rows.filter((r) => !r.removed).map((r) => posix.dirname(r.file)));
   // Folders every row of which is removed: the scan passes over them on purpose (lib/library.ts, `removed`), so
   // what is in them -- a job that was still downloading when the series was removed, say -- is not missing.
   const removedFolders = (await q<{ folder: string }>(
@@ -277,14 +274,14 @@ async function takeCensus(root: string, fsx: WalkFs): Promise<Census> {
     const names = files.map((f) => f.name).sort();
     const ours = names.some((n) => OURS.test(n));
     // Where the files sit comes first: it is true whatever the scan did, and no rescan changes it.
-    const holder = [...indexedFolders].find((f) => f !== folder && within(folder, f));
+    // ⚠️ No "inside a series" reason any more (#510): it said a series' subfolders are never looked into, and since
+    // the walk looks into them (lib/library.ts subSeries) a chapter file in one is read like any other. Kept, it
+    // would dim a folder the scan really did miss. (`census.inside` stays in said.ts for the words only.)
     let reason: Part | null = !folder
       ? say('census.loose')
       : folder.split('/').length > SCAN_MAX_DEPTH
         ? say('census.deep', { max: SCAN_MAX_DEPTH })
-        : holder
-          ? say('census.inside', { holder })
-          : null;
+        : null;
     let kind: MissingKind = reason ? 'layout' : 'unexplained';
     if (!reason) {
       reason = scanReasonPart(folder, report);
