@@ -2189,7 +2189,8 @@ translated once per language and kept, so reading it again costs nothing.
   its specials as chapters*); **Keep the source's numbers** adds it the old way.
 - **Read a chapter first** (since v0.47.0, from a pull request by @Squeaks72): under **Add to library**, this
   opens the title straight from the source without adding it. Pick a chapter from its list — one copy per
-  number, the one an add would take — scroll it, and step to the previous or next one; **Add to library** is
+  number, the one an add would take, with its group and, when the source dates it, how long ago it came out.
+  Scroll it, and step to the previous or next one; **Add to library** is
   there when you have decided, and Escape goes back a step without closing the dialog. Nothing is written: no
   series, no files, no reading progress. The server fetches each page for you, one at a time, so a site's
   pages never reach the browser directly. It is not offered to an account with an age limit — a preview reads

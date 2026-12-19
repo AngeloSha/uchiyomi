@@ -2,7 +2,11 @@
 // order it steps through. A chapter is named by its NUMBER and a page by its INDEX -- the server's own listing
 // resolves both (bff routes/sources.ts previewChapters), so no URL from a site ever travels through here.
 
-export interface PreviewChapter { number: number; title: string | null; scanlator: string | null }
+export interface PreviewChapter {
+  number: number; title: string | null; scanlator: string | null;
+  /** The source's date for the chapter; absent from an older server. */
+  publishedAt?: string | null;
+}
 
 const qs = (o: Record<string, string | number>) =>
   Object.entries(o).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&');
