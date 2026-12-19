@@ -85,7 +85,9 @@ import { cleanSourceOrder, invalidateSourcePrefs } from '../lib/sourcePrefs';
 import { keepRestricted, memberDefaults, memberDefaultsShape, permsShape, saveMemberDefaults } from '../lib/memberDefaults';
 import { FOLLOW_LIMIT_MAX, followerLimit, forgetFollowerLimit } from '../lib/followLimit';
 import { borrowNamesFor, clearBorrowedNames } from '../lib/borrowNames';
-import { clearAutoDetails, fillDetailsFromSources, fillDetailsOn } from '../lib/autoDetails';
+import { clearAutoDetails, fillDetailsFromComicVine, fillDetailsFromSources, fillDetailsOn } from '../lib/autoDetails';
+import { ComicVineError, comicVineKeyStatus, fetchComicVineVolume, searchComicVineVolumes, searchName, yearOf, type ComicVineVolume } from '../lib/comicvine';
+import { comicVineAllowed, comicVineLinkOf, comicVineLookups, storeComicVineLink } from '../lib/comicvineDetails';
 import { lookupsChanged, libraryChanged, libraryRevision } from '../lib/discoverIdentity';
 import { sanitiseNoticeTypes, visibleBookCount } from '../lib/noticeChapters';
 import { seriesHidesNotices, hiddenCount, refreshNoticesActive } from '../lib/noticeSettings';
@@ -778,6 +780,9 @@ export default async function adminRoutes(app: FastifyInstance) {
       // (lib/followLimit.ts) -- and the most the menu offers.
       followerLimit: await followerLimit(),
       followerLimitMax: FOLLOW_LIMIT_MAX,
+      // #508: whether a ComicVine API key is set, and where it comes from (this page, or COMICVINE_API_KEY). Never the
+      // key: a settings page is read by every admin, and a key in a response is a key in every browser cache and HAR.
+      comicvine: await comicVineKeyStatus(),
     };
   };
   /**
@@ -935,6 +940,11 @@ export default async function adminRoutes(app: FastifyInstance) {
        * fold by their names alone.
        */
       discoverLookups: z.boolean().optional(),
+      /**
+       * #508: the ComicVine API key (lib/comicvine.ts). A string sets it, '' or null clears it (COMICVINE_API_KEY, if
+       * set, is then the one used). Write-only: the answer says `comicvine: { set, from }`, never the key.
+       */
+      comicvineApiKey: z.string().max(200).nullable().optional(),
       /**
        * v0.61.0, Smart update checks (lib/releaseRadar.ts isDue): the scheduled sweep asks a quiet series less often --
        * never less than every three days -- and every series at the usual interval while its next chapter is due. Off by
@@ -1118,6 +1128,10 @@ export default async function adminRoutes(app: FastifyInstance) {
       // "Stop doing that" means the names it wrote go too; a series switched on for itself keeps its own.
       if (!b.borrowNames) await clearBorrowedNames('following-server').catch(() => 0);
     }
+    if (b.comicvineApiKey !== undefined) {
+      const key = (b.comicvineApiKey ?? '').trim();
+      await q('UPDATE server_settings SET comicvine_api_key = $1, updated_at = now() WHERE id = 1', [key || null]);
+    }
     if (b.fillDetails !== undefined) {
       await q('UPDATE server_settings SET fill_details = $1, updated_at = now() WHERE id = 1', [b.fillDetails]);
       // The same promise: off, every series shows again exactly what it showed before it was switched on.
@@ -1158,7 +1172,9 @@ export default async function adminRoutes(app: FastifyInstance) {
     }
     if (b.newMemberDefaults !== undefined) await saveMemberDefaults(b.newMemberDefaults);
     await applyArchiveSettings(b);
-    await logAudit('settings.update', { userId: userIdOf(req), detail: b, req });
+    // ⚠️ Never the ComicVine key into the audit log, which every admin can read: only that it was set or cleared.
+    const { comicvineApiKey: cvKey, ...audited } = b;
+    await logAudit('settings.update', { userId: userIdOf(req), detail: cvKey === undefined ? audited : { ...audited, comicvineApiKey: cvKey?.trim() ? 'set' : 'cleared' }, req });
     return settingsRow();
   });
 
@@ -3380,6 +3396,17 @@ export default async function adminRoutes(app: FastifyInstance) {
     pagedDirection: z.enum(['ltr', 'rtl', 'series']).optional(),
   });
 
+  /** #508: a library has one automatic metadata provider at most. */
+  const ONE_PROVIDER = { error: 'one_provider', message: 'Choose AniList or ComicVine for a library, not both.' };
+  /**
+   * A library just chose ComicVine: look its series up now, in the background, rather than at the next nightly -- the
+   * same bounded run the nightly makes (lib/comicvineDetails.ts), which does nothing without a key and nothing while
+   * another run is going.
+   */
+  const kickComicVine = (libraryId: string) => {
+    void comicVineLookups({ libraryId, log: app.log }).catch((e) => app.log.warn(`comicvine: ${(e as Error)?.message || e}`));
+  };
+
   app.get('/api/admin/libraries', async (req) => {
     const viewer = await viewCtxFor(userIdOf(req),roleOf(req));
     const counts = new Params();
@@ -3387,9 +3414,9 @@ export default async function adminRoutes(app: FastifyInstance) {
     const owner = counts.add(userIdOf(req));
     const candidatesParams = new Params();
     const candidateVisible = visible('s',viewer,candidatesParams);
-    const rows = await q<{ id: string; name: string; path: string; paths: string[]; age_rating: number | null; anilist_lookup: boolean; reader_prefs: unknown; managed_private: boolean; owner_user_id: string | null; n: number; pinned: number; members: string[] }>(
+    const rows = await q<{ id: string; name: string; path: string; paths: string[]; age_rating: number | null; anilist_lookup: boolean; comicvine_lookup: boolean; reader_prefs: unknown; managed_private: boolean; owner_user_id: string | null; n: number; pinned: number; members: string[] }>(
       // `paths`: every folder it holds (v0.55.1, #148), the first -- `path`, all a v0.55.0 reads -- first, then by name.
-      `SELECT l.id, l.name, l.path, l.age_rating, l.anilist_lookup, l.reader_prefs, l.managed_private, l.owner_user_id,
+      `SELECT l.id, l.name, l.path, l.age_rating, l.anilist_lookup, l.comicvine_lookup, l.reader_prefs, l.managed_private, l.owner_user_id,
               (SELECT coalesce(array_agg(lp.path ORDER BY lp.path <> l.path, lp.path), '{}') FROM library_paths lp
                 WHERE lp.library_id = l.id) AS paths,
               (SELECT count(*)::int FROM lib_series s WHERE s.library_id = l.id AND ${countable}) AS n,
@@ -3537,10 +3564,16 @@ export default async function adminRoutes(app: FastifyInstance) {
       ageRating: z.number().int().min(0).max(18).nullable().optional(),
       // Automatic title/id enrichment only. Manual Admin Art, relink and tracker actions remain available.
       anilistLookup: z.boolean().optional(),
+      // #508: ComicVine as its automatic metadata provider instead (lib/comicvineDetails.ts). Not with anilistLookup.
+      comicvineLookup: z.boolean().optional(),
       // Reading defaults for its series (lib/libraryReader.ts). null clears them.
       readerPrefs: LIBRARY_READER.nullable().optional(),
     }).safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: 'bad_request' });
+    if (b.data.anilistLookup && b.data.comicvineLookup) return reply.code(400).send(ONE_PROVIDER);
+    // ComicVine chosen, AniList is not asked: the two are one choice (lib/migrate.ts says why it is two columns).
+    const comicvine = b.data.comicvineLookup === true;
+    const anilist = b.data.anilistLookup ?? !comicvine;
     const raw = b.data.paths ?? (b.data.path !== undefined ? [b.data.path] : null);
     if (!raw) return reply.code(400).send({ error: 'bad_request' });
     const paths = await storedFolders(raw);
@@ -3554,8 +3587,8 @@ export default async function adminRoutes(app: FastifyInstance) {
       // Checked under the lock, so two saves cannot both take one folder.
       const held = await heldElsewhere(qq, id, paths);
       if (held) return { held };
-      await qq(`INSERT INTO libraries (id, name, path, age_rating, anilist_lookup, reader_prefs) VALUES ($1,$2,$3,$4,$5,$6)`,
-        [id, b.data.name.trim(), paths[0], b.data.ageRating ?? null, b.data.anilistLookup ?? true, cleanLibraryReader(b.data.readerPrefs)]);
+      await qq(`INSERT INTO libraries (id, name, path, age_rating, anilist_lookup, comicvine_lookup, reader_prefs) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+        [id, b.data.name.trim(), paths[0], b.data.ageRating ?? null, anilist, comicvine, cleanLibraryReader(b.data.readerPrefs)]);
       // Reassignment is deliberate and happens here, not in a scan: the scanner keeps an existing folder in
       // the library it is already in, precisely so it can never re-mint an id by recomputing. The longest folder
       // wins, so a new `Manga/Seinen` takes from `Manga` and never the other way, and a pinned series stays put:
@@ -3567,6 +3600,7 @@ export default async function adminRoutes(app: FastifyInstance) {
     });
     if (out.held) return reply.code(409).send(heldAnswer(out.held));
     await logAudit('library.create', { userId: userIdOf(req), detail: { id, paths, moved: out.moved }, req });
+    if (comicvine) kickComicVine(id);
     return { ok: true, id, moved: out.moved };
   });
 
@@ -3583,12 +3617,15 @@ export default async function adminRoutes(app: FastifyInstance) {
       ageRating: z.number().int().min(0).max(18).nullable().optional(),
       // false stops future implicit AniList calls for series currently in this library; it does not erase metadata.
       anilistLookup: z.boolean().optional(),
+      // #508: true makes ComicVine its automatic metadata provider, and switches AniList's lookups off with it.
+      comicvineLookup: z.boolean().optional(),
       // Reading defaults for its series (lib/libraryReader.ts). null clears them.
       readerPrefs: LIBRARY_READER.nullable().optional(),
       // Who may see it. See the note below: this is not simply "insert a row".
       members: z.array(z.string()).optional(),
     }).safeParse(req.body);
     if (!b.success) return reply.code(400).send({ error: 'bad_request' });
+    if (b.data.anilistLookup && b.data.comicvineLookup) return reply.code(400).send(ONE_PROVIDER);
     if ((b.data.path !== undefined || b.data.paths !== undefined || b.data.members !== undefined) && await one('SELECT 1 FROM libraries WHERE id=$1 AND managed_private',[id])) return reply.code(409).send({error:'managed_private_library'});
 
     // Folders are checked before anything is written, so a refused save changes nothing.
@@ -3620,8 +3657,17 @@ export default async function adminRoutes(app: FastifyInstance) {
     if (b.data.ageRating !== undefined) {
       await q('UPDATE libraries SET age_rating = $2 WHERE id = $1', [id, b.data.ageRating]);
     }
-    if (b.data.anilistLookup !== undefined) {
-      await q('UPDATE libraries SET anilist_lookup = $2 WHERE id = $1', [id, b.data.anilistLookup]);
+    // One provider at most (#508): choosing either switches the other off; switching one off leaves the other as it is.
+    // An older page sends only anilistLookup, with the box as it showed it -- unticked on a ComicVine library, which
+    // changes nothing here.
+    if (b.data.comicvineLookup === true) {
+      await q('UPDATE libraries SET comicvine_lookup = true, anilist_lookup = false WHERE id = $1', [id]);
+      kickComicVine(id);
+    } else if (b.data.anilistLookup === true) {
+      await q('UPDATE libraries SET anilist_lookup = true, comicvine_lookup = false WHERE id = $1', [id]);
+    } else {
+      if (b.data.anilistLookup === false) await q('UPDATE libraries SET anilist_lookup = false WHERE id = $1', [id]);
+      if (b.data.comicvineLookup === false) await q('UPDATE libraries SET comicvine_lookup = false WHERE id = $1', [id]);
     }
     if (b.data.readerPrefs !== undefined) {
       await q('UPDATE libraries SET reader_prefs = $2 WHERE id = $1', [id, cleanLibraryReader(b.data.readerPrefs)]);
@@ -3872,6 +3918,70 @@ export default async function adminRoutes(app: FastifyInstance) {
       }
     }
     return { title: s.title, content: out };
+  });
+
+  // ---- ComicVine (#508): the manual side, for Edit details -> Details -> ComicVine ----
+  // An admin's search and link. Manual, so it does not ask the library's choice (as Admin Art and Relink do not ask
+  // AniList's): any series may be linked by hand while a key is set. Without one every route answers 409 and sends
+  // nothing. The automatic look and the description it brings are lib/comicvineDetails.ts and lib/autoDetails.ts.
+  const comicVineRefusal = (reply: FastifyReply, e: unknown) => {
+    const reason = e instanceof ComicVineError ? e.reason : 'unavailable';
+    if (reason === 'no_key') return reply.code(409).send({ error: 'comicvine_not_configured', message: 'Set a ComicVine API key in Admin → Settings first.' });
+    if (reason === 'rate_limited') return reply.code(429).send({ error: 'comicvine_rate_limited', message: 'ComicVine asks for a pause: try again in a while.' });
+    if (reason === 'not_found') return reply.code(404).send({ error: 'not_found', message: 'ComicVine has no such volume.' });
+    if (reason === 'bad_key') return reply.code(502).send({ error: 'comicvine_bad_key', message: 'ComicVine refused the API key.' });
+    return reply.code(502).send({ error: 'comicvine_unavailable', message: 'ComicVine did not answer.' });
+  };
+  app.get('/api/admin/comicvine/search', async (req, reply) => {
+    const { q: term, year } = req.query as { q?: string; year?: string };
+    const name = String(term ?? '').trim();
+    if (!name) return reply.code(400).send({ error: 'bad_request', message: 'Say what to search for.' });
+    const y = Number(year);
+    try {
+      return { content: await searchComicVineVolumes(name, Number.isInteger(y) && y > 1800 && y < 3000 ? y : null) };
+    } catch (e) {
+      return comicVineRefusal(reply, e);
+    }
+  });
+  app.get('/api/admin/series/:id/comicvine', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const s = await one<{ title: string; folder: string }>('SELECT title, folder FROM lib_series WHERE id = $1', [id]);
+    if (!s) return reply.code(404).send({ error: 'not_found' });
+    const names = await namesOf({ id }).catch(() => [] as string[]);
+    return {
+      configured: (await comicVineKeyStatus()).set,
+      // The library's choice, so the editor can say whether the nightly looks this series up by itself.
+      automatic: await comicVineAllowed(id),
+      link: await comicVineLinkOf(id),
+      // What a search starts with: the series' name without its bracketed asides, and the year they carried.
+      query: searchName(names[0] ?? s.title) || s.title,
+      year: yearOf([...(names.length ? names : [s.title]), s.folder.split('/').pop() ?? '']),
+    };
+  });
+  app.put('/api/admin/series/:id/comicvine', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const b = z.object({ volumeId: z.string().regex(/^\d{1,12}$/).nullable() }).safeParse(req.body);
+    if (!b.success) return reply.code(400).send({ error: 'bad_request' });
+    if (!(await one('SELECT 1 FROM lib_series WHERE id = $1', [id]))) return reply.code(404).send({ error: 'not_found' });
+    // null: "none of them" -- stored as an admin's choice, so the automatic look does not link it after all.
+    let v: ComicVineVolume | null = null;
+    if (b.data.volumeId) {
+      try { v = await fetchComicVineVolume(b.data.volumeId); } catch (e) { return comicVineRefusal(reply, e); }
+    }
+    await storeComicVineLink(id, v, userIdOf(req));
+    // The description at once where the switch is on and the library chose ComicVine, rather than at the next nightly.
+    if (v && (await fillDetailsOn())) await fillDetailsFromComicVine(1, id).catch(() => null);
+    await logAudit('series.comicvine_link', { userId: userIdOf(req), detail: { seriesId: id, volumeId: v?.id ?? null }, req });
+    return { link: await comicVineLinkOf(id) };
+  });
+  app.delete('/api/admin/series/:id/comicvine', async (req) => {
+    const { id } = req.params as { id: string };
+    // Back to automatic: the link goes (and the cover it gave, where it is still the one shown), and a library that
+    // chose ComicVine looks the series up again.
+    const gone = await one<{ cover: string | null }>('DELETE FROM series_comicvine WHERE series_id = $1 RETURNING cover', [id]);
+    if (gone?.cover) await q('UPDATE series_art SET cover = NULL WHERE series_id = $1 AND cover = $2', [id, gone.cover]);
+    await logAudit('series.comicvine_unlink', { userId: userIdOf(req), detail: { seriesId: id }, req });
+    return { ok: true, link: null };
   });
 
   // Bulk backfill: re-hunt art for series missing a banner (or any art), one at a time (huntArt above, every answer held

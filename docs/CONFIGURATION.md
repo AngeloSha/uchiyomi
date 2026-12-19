@@ -99,6 +99,11 @@ The ones worth knowing:
   library's window sort spill to disk and kept the buffer hit rate near 83% on a 189k-series install.
 - `TRANSLATE_DIR`: where the optional translation engine goes when an admin downloads it (default
   `<CONFIG_DIR>/translate`). See [Translated pages](#translated-pages).
+- `COMICVINE_API_KEY` (#508): a ComicVine API key, for the libraries that look up comic details on ComicVine instead
+  of AniList. Unset by default. A key pasted under **Admin → Settings → Series & chapters → ComicVine API key** wins
+  over it; the page says which one is in use and never shows either. Without a key nothing is sent to ComicVine. See
+  [ComicVine](#comicvine) below.
+- `COMICVINE_LOOKUP_MAX` (default `50`, 1–150): series one run looks up on ComicVine (one search each).
 
 
 ## What leaves your server
@@ -225,6 +230,24 @@ drive a tracker import without a real account — and, `ANILIST_API_URL` since v
 against a fake AniList, so it moves every AniList call, the title lookups above included. There is no reason to
 set them on an install you read on — a wrong value here makes every tracker call fail, or worse, sends your token
 somewhere else.
+
+### ComicVine
+
+**ComicVine** (`comicvine.gamespot.com`, #508) — *nothing is sent until an admin sets a key* (above) *and ticks **Look
+up comic details on ComicVine automatically** on a library* (Admin → Libraries; a library uses AniList or ComicVine,
+never both, and every library starts on AniList as before). Then, right after the box is ticked and with each nightly
+repair, the server searches ComicVine for the series of that library that it has not matched yet, at most
+`COMICVINE_LOOKUP_MAX` a run: one request per series, carrying your key, the series' name (without bracketed asides
+such as the year or *(Digital)*) and a generic `User-Agent: Uchiyomi`, from your server's IP address. Nothing about
+other libraries, and no other detail of your library, is sent. A series ComicVine had nothing for is asked again after
+a month. With **Fill in missing details** on, the description it brings is filled in from the stored answer, with no
+further request. An admin's search in **Edit details → ComicVine** sends what they typed, and **Link** asks for that
+one volume.
+
+ComicVine allows a key 200 requests per resource an hour and blocks bursts, so every request waits its turn, at least a
+second after the last, at most 180 a resource go out in an hour, a resource ComicVine says is over its limit (HTTP 420)
+rests for an hour, each request gives up after 15 seconds, and answers are kept in memory for a day. `COMICVINE_API_URL`
+is a test knob like the ones above (default `https://comicvine.gamespot.com/api`).
 
 ### Notification targets
 
@@ -653,6 +676,9 @@ provable on their own, and two more only when you switch them on, in this order:
    admin's edit are both empty, so a scan never fights it and nothing is ever replaced; the 18+ filter judges the
    genres it adds. A series asked is left for 30 days. Nothing here is reported to source health. Switching it off
    deletes the layer and puts back any cover it set.
+   Before all that, and whether or not the switch is on, the libraries that look up comic details on ComicVine have
+   their unmatched series looked up there (see [ComicVine](#comicvine)); with the switch on, a matched series in such a
+   library is given its ComicVine volume's description instead of AniList's.
 
 Fixed rather than configurable, because they are the blast radius rather than a preference: 5 searches for a
 whole run, shared by steps 3–5, of which the short step may spend at most 2 — so a library full of short

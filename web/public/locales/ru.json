@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ru",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4905
+    "strings": 4926
   },
   "1 check found something": "1 проверка нашла проблему",
   "1 member": "1 участник",
@@ -4908,5 +4908,26 @@
   "Preferred-copy replacement": "Замена предпочитаемыми копиями",
   "A lit genre counts in every library. Pick libraries under it to count it only there, so a tag an 18+ library uses does not hide the same tag everywhere else.": "Включённый жанр действует во всех библиотеках. Выберите библиотеки под ним, чтобы он действовал только там, — тогда тег, который использует библиотека 18+, не будет скрывать тот же тег повсюду.",
   "Libraries to keep off the shelf while “Show 18+” is off: every series in a lit library is treated as 18+. Unlike rating a library 18+, this does not stop accounts limited below 18 from opening them.": "Библиотеки, которые не показываются на полке, пока «Показать 18+» выключено: каждая серия во включённой библиотеке считается 18+. В отличие от рейтинга 18+ для библиотеки, это не мешает аккаунтам с возрастным ограничением ниже 18 открывать их.",
-  "Already rated 18+: {names}. Those are hidden while “Show 18+” is off and closed to accounts limited below 18, lit or not.": "Уже с рейтингом 18+: {names}. Они скрыты, пока «Показать 18+» выключено, и закрыты для аккаунтов с возрастным ограничением ниже 18 — включены они здесь или нет."
+  "Already rated 18+: {names}. Those are hidden while “Show 18+” is off and closed to accounts limited below 18, lit or not.": "Уже с рейтингом 18+: {names}. Они скрыты, пока «Показать 18+» выключено, и закрыты для аккаунтов с возрастным ограничением ниже 18 — включены они здесь или нет.",
+  "Look up comic details on ComicVine automatically": "Автоматически искать сведения о комиксах на ComicVine",
+  "Instead of AniList, for comics: each series is matched to its ComicVine volume by name and year, for a cover where it has none and, with Fill in missing details on, a description. Needs a ComicVine API key in Admin → Settings.": "Вместо AniList, для комиксов: каждая серия сопоставляется со своим томом на ComicVine по названию и году — ради обложки, если её нет, и, если включено «Дополнять недостающие сведения», описания. Нужен ключ API ComicVine в разделе Администрирование → Настройки.",
+  "No key is set": "Ключ не задан",
+  "A key is set": "Ключ задан",
+  "A key is set on the server (COMICVINE_API_KEY)": "Ключ задан на сервере (COMICVINE_API_KEY)",
+  "ComicVine API key": "Ключ API ComicVine",
+  "For the libraries you set to look up comic details on ComicVine. A free key comes with a ComicVine account. Nothing is sent to ComicVine without one, or for any other library. The key stays on the server and is not shown again.": "Для библиотек, которые ищут сведения о комиксах на ComicVine. Бесплатный ключ выдаётся вместе с учётной записью ComicVine. Без него на ComicVine ничего не отправляется, как и для любой другой библиотеки. Ключ хранится на сервере и больше не показывается.",
+  "Paste a new key to replace it": "Вставьте новый ключ, чтобы заменить его",
+  "Paste your key": "Вставьте свой ключ",
+  "1 issue": "1 выпуск",
+  "{n} issues": "Выпусков: {n}",
+  "ComicVine did not answer": "ComicVine не ответил",
+  "ComicVine": "ComicVine",
+  "This library looks series up on ComicVine by itself, by name and year. Search to pick the volume by hand.": "Эта библиотека сама ищет серии на ComicVine по названию и году. Найдите, чтобы выбрать том вручную.",
+  "Search ComicVine for this series’ volume. Linking it gives the series its cover where it has none.": "Найти том этой серии на ComicVine. После связывания серия получает его обложку, если своей нет.",
+  "Linked to {name}": "Связано с {name}",
+  "Open on ComicVine": "Открыть на ComicVine",
+  "ComicVine has no volume by that name.": "На ComicVine нет тома с таким названием.",
+  "Linked": "Связано",
+  "Link": "Связать",
+  "Use description": "Взять описание"
 }

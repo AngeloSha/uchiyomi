@@ -2,7 +2,7 @@
   "_meta": {
     "language": "zh",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4905
+    "strings": 4926
   },
   "1 check found something": "1 项检查发现问题",
   "1 member": "1 位成员",
@@ -4908,5 +4908,26 @@
   "Preferred-copy replacement": "替换为偏好版本",
   "A lit genre counts in every library. Pick libraries under it to count it only there, so a tag an 18+ library uses does not hide the same tag everywhere else.": "点亮的类型在所有书库中生效。在它下面选择书库，就只在那些书库中生效，这样 18+ 书库使用的标签不会把其他地方的同名标签也隐藏掉。",
   "Libraries to keep off the shelf while “Show 18+” is off: every series in a lit library is treated as 18+. Unlike rating a library 18+, this does not stop accounts limited below 18 from opening them.": "在“显示 18+”关闭时不在书架上出现的书库：点亮的书库里的每部作品都按 18+ 处理。与把书库分级为 18+ 不同，这不会阻止年龄限制低于 18 的账户打开它们。",
-  "Already rated 18+: {names}. Those are hidden while “Show 18+” is off and closed to accounts limited below 18, lit or not.": "已分级为 18+：{names}。无论是否点亮，它们在“显示 18+”关闭时都会隐藏，并且对年龄限制低于 18 的账户关闭。"
+  "Already rated 18+: {names}. Those are hidden while “Show 18+” is off and closed to accounts limited below 18, lit or not.": "已分级为 18+：{names}。无论是否点亮，它们在“显示 18+”关闭时都会隐藏，并且对年龄限制低于 18 的账户关闭。",
+  "Look up comic details on ComicVine automatically": "自动在 ComicVine 上查找漫画（美漫）资料",
+  "Instead of AniList, for comics: each series is matched to its ComicVine volume by name and year, for a cover where it has none and, with Fill in missing details on, a description. Needs a ComicVine API key in Admin → Settings.": "代替 AniList，用于美漫：按名称和年份把每部系列匹配到它在 ComicVine 上的卷，没有封面时补上封面；开启“补全缺失的信息”时还会补上简介。需要在 管理 → 设置 中填写 ComicVine API 密钥。",
+  "No key is set": "尚未设置密钥",
+  "A key is set": "已设置密钥",
+  "A key is set on the server (COMICVINE_API_KEY)": "已在服务器上设置密钥（COMICVINE_API_KEY）",
+  "ComicVine API key": "ComicVine API 密钥",
+  "For the libraries you set to look up comic details on ComicVine. A free key comes with a ComicVine account. Nothing is sent to ComicVine without one, or for any other library. The key stays on the server and is not shown again.": "供设置为在 ComicVine 上查找资料的资料库使用。注册 ComicVine 账户即可免费获得密钥。没有密钥时不会向 ComicVine 发送任何内容，其他资料库也不会。密钥保存在服务器上，不会再次显示。",
+  "Paste a new key to replace it": "粘贴新密钥以替换",
+  "Paste your key": "粘贴你的密钥",
+  "1 issue": "1 期",
+  "{n} issues": "{n} 期",
+  "ComicVine did not answer": "ComicVine 没有响应",
+  "ComicVine": "ComicVine",
+  "This library looks series up on ComicVine by itself, by name and year. Search to pick the volume by hand.": "此资料库会按名称和年份自动在 ComicVine 上查找系列。搜索可手动选择卷。",
+  "Search ComicVine for this series’ volume. Linking it gives the series its cover where it has none.": "在 ComicVine 上搜索此系列的卷。关联后，系列没有封面时会使用该卷的封面。",
+  "Linked to {name}": "已关联到 {name}",
+  "Open on ComicVine": "在 ComicVine 上打开",
+  "ComicVine has no volume by that name.": "ComicVine 上没有这个名称的卷。",
+  "Linked": "已关联",
+  "Link": "关联",
+  "Use description": "使用这段简介"
 }

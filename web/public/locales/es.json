@@ -2,7 +2,7 @@
   "_meta": {
     "language": "es",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4905
+    "strings": 4926
   },
   "1 check found something": "1 comprobación encontró algo",
   "1 member": "1 miembro",
@@ -4908,5 +4908,26 @@
   "Preferred-copy replacement": "Reemplazo con copias preferidas",
   "A lit genre counts in every library. Pick libraries under it to count it only there, so a tag an 18+ library uses does not hide the same tag everywhere else.": "Un género activado cuenta en todas las bibliotecas. Elige bibliotecas debajo para que cuente solo en ellas, y así una etiqueta que usa una biblioteca +18 no oculta la misma etiqueta en todas partes.",
   "Libraries to keep off the shelf while “Show 18+” is off: every series in a lit library is treated as 18+. Unlike rating a library 18+, this does not stop accounts limited below 18 from opening them.": "Bibliotecas que no se muestran en la estantería mientras «Mostrar +18» esté desactivado: cada serie de una biblioteca activada se trata como +18. A diferencia de clasificar la biblioteca como +18, esto no impide que las cuentas con un límite de edad inferior a 18 las abran.",
-  "Already rated 18+: {names}. Those are hidden while “Show 18+” is off and closed to accounts limited below 18, lit or not.": "Ya clasificadas como +18: {names}. Esas se ocultan mientras «Mostrar +18» esté desactivado y están cerradas a las cuentas con un límite de edad inferior a 18, activadas o no."
+  "Already rated 18+: {names}. Those are hidden while “Show 18+” is off and closed to accounts limited below 18, lit or not.": "Ya clasificadas como +18: {names}. Esas se ocultan mientras «Mostrar +18» esté desactivado y están cerradas a las cuentas con un límite de edad inferior a 18, activadas o no.",
+  "Look up comic details on ComicVine automatically": "Buscar los datos de cómics en ComicVine automáticamente",
+  "Instead of AniList, for comics: each series is matched to its ComicVine volume by name and year, for a cover where it has none and, with Fill in missing details on, a description. Needs a ComicVine API key in Admin → Settings.": "En lugar de AniList, para cómics: cada serie se empareja con su volumen de ComicVine por nombre y año, para una portada donde no tenga y, con «Completar los datos que faltan» activado, una descripción. Necesita una clave de API de ComicVine en Administración → Ajustes.",
+  "No key is set": "No hay ninguna clave",
+  "A key is set": "Hay una clave",
+  "A key is set on the server (COMICVINE_API_KEY)": "Hay una clave en el servidor (COMICVINE_API_KEY)",
+  "ComicVine API key": "Clave de API de ComicVine",
+  "For the libraries you set to look up comic details on ComicVine. A free key comes with a ComicVine account. Nothing is sent to ComicVine without one, or for any other library. The key stays on the server and is not shown again.": "Para las bibliotecas que buscan los datos de cómics en ComicVine. Una cuenta de ComicVine incluye una clave gratuita. Sin ella no se envía nada a ComicVine, ni para ninguna otra biblioteca. La clave se queda en el servidor y no se vuelve a mostrar.",
+  "Paste a new key to replace it": "Pega una clave nueva para reemplazarla",
+  "Paste your key": "Pega tu clave",
+  "1 issue": "1 número",
+  "{n} issues": "{n} números",
+  "ComicVine did not answer": "ComicVine no respondió",
+  "ComicVine": "ComicVine",
+  "This library looks series up on ComicVine by itself, by name and year. Search to pick the volume by hand.": "Esta biblioteca busca las series en ComicVine por sí sola, por nombre y año. Busca para elegir el volumen a mano.",
+  "Search ComicVine for this series’ volume. Linking it gives the series its cover where it has none.": "Buscar el volumen de ComicVine de esta serie. Al vincularlo, la serie recibe su portada donde no tenga.",
+  "Linked to {name}": "Vinculada a {name}",
+  "Open on ComicVine": "Abrir en ComicVine",
+  "ComicVine has no volume by that name.": "ComicVine no tiene ningún volumen con ese nombre.",
+  "Linked": "Vinculado",
+  "Link": "Vincular",
+  "Use description": "Usar la descripción"
 }

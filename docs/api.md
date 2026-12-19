@@ -2055,6 +2055,9 @@ GET    /api/admin/series/:id/check
 GET    /api/admin/series/:id/preferred-copies POST   /api/admin/series/:id/preferred-copies
 GET    /api/admin/series/:id/numbering POST   /api/admin/series/:id/numbering
 GET    /api/admin/art/overview    GET    /api/admin/art/candidates/:id
+GET    /api/admin/comicvine/search
+GET    /api/admin/series/:id/comicvine PUT    /api/admin/series/:id/comicvine
+DELETE /api/admin/series/:id/comicvine
 GET    /api/admin/series/:id/cover-candidates
 POST   /api/admin/art/backfill    GET    /api/admin/art/backfill/status
 POST   /api/admin/trackers/relink GET    /api/admin/trackers/relink/status
@@ -2108,6 +2111,36 @@ enrichment for series currently in that library. It writes no negative lookup ca
 links, type or direction already stored; moving a series immediately makes the destination library's policy apply.
 Explicit Admin Art, Relink, Check online matches, tracker import/sync and Discover actions remain available because
 they are manual actions; clients should say that those actions may contact AniList.
+
+**ComicVine as a library's provider** ([#508](https://github.com/AngeloSha/uchiyomi/issues/508)). `comicvineLookup` on
+`POST` and `PATCH /api/admin/libraries`, `comicvine_lookup` on each row of the GET, false for every library until an
+admin chooses it. A library has one automatic metadata provider at most: AniList (`anilist_lookup` true), ComicVine
+(`comicvine_lookup` true) or none. `comicvineLookup: true` switches `anilist_lookup` off; `anilistLookup: true` switches
+ComicVine off; sending both true is a **400** `one_provider`; `anilistLookup: false` alone (an older client's save)
+leaves a ComicVine library as it is. A library that chooses ComicVine is looked up at once, in the background.
+
+Nothing is sent to ComicVine unless a key is set: `comicvineApiKey` on `PATCH /api/admin/settings` (a string sets it,
+`''` or null clears it), else the `COMICVINE_API_KEY` environment variable. The key is write-only: `GET
+/api/admin/settings` answers `comicvine: {set, from}` (`from` is `settings`, `env` or null), and the audit log records
+only `set` or `cleared`. With a key, the nightly repair's `details` step first looks up the series of the libraries that
+chose ComicVine (at most `COMICVINE_LOOKUP_MAX`, default 50, a run): one volume search each, by the series' name without
+bracketed asides, kept only when the volume is named as the series is and, when the series' name carries a year in
+brackets (`Batman (2016)`), started that year -- two candidates left is no match. A match is stored as the series' link
+(`series_comicvine`) and gives the series its volume's cover where its automatic cover is empty; a miss is asked again
+after 30 days. This look runs whatever `fillDetails` says, as AniList's art lookups do. With `fillDetails` on, a linked
+series in such a library that has no description of its own gets the volume's (stripped of HTML; English only), from
+the stored link, with no further request. The client sends a generic `User-Agent: Uchiyomi`, makes one request at a
+time at least a second apart, at most 180 per ComicVine resource an hour (ComicVine allows 200), rests a resource for an
+hour after a 420, caches answers for a day and gives each request 15 seconds.
+
+Edit details' ComicVine row: `GET /api/admin/comicvine/search?q=&year=` (up to 20 volumes `{id, name, aliases,
+startYear, publisher, cover, thumb, issueCount, siteUrl, description}`, the ones that started in `year` first; **409**
+`comicvine_not_configured` with no key, **429** `comicvine_rate_limited`, **502** `comicvine_bad_key` or
+`comicvine_unavailable`). `GET /api/admin/series/:id/comicvine` answers `{configured, automatic, link, query, year}`
+and sends nothing. `PUT /api/admin/series/:id/comicvine {volumeId}` links the series by hand, in any library (a manual
+action, as Admin Art is for AniList); the automatic look leaves a hand-made link alone, and `volumeId: null` records
+"none of these". `DELETE` unlinks it, takes back the cover the link gave where it still shows, and hands the series back
+to the automatic look.
 
 **Server settings.** `GET /api/admin/settings` is the one row: `server_name`, `allow_registration`,
 `updater_hours`, `extension_hours`, `extension_auto_update`, `update_check`, `install_ping`, `install_ping_last`,
@@ -2722,7 +2755,9 @@ settings GET, `borrowNames` on `PATCH /api/admin/series/:id`, where `null` follo
 exactly those. `details` (since v0.73.0) fills in a description, genres or an author for the series that have none of
 their own, and a cover for one with no chapters yet — from AniList in one batched request by id (series linked there,
 in libraries whose AniList lookups are on, in English), then from a series' own source and the ones it follows, for at
-most `REPAIR_DETAILS_MAX` (15) series a night that are kept updated. It does nothing unless `fillDetails` is on
+most `REPAIR_DETAILS_MAX` (15) series a night that are kept updated; in a library whose provider is ComicVine, the
+description comes from the ComicVine volume the series is linked to (see *ComicVine as a library's provider*). Apart
+from ComicVine's look, which runs first for the libraries that chose it, it does nothing unless `fillDetails` is on
 (`fill_details` on the settings GET, off by default), and reports `details: {asked, filled}` (`{off: true, …}` while
 off). What it fills in sits below the series' own details and an admin's edit (`series_auto_details`), and switching
 it off deletes it.
