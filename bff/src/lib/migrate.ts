@@ -35,6 +35,16 @@ CREATE TABLE IF NOT EXISTS refresh_tokens (
 CREATE INDEX IF NOT EXISTS idx_rt_user ON refresh_tokens(user_id);
 CREATE INDEX IF NOT EXISTS idx_rt_hash ON refresh_tokens(token_hash);
 
+-- Short-lived browser authorizations for the mobile app. The identifying session survives refresh rotation.
+CREATE TABLE IF NOT EXISTS mobile_sign_in_grants (
+  code_hash text PRIMARY KEY,
+  challenge text NOT NULL,
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  session_id uuid NOT NULL,
+  expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_mobile_sign_in_expiry ON mobile_sign_in_grants(expires_at);
+
 CREATE TABLE IF NOT EXISTS favorites (
   user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   series_id  text NOT NULL,

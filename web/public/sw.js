@@ -298,6 +298,8 @@ self.addEventListener('fetch', (e) => {
   if (url.origin !== location.origin) return;
 
   if (req.mode === 'navigate') {
+    // These online sign-in documents must never replace the offline Home fallback.
+    if (url.pathname.replace(/\/$/, '') === '/mobile-sign-in' || url.pathname.startsWith('/auth/oidc/')) return;
     e.respondWith(
       (async () => {
         // Keyed by PATHNAME, not by the full URL and not always '/'.

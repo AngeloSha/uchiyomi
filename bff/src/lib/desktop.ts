@@ -97,6 +97,8 @@ export const DESKTOP_HIDDEN_ROUTES: readonly string[] = Object.freeze([
   'GET /api/setup/status',
   'POST /api/setup',
   'POST /auth/login',
+  'POST /auth/mobile/authorize',
+  'POST /auth/mobile/exchange',
   'POST /auth/register',
   'GET /auth/oidc/start',
   'GET /auth/oidc/callback',

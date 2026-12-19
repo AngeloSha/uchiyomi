@@ -127,7 +127,7 @@ test('the sign-in screen remembers on request, and offers who this device rememb
   assert.match(leave,/beginAccountTransition\(\);[^\n]*\n\s*await clearLocalSession\('loading'\);\s*window\.location\.reload\(\);/,
     'leaving an account must keep its old document fenced until replacement');
   const login = code(read('components/LoginScreen.tsx'));
-  assert.match(login, /const r = await login\(username\.trim\(\) \|\| 'admin', pw, needTotp \? code\.trim\(\) : undefined, remember\);/);
+  assert.match(login, /const r = await login\(name \|\| 'admin', password, code, remember\);/);
   assert.match(login, /<input type="checkbox" checked=\{remember\}/);
   assert.match(login, /api<\{ content: typeof ring \}>\('\/auth\/ring'\)/);
   assert.match(login, /return list\.length > 0 && !needTotp && \(/);

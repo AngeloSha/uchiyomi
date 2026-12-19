@@ -1131,6 +1131,7 @@ database outage, and at `/healthz` if you want it to take the app out of rotatio
 ```
 GET    /api/setup/status          POST   /api/setup
 GET    /auth/config               POST   /auth/login
+POST   /auth/mobile/authorize     POST   /auth/mobile/exchange
 POST   /auth/register             POST   /auth/refresh
 POST   /auth/logout               POST   /auth/logout-all
 GET    /auth/me                   POST   /auth/password
@@ -1144,6 +1145,12 @@ GET    /auth/ring                 POST   /auth/resume
 GET    /auth/pick                 POST   /auth/profile-login
 POST   /auth/leave
 ```
+
+When `GET /auth/config` advertises `mobileSignIn: true`, the iOS app can open the server's
+`/mobile-sign-in/` page. After the user confirms the account, the page posts its state and S256
+code challenge to `/auth/mobile/authorize` with the signed-in browser session. The app has
+90 seconds to redeem the single-use code at `/auth/mobile/exchange` with the original verifier.
+A successful exchange returns HTTP 204 and sets the app's own session cookies.
 
 **SSO-only mode** (since v0.63.0, `AUTH_MODE=oidc-only`): `/api/setup`, `/auth/login`, `/auth/register`,
 `/auth/password` and `/auth/totp/*` are not registered at all (**404**), `GET /api/setup/status` answers
