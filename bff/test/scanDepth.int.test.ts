@@ -153,11 +153,17 @@ test('a directory holding both chapters and chapter-bearing children yields both
   await cbz('Aqua/Berserk', 'Chapter 1.cbz', 'b-1');
   await cbz('Aqua/Berserk/Extras', 'Omake.cbz', 'b-x');
   await persistScan();
-  const folders = (await seriesRows()).map((r) => r.folder);
+  const rows = await seriesRows();
+  const folders = rows.map((r) => r.folder);
   assert.ok(folders.includes('Aqua/Berserk'), 'the parent lost its own chapters');
-  // The parent has chapters so we do not descend, which means Extras is simply not seen. That is the
-  // deliberate trade: never re-path an existing series to pick up a nested extra.
-  assert.equal(folders.length, 1);
+  // Up to v0.111.0 the walk stopped at a series, so Extras was simply not seen (#510). The trade the old comment
+  // named still holds -- an existing series is never re-pathed to pick up a nested extra: Berserk keeps its
+  // folder and its one chapter, and Extras is a series of its own beside it, its source the series above it.
+  // Reintroduce by returning right after the parent is pushed in findSeriesDirs: only Berserk is found.
+  assert.deepEqual(folders, ['Aqua/Berserk', 'Aqua/Berserk/Extras']);
+  assert.equal(rows[1].source, 'Berserk');
+  assert.equal((await q(`SELECT b.file FROM lib_books b JOIN lib_series s ON s.id = b.series_id WHERE s.folder = 'Aqua/Berserk'`)).length, 1,
+    'the parent picked up its subfolder\'s chapters');
 });
 
 test('hidden and NAS junk directories are skipped', { skip }, async () => {
