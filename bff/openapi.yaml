@@ -9067,7 +9067,7 @@ paths:
                     limit. Stored lowercased and trimmed; a name with a character outside letters, digits,
                     space and ' - + / & ( ) . ! : is dropped, not stored. Empty by default.
                   type: array
-                  maxItems: 60
+                  maxItems: 500
                   items:
                     type: string
                     minLength: 1

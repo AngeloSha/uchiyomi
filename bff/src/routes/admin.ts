@@ -883,7 +883,11 @@ export default async function adminRoutes(app: FastifyInstance) {
        * below 18 is refused those sources, as it is a source whose extension declares itself adult. The Sources
        * sheet rates one source at a time (PUT /api/admin/sources/:id/age-rating); this replaces the whole list.
        */
-      adultGenres: z.array(z.string().min(1).max(60)).max(60).optional(),
+      // 500, not 60 (#534): a doujin or multi-tag source needs dozens of tags hidden, and 60 refused the 61st with a bare
+      // 400 ("Could not save"). Nothing past this route has a cap: the jsonb column and browsable()'s
+      // jsonb_array_elements_text take any length. Reintroduce by lowering it again: "the PATCH route takes 500 genres"
+      // in adultFilter.int.test.ts is refused.
+      adultGenres: z.array(z.string().min(1).max(60)).max(500).optional(),
       adultSources: z.array(z.string().min(1).max(120)).max(200).optional(),
       /**
        * Whether this server hides 18+ until someone shows it (#406, lib/visibility.ts adultHidingOn). Off: nothing is

@@ -233,6 +233,17 @@ test('the 18+ filter hides named genres and sources, and nothing else', { skip }
       assert.deepEqual(row.adult_genres, ['ok genre', 'Boys’ Love', "x' OR 'a'='a", 'อีโรติก']);
     });
 
+    await t.test('the PATCH route takes 500 genres and refuses a 501st (#534)', async () => {
+      // 60 used to be the cap, and the 61st genre was a bare 400 the sheet showed as "Could not save".
+      // Reintroduce by putting adultGenres back to .max(60) in routes/admin.ts: the 500 below is refused.
+      const many = Array.from({ length: 500 }, (_, i) => `zzzaf tag ${i}`);
+      const row = await patch({ adultGenres: many });
+      assert.equal(row.adult_genres.length, 500);
+      const over = await app.inject({ method: 'PATCH', url: '/api/admin/settings', headers, payload: { adultGenres: [...many, 'zzzaf tag 500'] } });
+      assert.equal(over.statusCode, 400, over.body);
+      await patch({ adultGenres: [] });
+    });
+
     await t.test('a hostile value stored past the route neither breaks a listing nor widens it', async () => {
       // Straight into the column, as a restored backup or a hand edit would put it. browsable() cannot
       // bind, so this is the value that would reach SQL if the sanitiser were skipped anywhere.
