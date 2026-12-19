@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ru",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4861
+    "strings": 4867
   },
   "1 check found something": "1 проверка нашла проблему",
   "1 member": "1 участник",
@@ -4864,5 +4864,11 @@
   "Open sign-in again from the Uchiyomi app.": "Начните вход заново в приложении Uchiyomi.",
   "Connect to the server to sign in.": "Подключитесь к серверу, чтобы войти.",
   "Sign in again": "Войти снова",
-  "Sign in with your password or sign-in provider to continue.": "Чтобы продолжить, войдите с паролем или через поставщика идентификации."
+  "Sign in with your password or sign-in provider to continue.": "Чтобы продолжить, войдите с паролем или через поставщика идентификации.",
+  "Hide all": "Скрыть все",
+  "Hide every language?": "Скрыть все языки?",
+  "Every language is switched off and new extensions leave it off. Then switch on the languages you read. Series stay readable, but stop updating until their language is shown again.": "Все языки выключаются, и новые расширения оставляют их выключенными. Затем включите языки, на которых читаете. Серии остаются доступны для чтения, но перестают обновляться, пока их язык снова не будет показан.",
+  "Hid every language — {n} sources off": "Все языки скрыты — источников выключено: {n}",
+  "Could not hide every language": "Не удалось скрыть все языки",
+  "Hid every language — 1 source off": "Все языки скрыты — выключен 1 источник"
 }

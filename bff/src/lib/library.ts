@@ -818,6 +818,9 @@ export interface ScanReport {
 /** Walk findings that leave nothing out: a loop refused is the guard working, and the depth cap is a setting. */
 export const QUIET_WALK: ReadonlySet<WalkReason> = new Set<WalkReason>(['loop', 'depth']);
 /** How many skipped folders, and walk findings, a report names. The totals are always counted. */
+/** Chapter rows a scan writes in one INSERT: 11 parameters each, under Postgres's 65,535 (#509). */
+const BOOK_INSERT_ROWS = 2000;
+
 const SKIPS_KEPT = 50;
 let lastScan: ScanReport | null = null;
 /**
@@ -1346,18 +1349,15 @@ async function scanOnce(): Promise<ScanResult> {
             'SELECT file, name_rule FROM lib_books WHERE root = $1 AND file = ANY($2)',
             [root, files.map((f) => `${folderRel}/${f}`)],
           )).map((r) => [r.file, Number(r.name_rule)]));
-          const params: any[] = [];
-          const tuples: string[] = [];
+          const rows: any[][] = [];
           for (const f of files) {
             const rel = `${folderRel}/${f}`;
             const st = f === files[0] && firstStat !== undefined ? firstStat : await stat(join(folderAbs, f)).catch(() => null);
             const rule = rules.get(rel) ?? NAME_RULE;
             // A range (`Batman 01-07`) is one file and seven chapters: its end rides in number_end, and rule 1 knows none.
             const read = numberByRule(f, rule);
-            const b = params.length;
-            tuples.push(`($${b + 1},$${b + 2},$${b + 3},$${b + 4},$${b + 5},$${b + 6},$${b + 7},$${b + 8},$${b + 9},$${b + 10},$${b + 11})`);
-            params.push(newBookId(), id, srcName, rel, read.number, f.replace(/\.(cbz|cbr|zip|rar|pdf|epub)$/i, ''),
-              st ? Math.floor(st.mtimeMs) : 0, root, rule, read.end, firstSeen);
+            rows.push([newBookId(), id, srcName, rel, read.number, f.replace(/\.(cbz|cbr|zip|rar|pdf|epub)$/i, ''),
+              st ? Math.floor(st.mtimeMs) : 0, root, rule, read.end, firstSeen]);
             nBooks++;
           }
           // Conflict on (root, file) for the same reason: an existing book keeps its id, and the same
@@ -1393,22 +1393,31 @@ async function scanOnce(): Promise<ScanResult> {
           // Fetch again that landed, a copy replaced by hand -- is counted again the next night, and leaves the card now.
           // Only rows still at 0 pages are ever counted (lib/repair.ts stepCount), so clearing it on any other row changes
           // nothing. Reintroduce by dropping the CASE: "a file whose mtime moved is counted again" in scan.int.test.ts.
-          const [up] = await qq<{ unprinted: number }>(
-            `WITH up AS (
-               INSERT INTO lib_books (id, series_id, source, file, number, title, mtime, root, name_rule, number_end, created_at) VALUES ${tuples.join(',')}
-               ON CONFLICT (root, file) DO UPDATE SET series_id=EXCLUDED.series_id, number=EXCLUDED.number, number_end=EXCLUDED.number_end,
-                 title=EXCLUDED.title, mtime=EXCLUDED.mtime, updated_at=now(), pruned_at=NULL,
-                 short_confirmed_at = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.short_confirmed_at END,
-                 fingerprint = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.fingerprint END,
-                 fp_kind = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.fp_kind END,
-                 fp_at = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.fp_at END,
-                 size = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.size END,
-                 pages_checked_at = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.pages_checked_at END
-               RETURNING fp_at)
-             SELECT count(*) FILTER (WHERE fp_at IS NULL)::int AS unprinted FROM up`,
-            params,
-          );
-          unprinted += up?.unprinted ?? 0;
+          // ⚠️ In batches (#509): Postgres takes at most 65,535 parameters in one statement, and 11 a chapter put a folder of
+          // 5,958 chapters past it -- the whole folder was skipped on every scan. 2,000 rows is 22,000 parameters. Same
+          // transaction, so a folder is still all or nothing. Reintroduce by sending every row in one statement:
+          // "persistScan: a folder of 6,000 chapters is indexed" in scan.int.test.ts finds the folder skipped.
+          for (let at = 0; at < rows.length; at += BOOK_INSERT_ROWS) {
+            const batch = rows.slice(at, at + BOOK_INSERT_ROWS);
+            const params = batch.flat();
+            const tuples = batch.map((_, r) => `(${Array.from({ length: 11 }, (_, c) => `$${r * 11 + c + 1}`).join(',')})`);
+            const [up] = await qq<{ unprinted: number }>(
+              `WITH up AS (
+                 INSERT INTO lib_books (id, series_id, source, file, number, title, mtime, root, name_rule, number_end, created_at) VALUES ${tuples.join(',')}
+                 ON CONFLICT (root, file) DO UPDATE SET series_id=EXCLUDED.series_id, number=EXCLUDED.number, number_end=EXCLUDED.number_end,
+                   title=EXCLUDED.title, mtime=EXCLUDED.mtime, updated_at=now(), pruned_at=NULL,
+                   short_confirmed_at = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.short_confirmed_at END,
+                   fingerprint = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.fingerprint END,
+                   fp_kind = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.fp_kind END,
+                   fp_at = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.fp_at END,
+                   size = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.size END,
+                   pages_checked_at = CASE WHEN lib_books.mtime <> EXCLUDED.mtime THEN NULL ELSE lib_books.pages_checked_at END
+                 RETURNING fp_at)
+               SELECT count(*) FILTER (WHERE fp_at IS NULL)::int AS unprinted FROM up`,
+              params,
+            );
+            unprinted += up?.unprinted ?? 0;
+          }
 
           // Set the cover AFTER the books exist. It used to be computed by hashing the first chapter's path,
           // which only worked while ids were a pure function of the path -- now it would dangle, and a

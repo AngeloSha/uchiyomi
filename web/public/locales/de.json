@@ -2,7 +2,7 @@
   "_meta": {
     "language": "de",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4861
+    "strings": 4867
   },
   "1 check found something": "1 Prüfung hat etwas gefunden",
   "1 member": "1 Mitglied",
@@ -4864,5 +4864,11 @@
   "Open sign-in again from the Uchiyomi app.": "Starte die Anmeldung erneut in der Uchiyomi-App.",
   "Connect to the server to sign in.": "Verbinde dich zum Anmelden mit dem Server.",
   "Sign in again": "Erneut anmelden",
-  "Sign in with your password or sign-in provider to continue.": "Melde dich mit deinem Passwort oder über deinen Anmeldeanbieter an, um fortzufahren."
+  "Sign in with your password or sign-in provider to continue.": "Melde dich mit deinem Passwort oder über deinen Anmeldeanbieter an, um fortzufahren.",
+  "Hide all": "Alle ausblenden",
+  "Hide every language?": "Alle Sprachen ausblenden?",
+  "Every language is switched off and new extensions leave it off. Then switch on the languages you read. Series stay readable, but stop updating until their language is shown again.": "Alle Sprachen werden ausgeschaltet, und neue Erweiterungen lassen sie aus. Schalte danach die Sprachen ein, die du liest. Serien bleiben lesbar, werden aber nicht mehr aktualisiert, bis ihre Sprache wieder angezeigt wird.",
+  "Hid every language — {n} sources off": "Alle Sprachen ausgeblendet — {n} Quellen aus",
+  "Could not hide every language": "Nicht alle Sprachen konnten ausgeblendet werden",
+  "Hid every language — 1 source off": "Alle Sprachen ausgeblendet — 1 Quelle aus"
 }

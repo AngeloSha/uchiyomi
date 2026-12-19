@@ -12,7 +12,7 @@
 // Skipped automatically unless TEST_DATABASE_URL is set (CI provides a throwaway Postgres service).
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile, rename, readdir } from 'fs/promises';
+import { mkdtemp, mkdir, rm, writeFile, rename, readdir, readFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -165,6 +165,26 @@ test("persistScan: a chapter file whose <Genre> holds a site's genre menu gives 
   assert.deepEqual(s.genres, ['Action', 'Manhwa', 'Fantasy']);
   // Typed from them as well: the menu names three origins and types nothing, the series' own say manhwa.
   assert.deepEqual([s.series_type, s.series_type_from], ['manhwa', 'genre']);
+});
+
+test('persistScan: a folder of 6,000 chapters is indexed (#509)', { skip, timeout: 120_000 }, async () => {
+  // 11 parameters a chapter put one INSERT past Postgres's 65,535 at 5,958 files, and the folder was skipped on
+  // every scan. Reintroduce by sending every row in one statement in lib/library.ts persistScan.
+  const src = 'T!huge';
+  const first = chapter(ROOT_A, src, 'Huge Series', 'Chapter 1.cbz');
+  await writeCbz(first, { series: 'Huge Series', number: 1 });
+  const bytes = await readFile(first);
+  for (let n = 2; n <= 6000; n++) await writeFile(chapter(ROOT_A, src, 'Huge Series', `Chapter ${n}.cbz`), bytes);
+  try {
+    await persistScan();
+    const s = await oneSeries(`${src}/Huge Series`);
+    assert.ok(s, 'the folder was skipped');
+    const [{ n }] = await q<{ n: number }>('SELECT count(*)::int AS n FROM lib_books WHERE series_id = $1', [s.id]);
+    assert.equal(n, 6000);
+  } finally {
+    await rm(seriesDir(ROOT_A, src, 'Huge Series'), { recursive: true, force: true });
+    await wipe();
+  }
 });
 
 test('persistScan: cover_book_id points at a book row that actually exists', { skip }, async () => {
