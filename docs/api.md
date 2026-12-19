@@ -989,6 +989,17 @@ Since v0.50.0 a series rated 18+ itself (its own rating, or the admin's override
 library, and *Always show* lets a title through all three rules — the library's rating, its own and its genres.
 It is a shelf switch, not a permission: an account capped below the series' rating still cannot see it.
 
+**Per-library rules (#535).** `adultLibraries` on `PATCH /api/admin/settings` (read back as `adult_libraries`) ticks whole
+libraries: every series in one is hidden from listings as though the library were rated 18+, and `GET /api/libraries`
+marks it `adult: true` (not to an account capped below 18, which is never offered the reveal). Unlike the rating it is
+never a permission: `max_age_rating` does not read it, so a capped account still opens every series in a ticked library
+by id. `adultGenreLibraries` (read back as `adult_genre_scopes`) narrows a genre on `adultGenres` to some libraries,
+`{ "genre": ["library id", ...] }`: the genre then hides only series in those libraries, and marks no Discover search
+result or AniList recommendation, which are in no library. A genre with no entry counts in every library, exactly as
+before, so an existing list is unchanged by the upgrade. Both are read in SQL by the same predicate every listing uses
+(`browsable()` in `bff/src/lib/visibility.ts`), so they reach the same surfaces as the genre list: listings, OPDS, the
+Komga-compatible API, notification digests and the automatic banner rule. *Always show* lets a title through both.
+
 **Since v0.42.0 the same default covers Discover's sources.** A source whose extension declares itself
 adult (`isNsfw`) is a listing like any other, and hiding 18+ libraries while painting twelve adult
 providers' covers on the browse screen was issue #64. The rule now reaches `GET /api/sources` (the provider

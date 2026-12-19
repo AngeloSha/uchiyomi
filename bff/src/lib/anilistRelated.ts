@@ -18,7 +18,7 @@
 //    (browsable), and dropped -- never named -- when they may not;
 //  - one it does not hold is AniList's, shown with its AniList cover, unless it is 18+ for this viewer (adultOk).
 import { q, one } from './db';
-import { ADULT_RATING, browsable, browsableIds, Params, visibleToAll, type ViewCtx } from './visibility';
+import { ADULT_RATING, browsable, browsableIds, everywhereGenres, Params, visibleToAll, type ViewCtx } from './visibility';
 import { libraryIndex, MIN_OTHER_NAME_KEY, type Held, type LibraryIndex } from './discoverIdentity';
 import { nameKey } from './onlineMatch';
 import { runtime } from './runtime';
@@ -126,7 +126,7 @@ export async function refreshAniListRelated(
 // ---- reading it, per viewer --------------------------------------------------------------------------------------
 
 /** What the 18+ rules read of a viewer: their age cap, whether they hide 18+, and the genres the admin calls adult. */
-export type AdultCtx = Pick<ViewCtx, 'maxAgeRating' | 'hideAdultLibraries' | 'adultGenres'>;
+export type AdultCtx = Pick<ViewCtx, 'maxAgeRating' | 'hideAdultLibraries' | 'adultGenres' | 'adultGenreScopes'>;
 
 /**
  * May this viewer be shown this AniList entry? Not an 18+ one to an account capped below 18, whatever it asks; and while
@@ -140,7 +140,8 @@ export function adultOk(item: { adult?: boolean; genres?: readonly string[] }, c
   if (adult && ctx.maxAgeRating !== null && ctx.maxAgeRating < ADULT_RATING) return false;
   if (!ctx.hideAdultLibraries) return true;
   if (adult) return false;
-  const named = new Set((ctx.adultGenres ?? []).map((g) => String(g).trim().toLowerCase()).filter(Boolean));
+  // A genre the admin scoped to some libraries (#535) says nothing about an entry that is in none of them.
+  const named = everywhereGenres(ctx.adultGenres, ctx.adultGenreScopes);
   if (!named.size) return true;
   return !(item.genres ?? []).some((g) => named.has(String(g).trim().toLowerCase()));
 }

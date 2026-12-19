@@ -80,7 +80,7 @@ import { titleExtractionCapabilities } from '../lib/titleExtraction';
 import { titleExtractionBatchTick } from '../lib/titleExtractionBatch';
 import { writePreflight } from '../lib/fsGuard';
 // Admin stats report on the whole library by definition; this route is already behind requireAdmin.
-import { NO_LIBRARIES, SHARED_CTX, visibleToAll, sanitiseAdultList, sanitiseSourceIds, invalidateAdultFilter, applyAdultSources, applyAdultHiding, rateSourceAdult, MAX_ADULT_SOURCES, browsableIds, nameableIds, viewCtxFor, visible, Params, hideAdult, ADULT_RATING } from '../lib/visibility';
+import { NO_LIBRARIES, SHARED_CTX, visibleToAll, sanitiseAdultList, sanitiseSourceIds, sanitiseLibraryIds, sanitiseGenreScopes, MAX_SCOPED_GENRES, MAX_SCOPE_LIBRARIES, invalidateAdultFilter, applyAdultSources, applyAdultHiding, rateSourceAdult, MAX_ADULT_SOURCES, browsableIds, nameableIds, viewCtxFor, visible, Params, hideAdult, ADULT_RATING } from '../lib/visibility';
 import { cleanSourceOrder, invalidateSourcePrefs } from '../lib/sourcePrefs';
 import { keepRestricted, memberDefaults, memberDefaultsShape, permsShape, saveMemberDefaults } from '../lib/memberDefaults';
 import { FOLLOW_LIMIT_MAX, followerLimit, forgetFollowerLimit } from '../lib/followLimit';
@@ -737,7 +737,7 @@ export default async function adminRoutes(app: FastifyInstance) {
   // ---- server settings ----
   const SETTINGS_COLS = 'server_name, allow_registration, local_pick, automatic_title_logos, automatic_cover_titles, automatic_cover_title_generation, automatic_cover_title_apply, updater_hours, extension_hours, extension_auto_update, '
     + 'update_check, install_ping, install_ping_last, scanlator_prefs, cleanup_read, cleanup_read_days, backup_hour, backup_enabled, auto_follow_on_failure, '
-    + 'repair_enabled, komga_ghost_chapters, adult_genres, adult_sources, adult_hiding, source_prefs, group_upgrade, borrow_names, fill_details, discover_lookups, '
+    + 'repair_enabled, komga_ghost_chapters, adult_genres, adult_sources, adult_hiding, adult_libraries, adult_genre_scopes, source_prefs, group_upgrade, borrow_names, fill_details, discover_lookups, '
     + 'mangadex_langs, unstated_lang, hide_notice_types, deleted_as_ghosts, update_smart, finish_downloads, '
     + ARCHIVE_SETTINGS_COLS;
   // `extensions_configured` is not a column: extension_hours has a NOT NULL default, so its presence says
@@ -889,6 +889,19 @@ export default async function adminRoutes(app: FastifyInstance) {
       // in adultFilter.int.test.ts is refused.
       adultGenres: z.array(z.string().min(1).max(60)).max(500).optional(),
       adultSources: z.array(z.string().min(1).max(120)).max(200).optional(),
+      /**
+       * #535: libraries ticked in the 18+ filter -- every series in one is 18+ to the switch, as in a library rated 18+,
+       * and nothing more: an account's age limit never reads it (lib/visibility.ts browsable). Ids are checked by shape,
+       * not against the libraries there are now, as the source order's are: a stale id matches nothing.
+       */
+      adultLibraries: z.array(z.string().min(1).max(120)).max(MAX_SCOPE_LIBRARIES).optional(),
+      /**
+       * #535: genre -> the libraries it counts in. A genre on adultGenres with no entry counts in every library, as every
+       * genre did before, so a stored list means the same after upgrade. Replaces the whole map; an empty list for a genre
+       * is the same as leaving it out (every library).
+       */
+      adultGenreLibraries: z.record(z.string().min(1).max(60), z.array(z.string().min(1).max(120)).max(MAX_SCOPE_LIBRARIES))
+        .refine((m) => Object.keys(m).length <= MAX_SCOPED_GENRES, { message: `at most ${MAX_SCOPED_GENRES} genres` }).optional(),
       /**
        * Whether this server hides 18+ until someone shows it (#406, lib/visibility.ts adultHidingOn). Off: nothing is
        * hidden for anyone and the web app drops Show 18+; an account's age limit still holds.
@@ -1078,6 +1091,14 @@ export default async function adminRoutes(app: FastifyInstance) {
       // The permission's own copy (sourceRatedAdult), at once: the next request of a capped account is refused them.
       applyAdultSources(list);
     }
+    if (b.adultLibraries !== undefined) {
+      await q('UPDATE server_settings SET adult_libraries = $1::jsonb, updated_at = now() WHERE id = 1',
+        [JSON.stringify(sanitiseLibraryIds(b.adultLibraries))]);
+    }
+    if (b.adultGenreLibraries !== undefined) {
+      await q('UPDATE server_settings SET adult_genre_scopes = $1::jsonb, updated_at = now() WHERE id = 1',
+        [JSON.stringify(sanitiseGenreScopes(b.adultGenreLibraries))]);
+    }
     if (b.adultHiding !== undefined) {
       await q('UPDATE server_settings SET adult_hiding = $1, updated_at = now() WHERE id = 1', [b.adultHiding]);
       // In memory at once, as the Adult only rating: the next request is answered by the new switch.
@@ -1085,7 +1106,8 @@ export default async function adminRoutes(app: FastifyInstance) {
     }
     // The view context caches these for a few seconds; a save must take effect on the next request,
     // not whenever that window happens to lapse.
-    if (b.adultGenres !== undefined || b.adultSources !== undefined || b.adultHiding !== undefined) invalidateAdultFilter();
+    if (b.adultGenres !== undefined || b.adultSources !== undefined || b.adultHiding !== undefined
+      || b.adultLibraries !== undefined || b.adultGenreLibraries !== undefined) invalidateAdultFilter();
     if (b.groupUpgrade !== undefined) await q('UPDATE server_settings SET group_upgrade = $1, updated_at = now() WHERE id = 1', [b.groupUpgrade]);
     if (b.discoverLookups !== undefined) {
       await q('UPDATE server_settings SET discover_lookups = $1, updated_at = now() WHERE id = 1', [b.discoverLookups]);
@@ -3672,8 +3694,14 @@ export default async function adminRoutes(app: FastifyInstance) {
       for (const g of granted) await keepRestricted(qq, g.user_id);
       // Its library_paths rows go with it (ON DELETE CASCADE).
       await qq('DELETE FROM libraries WHERE id = $1', [id]);
+      // Off the 18+ filter's ticked libraries (#535), or a tick on a library that no longer exists would keep offering
+      // Show 18+ with nothing behind it. Its series moved above, out of the tick, as they leave its rating. A genre's
+      // library scope keeps the id: taking a genre's last library away would widen it to every library.
+      await qq(`UPDATE server_settings SET adult_libraries = adult_libraries - $1::text
+                 WHERE id = 1 AND jsonb_typeof(adult_libraries) = 'array'`, [id]);
       return n;
     });
+    invalidateAdultFilter();
     await logAudit('library.delete', { userId: userIdOf(req), detail: { id, moved }, req });
     return { ok: true, moved };
   });

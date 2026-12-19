@@ -3448,6 +3448,16 @@ details → Always show** on the series page. The **Show 18+** button appears on
 something in it or a source is rated Adult only, even with no 18+ library (never for an account whose age limit is
 below 18). The list is empty until you tick something, so an existing server behaves as before.
 
+**Rules per library** ([#535](https://github.com/AngeloSha/uchiyomi/issues/535)). The same sheet lists your libraries.
+Light one and every series in it is kept off the shelf while **Show 18+** is off, as if the library were rated 18+, and
+its tab on Library hides until someone shows 18+. Unlike rating the library 18+ (in its own settings), this is tidying
+only: an account whose age limit is below 18 can still open those series from a link or a bookmark. Libraries already
+rated 18+ are named under the list, since they are hidden either way. And a lit genre can be narrowed to some libraries:
+under the genres, tap one and pick the libraries it should count in. A tag your 18+ library uses, say *Yuri* or a
+franchise name, then stops hiding the same tag in your other libraries, and it no longer marks Discover results as 18+
+either, since those are in no library. A genre with no libraries picked counts everywhere, as before, so nothing changes
+until you pick some.
+
 **A whole source can be rated Adult only** (since v0.73.0, [#256](https://github.com/AngeloSha/uchiyomi/pull/256) from
 @Squeaks72): **Admin → Sources**, open the source, **Age rating**. **Automatic** leaves it to the source: adult when its
 extension says so, else open to everyone. **Adult only** makes the whole source adult, whatever its extension says —

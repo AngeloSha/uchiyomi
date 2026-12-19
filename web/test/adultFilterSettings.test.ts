@@ -86,6 +86,21 @@ test('the edit dialog seeds "Always show" from the override and sends it on save
   assert.match(editor, /onChange=\{\(adultExempt\) => save\(\{ adultExempt \}\)\}/, 'flipping the switch does not save it');
 });
 
+test('libraries and genre scopes are saved from local state, and a failed save puts them back (#535)', () => {
+  // The same two-quick-clicks rule as the genres. Reintroduce by saving `adultLibraries` from `data.adult_libraries`
+  // directly, or by dropping either rollback: the matching assertion fails.
+  const s = section();
+  assert.match(s, /const \[ticked, setTicked\] = useState<string\[\]>/, 'the ticked libraries are not held locally');
+  assert.match(s, /save\(\{ adultLibraries: next \}\)\.then\(\(\) => qc\.invalidateQueries\(\)\)\s*\.catch\(\(\) => \{ setTicked\(was\);/,
+    'a tick leaves the library tabs stale, or a failed save leaves it lit');
+  assert.match(s, /save\(\{ adultGenreLibraries: next \}\)[\s\S]*?\.catch\(\(\) => \{ setScopes\(was\);/, 'a failed scope save leaves it lit');
+  // A scope is only kept for a genre still lit: one left behind by an unlit genre would come back with it, unseen.
+  // Reintroduce by building `next` from every stored scope: the loop below is gone.
+  assert.match(s, /for \(const g of genres\) \{\s*const l = g === k \? list : scopeOf\(g\);/);
+  // The libraries already rated 18+ are named, since ticking them changes nothing. Reintroduce by dropping the note.
+  assert.match(s, /data-adult-rated-note/);
+});
+
 test('every new string is in all eight locale files', () => {
   // settingsConsole.test.ts already scans AdminSettings.tsx; the dialog's two strings live in Edit details
   // (components/SeriesEditor.tsx since v0.53.0), which no locale test of its own reads. Reintroduce by deleting
@@ -95,6 +110,10 @@ test('every new string is in all eight locale files', () => {
     'A whole source is rated on its own sheet: Sources ▸ the source ▸ Age rating. Adult only also keeps it from accounts limited below 18.',
     'One series can be let through on its own page — Edit details ▸ “Always show”.',
     'Keep this series on the shelf while “Show 18+” is off, even if it or one of its genres is 18+.',
+    // #535
+    'A lit genre counts in every library. Pick libraries under it to count it only there, so a tag an 18+ library uses does not hide the same tag everywhere else.',
+    'Libraries to keep off the shelf while “Show 18+” is off: every series in a lit library is treated as 18+. Unlike rating a library 18+, this does not stop accounts limited below 18 from opening them.',
+    'All libraries',
   ];
   for (const k of keys) {
     assert.ok(['components/AdminSettings.tsx', 'components/SeriesEditor.tsx'].some((f) => read(f).includes(`tr('${k}')`)),

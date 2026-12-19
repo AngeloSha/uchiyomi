@@ -2284,6 +2284,16 @@ ${DISCOVERY_HUB_DDL}
 ALTER TABLE import_batches    ADD COLUMN IF NOT EXISTS mark_read    boolean NOT NULL DEFAULT false;
 ALTER TABLE import_candidates ADD COLUMN IF NOT EXISTS read_numbers real[]  NOT NULL DEFAULT '{}';
 ALTER TABLE import_candidates ADD COLUMN IF NOT EXISTS marked_read  int     NOT NULL DEFAULT 0;
+
+-- #535: per-library rules in the 18+ filter (lib/visibility.ts browsable). Both surfacing only, like adult_genres: an
+-- account's age limit never reads them.
+--   adult_libraries     library ids whose every series the Show 18+ switch treats as 18+.
+--   adult_genre_scopes  {"genre": ["library id", ...]}: an adult_genres entry counts only in those libraries. A genre with
+--                       no entry counts in every library, which is what every stored genre meant before, so an existing
+--                       list behaves identically after upgrade.
+-- Additive, empty by default: the release before boots on this schema and never names them.
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS adult_libraries    jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS adult_genre_scopes jsonb NOT NULL DEFAULT '{}'::jsonb;
 `;
 
 // Serialises migrate() across processes. CREATE TABLE IF NOT EXISTS is not safe to run concurrently:

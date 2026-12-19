@@ -352,7 +352,15 @@ export function narrowTo(raw: unknown): Set<string> | null {
 }
 
 /** The admin's 18+ filter lists (lib/visibility.ts adultFilter): genres as typed, source ids lowercased. */
-export interface AdultLists { genres: readonly string[]; sources: readonly string[] }
+export interface AdultLists {
+  genres: readonly string[];
+  sources: readonly string[];
+  /**
+   * Genres the admin scoped to some libraries (#535): a search result is in no library, so a scoped genre does not mark
+   * it 18+. Absent means none scoped.
+   */
+  scopes?: Readonly<Record<string, readonly string[]>>;
+}
 
 /**
  * Whether a search result is 18+, by every signal it carries.
@@ -372,7 +380,8 @@ export function ratingOf(
   if (src?.id && lists.sources.includes(String(src.id).toLowerCase())) return 'adult';
   if (adultSourceSeries(item)) return 'adult';
   const fold = (g: string) => g.trim().toLowerCase();
-  const adult = new Set(lists.genres.map(fold).filter(Boolean));
+  const scoped = new Set(Object.entries(lists.scopes ?? {}).filter(([, v]) => (v ?? []).length).map(([k]) => fold(k)));
+  const adult = new Set(lists.genres.map(fold).filter((g) => g && !scoped.has(g)));
   const genres = (Array.isArray(item.genres) ? item.genres : []).filter((g): g is string => typeof g === 'string').map(fold).filter(Boolean);
   if (genres.some((g) => adult.has(g))) return 'adult';
   if (src?.isNsfw) return 'flagged';

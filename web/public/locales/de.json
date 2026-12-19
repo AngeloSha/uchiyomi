@@ -2,7 +2,7 @@
   "_meta": {
     "language": "de",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4902
+    "strings": 4905
   },
   "1 check found something": "1 Prüfung hat etwas gefunden",
   "1 member": "1 Mitglied",
@@ -4905,5 +4905,8 @@
   "Chapters downloaded with no group can be replaced by the copy a group you prefer released on another source. Only chapters whose own source names no group either are replaced.": "Kapitel, die ohne Gruppe heruntergeladen wurden, können durch die Kopie ersetzt werden, die eine bevorzugte Gruppe auf einer anderen Quelle veröffentlicht hat. Ersetzt werden nur Kapitel, deren eigene Quelle ebenfalls keine Gruppe nennt.",
   "Replace with preferred copies": "Durch bevorzugte Kopien ersetzen",
   "Replacing…": "Wird ersetzt…",
-  "Preferred-copy replacement": "Ersetzen durch bevorzugte Kopien"
+  "Preferred-copy replacement": "Ersetzen durch bevorzugte Kopien",
+  "A lit genre counts in every library. Pick libraries under it to count it only there, so a tag an 18+ library uses does not hide the same tag everywhere else.": "Ein aktiviertes Genre gilt in jeder Bibliothek. Wähle darunter Bibliotheken, damit es nur dort gilt – so blendet ein Tag, den eine 18+-Bibliothek verwendet, denselben Tag nicht überall sonst aus.",
+  "Libraries to keep off the shelf while “Show 18+” is off: every series in a lit library is treated as 18+. Unlike rating a library 18+, this does not stop accounts limited below 18 from opening them.": "Bibliotheken, die nicht im Regal erscheinen, solange „18+ anzeigen“ aus ist: Jede Serie in einer aktivierten Bibliothek gilt als 18+. Anders als eine Altersfreigabe 18+ für die Bibliothek hindert das Konten mit einer Altersgrenze unter 18 nicht daran, sie zu öffnen.",
+  "Already rated 18+: {names}. Those are hidden while “Show 18+” is off and closed to accounts limited below 18, lit or not.": "Bereits mit 18+ eingestuft: {names}. Diese sind ausgeblendet, solange „18+ anzeigen“ aus ist, und für Konten mit einer Altersgrenze unter 18 gesperrt – ob aktiviert oder nicht."
 }
