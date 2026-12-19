@@ -11243,6 +11243,87 @@ paths:
           description: "Forbidden: token scope, account permission or age limit"
         "404":
           description: Not found, or not visible to this account
+  /api/admin/series/{id}/preferred-copies:
+    get:
+      tags:
+        - admin
+      summary: "Dry run of Replace with preferred copies: how many chapters with no group a press would replace."
+      operationId: getApiAdminSeriesIdPreferredCopies
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. Reads the stored
+        listing and preferences and asks no source. A chapter file with no group qualifies only when its own source
+        lists the number with no group either, the replacement comes from a different source the series follows, and
+        its group is one the series' preferences rank; the group upgrades' other rules apply as they are (#530).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [chapters, numbers, waiting, max, paused, ranked]
+                properties:
+                  chapters: { type: integer, description: Chapters a press would try. }
+                  numbers: { type: array, items: { type: number }, description: Their chapter numbers, ascending. }
+                  waiting: { type: integer, description: Chapters that qualify but whose last attempt failed less than a week ago. }
+                  max: { type: integer, description: "How many one press takes (REPAIR_PREFERRED_MAX, 50)." }
+                  paused: { type: boolean, description: The series' updates are paused; nothing is replaced then. }
+                  ranked: { type: boolean, description: Whether the preferences rank any group at all. }
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+        "404":
+          description: Not found, or not visible to this account
+    post:
+      tags:
+        - admin
+      summary: Start Replace with preferred copies for one series, as a repair run; follow it on the repair status.
+      operationId: postApiAdminSeriesIdPreferredCopies
+      description: >-
+        Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. Detached: answers
+        { ok: true, started: true, run, chapters } with the repair run's id (kind preferred_copies), which
+        GET /api/admin/tasks/repair/status and /runs report like any run. A refusal is a 200 with ok false and error
+        unranked, paused, nothing, sweep_running or busy. Ignores the groupUpgrade switch; each swap is audited as
+        book.group_upgraded.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      security:
+        - bearer: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: { type: boolean }
+                  started: { type: boolean }
+                  run: { type: string, description: The repair run's id. }
+                  chapters: { type: integer, description: Chapters this press takes. }
+                  error: { type: string, enum: [unranked, paused, nothing, sweep_running, busy] }
+        "401":
+          description: Not authenticated
+        "403":
+          description: "Forbidden: token scope, account permission or age limit"
+        "404":
+          description: Not found, or not visible to this account
+        "409":
+          description: "Conflict: already exists, already running, or duplicate"
   /api/admin/series/{id}/numbering:
     get:
       tags:

@@ -2041,6 +2041,7 @@ POST   /api/admin/series/:id/merge
 GET    /api/admin/series/deleted
 POST   /api/admin/series/:id/check
 GET    /api/admin/series/:id/check
+GET    /api/admin/series/:id/preferred-copies POST   /api/admin/series/:id/preferred-copies
 GET    /api/admin/series/:id/numbering POST   /api/admin/series/:id/numbering
 GET    /api/admin/art/overview    GET    /api/admin/art/candidates/:id
 GET    /api/admin/series/:id/cover-candidates
@@ -2686,7 +2687,24 @@ reading direction nothing has said yet — at most `REPAIR_DIRECTIONS_MAX` (500)
 ids per MangaDex request and 50 per AniList request — and reports `directions: {asked, learned}`.
 `groups` (since v0.47.0) does nothing unless group upgrades are switched on —
 `groupUpgrade` on `PATCH /api/admin/settings`, `group_upgrade` on its GET, off by default — and each swap it
-makes is audited as `book.group_upgraded`. `names` (also v0.47.0) borrows chapter names from another source
+makes is audited as `book.group_upgraded`. It never looks at a file with no group: that file could already be the
+preferred group's copy. **Replace with preferred copies** (#530) is the one-off, per-series exception, on its own
+route rather than this body: `GET /api/admin/series/:id/preferred-copies` is the dry run -- the stored listing and
+preferences, no source asked -- answering `{chapters, numbers, waiting, max, paused, ranked}`: how many chapter
+files with no group a press would try (their `numbers`), how many qualify but wait out a failed attempt
+(`waiting`, a week), how many one press takes (`max`, `REPAIR_PREFERRED_MAX`, 50), whether the series' updates are
+paused (nothing is replaced then) and whether its preferences rank any group at all. A file qualifies only when
+its own source lists the number with no group either (the copy it was written from, when the row names it; a
+source that no longer lists the number does not count), the replacement comes from a **different** source the
+series follows, and its group is one the preferences **rank**; every other group-upgrade rule applies as it is
+(owned files only, never a picked, hidden or page-missing chapter, a listing refresh first, the page count before
+the download and never a shorter copy, `upgrade_tried_at` stamped on every attempt). `POST` starts it as a repair
+run scoped to the series -- kind `preferred_copies`, `only: ["groups"]` -- and answers `{ok: true, started: true,
+run, chapters}` (followed on the status route below, like any run), or **200** `{ok: false, error}` with `unranked`,
+`paused`, `nothing`, `sweep_running` or `busy`; **404** for a series that is gone, **409** `busy` while another task
+is changing its folder. It ignores the `groupUpgrade` switch (a press, like Run now ignores `repair_enabled`); each
+swap is audited as `book.group_upgraded`, and the run as `library.repair` with `preferredCopies: true`.
+`names` (also v0.47.0) borrows chapter names from another source
 and likewise does nothing unless `borrowNames` is on for the server or for a series (`borrow_names` on the
 settings GET, `borrowNames` on `PATCH /api/admin/series/:id`, where `null` follows the server); it writes
 `lib_books.chapter_name` only, marked with the donor in `chapter_name_source`, and switching it off clears

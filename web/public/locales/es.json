@@ -2,7 +2,7 @@
   "_meta": {
     "language": "es",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4882
+    "strings": 4902
   },
   "1 check found something": "1 comprobación encontró algo",
   "1 member": "1 miembro",
@@ -4885,5 +4885,25 @@
   "Translate next unread chapters": "Traducir los siguientes capítulos sin leer",
   "Translate": "Traducir",
   "The server translates them in the background, after anything being read now, so they open translated.": "El servidor los traduce en segundo plano, después de lo que se esté leyendo ahora, para que se abran ya traducidos.",
-  "Translate ahead": "Traducir por adelantado"
+  "Translate ahead": "Traducir por adelantado",
+  "Prefer a group first: only a group you rank can replace a chapter.": "Prefiere primero un grupo: solo un grupo de tu clasificación puede reemplazar un capítulo.",
+  "Updates are paused for this series, so its chapters are not replaced.": "Las actualizaciones de esta serie están en pausa, así que sus capítulos no se reemplazan.",
+  "Nothing to replace: no chapter here without a group has a copy from a group you prefer on another source.": "Nada que reemplazar: ningún capítulo sin grupo tiene aquí una copia de un grupo que prefieras en otra fuente.",
+  "1 chapter with no group has a copy from a group you prefer on another source.": "1 capítulo sin grupo tiene una copia de un grupo que prefieres en otra fuente.",
+  "{n} chapters with no group have a copy from a group you prefer on another source.": "{n} capítulos sin grupo tienen una copia de un grupo que prefieres en otra fuente.",
+  "One press replaces at most {max} of them; press again for the rest.": "Cada pulsación reemplaza como mucho {max}; vuelve a pulsar para el resto.",
+  "Each is downloaded again and written over the old file; reading progress stays.": "Cada uno se descarga de nuevo y se escribe sobre el archivo anterior; el progreso de lectura se mantiene.",
+  "1 more waits a week after a failed try.": "1 más espera una semana tras un intento fallido.",
+  "{n} more wait a week after a failed try.": "{n} más esperan una semana tras un intento fallido.",
+  "Replacement finished": "Reemplazo terminado",
+  "Replaced 1 chapter": "1 capítulo reemplazado",
+  "Replaced {n} chapters": "{n} capítulos reemplazados",
+  "1 chapter kept unchanged": "1 capítulo se mantuvo sin cambios",
+  "{n} chapters kept unchanged": "{n} capítulos se mantuvieron sin cambios",
+  "Could not count the chapters": "No se pudieron contar los capítulos",
+  "Could not start the replacement": "No se pudo iniciar el reemplazo",
+  "Chapters downloaded with no group can be replaced by the copy a group you prefer released on another source. Only chapters whose own source names no group either are replaced.": "Los capítulos descargados sin grupo pueden reemplazarse por la copia que un grupo que prefieres publicó en otra fuente. Solo se reemplazan los capítulos cuya propia fuente tampoco nombra ningún grupo.",
+  "Replace with preferred copies": "Reemplazar con copias preferidas",
+  "Replacing…": "Reemplazando…",
+  "Preferred-copy replacement": "Reemplazo con copias preferidas"
 }
