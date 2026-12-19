@@ -63,7 +63,7 @@ test('a chapter never downloaded (its download failing) is asked about by number
 
 test('asked under the Sources sheet\'s group rows and in the Scanlation groups editor, and a block re-counts', () => {
   const sheet = read('components/SourcesSheet.tsx');
-  assert.match(sheet, /\{isAdmin && !blockedNow && <BlockedChaptersAsk seriesId=\{id\} \/>\}\s*<\/section>/);
+  assert.match(sheet, /\{isAdmin && !blockedNow && <BlockedChaptersAsk seriesId=\{id\} \/>\}\s*(?:\{\/\*[\s\S]*?\*\/\}\s*\{isAdmin && [^\n]*<PreferredCopies [^\n]*\/>\}\s*)?<\/section>/);
   assert.match(sheet, /void qc\.invalidateQueries\(\{ queryKey: blockedChaptersKey\(id\) \}\);\s*onSaved\(\);/);
   const settings = read('components/AdminSettings.tsx');
   assert.match(settings, /<div id="blocked-groups">[\s\S]*?<BlockedChaptersAsk \/>\s*<\/div>/);
