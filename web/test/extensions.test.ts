@@ -542,3 +542,15 @@ test('a set of sites opened by its extension is headed by the extension, not its
   assert.ok(resolve.indexOf('sourcesAreSites(ext)') < resolve.indexOf('const first ='), 'the first source is picked before the site set is recognised');
   assert.match(sheet, /sourcesAreSites\(ext\) \? tr\('\{n\} sources', \{ n: numberText\(ext\.sources\.length\) \}\) : null,/, 'the head does not count the sites');
 });
+
+test('Languages: Hide all turns every language off in pieces the bulk route accepts (#527)', () => {
+  // With dozens of languages from multi-language extensions, switching each off was the only way. The route takes at
+  // most 100 languages a call (routes/admin.ts sources/bulk), so a longer list must go in pieces.
+  // Reintroduce by sending every code in one call: the slice below is gone. Or by dropping the confirmation: the sheet
+  // would hide every language, and stop every series updating, on one tap.
+  const src = readFileSync(join(__dirname, '..', 'components', 'ExtensionLanguages.tsx'), 'utf8');
+  assert.match(src, /codes\.slice\(i, i \+ 100\)/, 'Hide all no longer sends the languages in pieces of 100');
+  assert.match(src, /data-lang-hide-all/, 'the Hide all key is gone');
+  assert.match(src, /onClick=\{\(\) => setAskingAll\(true\)\}/, 'Hide all no longer asks first');
+  assert.match(src, /shown\.length > 1 && !askingAll/, 'Hide all shows with fewer than two languages on');
+});

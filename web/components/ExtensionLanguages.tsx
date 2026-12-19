@@ -29,7 +29,32 @@ export function LanguagesSheet({ onClose }: { onClose: () => void }) {
   const { data } = useQuery({ queryKey: ['ext-sources'], queryFn: () => api<ExtSourcesAnswer>('/api/admin/extensions/sources') });
   const [busy, setBusy] = useState<string | null>(null);
   const [asking, setAsking] = useState<string | null>(null);
+  const [askingAll, setAskingAll] = useState(false);
   const langs = (data?.langs ?? []).filter((l) => l.lang !== LOCAL_SOURCE_LANG);
+  // #527: every language still on, for Hide all. A source with no language code has no switch here (it is reached by id).
+  const shown = langs.filter((l): l is ExtLang & { lang: string } => l.lang !== null && l.enabled > 0);
+
+  /**
+   * Hide all (#527): every language off in one step, then the reader switches on the few they read. The bulk route takes
+   * 100 languages a call, so a long list goes in pieces; what one piece hid stays hidden if a later one fails.
+   */
+  const hideAll = async () => {
+    setBusy('*');
+    let changed = 0;
+    try {
+      const codes = shown.map((l) => l.lang);
+      for (let i = 0; i < codes.length; i += 100) {
+        const r = await api<{ changed: number; skipped: number }>('/api/admin/extensions/sources/bulk', { json: { langs: codes.slice(i, i + 100), enabled: false } });
+        changed += r.changed;
+      }
+      toast(changed === 1 ? tr('Hid every language — 1 source off') : tr('Hid every language — {n} sources off', { n: changed }), 'success');
+    } catch (e) {
+      toast(msgOf(e, tr('Could not hide every language')), 'error');
+    }
+    for (const queryKey of [['ext-sources'], ['ext-status'], ['ext-installed'], ['ext-catalog'], ['sources']]) void qc.invalidateQueries({ queryKey });
+    setBusy(null);
+    setAskingAll(false);
+  };
 
   /** Every source of one language in one call, and the choice remembered for the next install. */
   const toggleLang = async (l: ExtLang, enabled: boolean) => {
@@ -57,6 +82,26 @@ export function LanguagesSheet({ onClose }: { onClose: () => void }) {
         <p className="text-[12px] leading-relaxed text-fog-400">
           {tr('Hiding a language switches its sources off and keeps them off when you add the next extension. Series from a hidden language stay readable but stop updating until you show it again.')}
         </p>
+        {/* #527: with dozens of languages, switching each off was the only way. Shown only while two or more are on. */}
+        {shown.length > 1 && !askingAll && (
+          <div className="mt-3 flex justify-end">
+            <button type="button" disabled={!!busy} onClick={() => setAskingAll(true)} className="btn-key" data-lang-hide-all>{tr('Hide all')}</button>
+          </div>
+        )}
+        {askingAll && (
+          <div role="alertdialog" aria-label={tr('Hide every language?')} className="mt-3 border-s-2 border-amber-400 bg-ink-850/80 py-2 pe-2 ps-2.5" data-lang-confirm-all>
+            <p className="text-sm text-fog-100">{tr('Hide every language?')}</p>
+            <p className="mt-0.5 text-[12px] leading-relaxed text-fog-400">
+              {tr('Every language is switched off and new extensions leave it off. Then switch on the languages you read. Series stay readable, but stop updating until their language is shown again.')}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {busy === '*'
+                ? <Busy tone="muted"><span className="sr-only">{tr('Loading…')}</span></Busy>
+                : <button type="button" onClick={() => void hideAll()} className="btn-key btn-key-primary">{tr('Hide all')}</button>}
+              <button type="button" disabled={busy === '*'} onClick={() => setAskingAll(false)} className="btn-key">{tr('Cancel')}</button>
+            </div>
+          </div>
+        )}
         {!data && <p className="py-4 text-sm text-fog-500">{tr('Loading…')}</p>}
         {data && !langs.length && <p className="py-4 text-sm text-fog-500">{tr('No extension sources yet — add an extension and its languages appear here.')}</p>}
         {langs.length > 0 && (
