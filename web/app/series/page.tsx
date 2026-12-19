@@ -67,6 +67,8 @@ import { useContextMenu } from '@/components/ContextMenu';
 import { useLayer, useLayers } from '@/lib/layers';
 import { kickDownloads, useServerDownloads } from '@/lib/useServerDownloads';
 import { SeriesServerDownloads } from '@/components/SeriesServerDownloads';
+import { TranslateAheadBand, TranslateAheadDialog, useTranslateAhead } from '@/components/TranslateAhead';
+import { nextUnread } from '@/lib/readerTranslate';
 import { useArchiveEnqueue } from '@/components/ArchiveQueue';
 import { listingArchiveLine } from '@/lib/archive';
 import { NumberingNotice } from '@/components/NumberingNotice';
@@ -449,8 +451,13 @@ function ButtonsWrap({ compact, menuOpen, children }: { compact: boolean; menuOp
   return <div className={buttonsClass(menuOpen)}>{children}</div>;
 }
 
-function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, onReader, onToggleDownload, onMark, onEdit, onVersions, onReplaceFrom, onCopyPath, onHide, onRefetch, onDelete, onBlock, selectable, selected, onToggle, compact, lit, talk, onTalk }: {
+function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, onReader, onToggleDownload, onMark, onEdit, onVersions, onReplaceFrom, onCopyPath, onHide, onRefetch, onDelete, onBlock, onTranslate, selectable, selected, onToggle, compact, lit, talk, onTalk }: {
   book: Book;
+  /**
+   * #519: translate this chapter ahead of time, in the background (components/TranslateAhead.tsx). Only while the server
+   * offers Translate pages, and never for a chapter whose file is gone.
+   */
+  onTranslate?: () => void;
   /** v0.87.0: the chapter's talk for the caption, and the menu's Comments, while the household has any. */
   talk?: ChapterTalkCount | null;
   onTalk?: () => void;
@@ -507,6 +514,7 @@ function ChapterRow({ book, downloaded, sourceNames, primarySource, versions, on
     ...(state !== 'read' ? [{ label: tr('Mark read'), onSelect: () => onMark('read') }] : []),
     ...(state !== 'unread' ? [{ label: tr('Mark unread'), onSelect: () => onMark('unread') }] : []),
     { label: tr('Mark previous as read'), onSelect: () => onMark('previous') },
+    ...(onTranslate ? [{ label: tr('Translate ahead'), divider: true, hook: 'translate-ahead', onSelect: onTranslate }] : []),
     ...(onTalk ? [{ label: talk?.comments ? `${tr('Comments')} · ${talk.comments}` : tr('Comments'), divider: true, hook: 'comments', onSelect: onTalk }] : []),
     ...(onVersions ? [{ label: tr('Versions'), divider: true, onSelect: onVersions }] : []),
     ...(onReplaceFrom ? [{ label: tr('Replace from another source…'), onSelect: onReplaceFrom }] : []),
@@ -1049,6 +1057,11 @@ function SeriesInner() {
   const asGhost = useCallback((b: Book) => listing?.deletedAsGhosts === true && deliberatelyDeleted(b) && !downloaded.has(b.id), [listing?.deletedAsGhosts, downloaded]);
   const visibleBooks = useMemo(() => withoutBlockedDeleted(allBooks, listing?.blockedDeletedBookIds ?? [], downloaded), [allBooks, listing?.blockedDeletedBookIds, downloaded]);
   const rowBooks = useMemo(() => visibleBooks.filter((b) => !asGhost(b)), [visibleBooks, asGhost]);
+  // #519, Translate ahead: offered only while the server offers Translate pages (components/TranslateAhead.tsx).
+  const ahead = useTranslateAhead(id);
+  const aheadUnread = useMemo(() => nextUnread(rowBooks, Infinity), [rowBooks]);
+  const [translatingNext, setTranslatingNext] = useState(false);
+  useEffect(() => { setTranslatingNext(false); }, [id]);
   const deletedGhosts = useMemo(() => visibleBooks.filter(asGhost).map(ghostOfDeleted), [visibleBooks, asGhost]);
   const visibleGhosts = useMemo(() => (showGhosts ? [...ghosts.filter((g) => !haveNumbers.has(g.number)), ...deletedGhosts] : []), [showGhosts, ghosts, haveNumbers, deletedGhosts]);
   // The names the filter offers: the groups route's, or -- when it answered with nothing (a series scanned
@@ -1436,6 +1449,14 @@ function SeriesInner() {
     setActing(false);
     leaveSelect();
   };
+  // #519: at most 25 in one ask (the route's cap): the first 25 in reading order, the rest left for another ask.
+  const translatable = useMemo(() => pickedBookList.filter((b) => !b.pruned).sort((a, b) => a.number - b.number).slice(0, 25), [pickedBookList]);
+  const bulkTranslate = async () => {
+    setActing(true);
+    await ahead.queue(translatable.map((b) => b.id));
+    setActing(false);
+    leaveSelect();
+  };
   const bulkSave = async () => {
     setActing(true);
     await saveOffline(saveable);
@@ -1797,6 +1818,7 @@ function SeriesInner() {
     } catch { toast(tr('Could not copy the link'), 'error'); }
   };
   const moreGroups = seriesActionGroups({
+    mayTranslate: ahead.available && aheadUnread.length > 0,
     isAdmin, mayDownload: canDownload(user), mayUpload: isAdmin || user?.perms?.canUploadManually === true, booksCount: series?.booksCount ?? 0, mayArchive,
     autoHero: !!series?.autoHero, hasFolder: !!series?.folder, offline: authStatus === 'offline', notes: notesCounts,
     hiddenChapters: series?.hiddenChapters ?? 0,
@@ -1807,6 +1829,7 @@ function SeriesInner() {
       case 'notes': router.push(notesHref); break;
       case 'markAllRead': void markAllRead(); break;
       case 'markAllUnread': void markAllUnread(); break;
+      case 'translateAhead': setTranslatingNext(true); break;
       case 'upload': router.push(`/upload/?seriesId=${encodeURIComponent(id)}`); break;
       case 'findMissing': setFindingMissing(true); break;
       case 'hidden': setShowHidden(true); break;
@@ -1932,6 +1955,8 @@ function SeriesInner() {
       {isAdmin && <LanguageNotice notice={versionsData?.otherLanguage} busy={acting || !!started} onFetch={(ids) => void refetchMany(ids)} />}
       {/* What the server is fetching for this series, whoever started it (v0.49.0): above the list it fills. */}
       <SeriesServerDownloads seriesId={id} folder={series?.folder} />
+      {/* #519: the chapters asked to be translated ahead, while any of them still waits. */}
+      <TranslateAheadBand status={ahead.status} onCancel={() => void ahead.cancel()} />
       {/* The heading on its own line and ONE row of four short, text-only chips under it. Measured at
           390 px: with icons and the two long chips this was five chips on two rows plus two sentences;
           the four fit one row in English, and `flex-wrap` (never nowrap) is the safety valve for German
@@ -1989,6 +2014,7 @@ function SeriesInner() {
                 onRefetch={isAdmin && b.owned ? () => setConfirming({ what: 'refetch', books: [b] }) : undefined}
                 onDelete={isAdmin && b.owned && !b.pruned ? () => setConfirming({ what: 'delete', books: [b] }) : undefined}
                 onBlock={isAdmin && b.owned && b.numberEnd == null ? () => setBlocking({ books: [b], ghosts: [] }) : undefined}
+                onTranslate={ahead.available && !b.pruned && authStatus !== 'offline' ? () => void ahead.queue([b.id]) : undefined}
                 selectable={selecting} selected={pickedBooks.has(b.id)} onToggle={() => togglePickBook(b.id)}
                 versions={versionsOf.get(b.number)?.length}
                 onVersions={versionsOf.has(b.number) ? () => setChapterSheet({ number: b.number, book: b }) : undefined}
@@ -2094,6 +2120,8 @@ function SeriesInner() {
         {/* The two icons say which side each acts on: ⬇ this device, ☁ the server. */}
         {!isDesktop() && <button disabled={acting || !saveable.length} onClick={bulkSave} className="btn-key"><IcDownload width={14} height={14} />{tr('Save offline')}</button>}
         {canDownload(user) && <button disabled={acting || !fetchable.length} onClick={bulkFetch} className="btn-key"><IcCloudDownload width={14} height={14} />{tr('Fetch')}</button>}
+        {/* #519: the picked chapters translated ahead, in reading order. */}
+        {ahead.available && <button disabled={acting || !translatable.length} onClick={bulkTranslate} data-translate-chapters className="btn-key">{tr('Translate')}</button>}
         {isAdmin && <button disabled={acting || !refetchable.length} onClick={() => setConfirming({ what: 'refetch', books: refetchable })} className="btn-key"><IcCloudDownload width={14} height={14} />{tr('Fetch again')}</button>}
         {/* #240: hidden for everyone, nothing deleted -- beside the server keys, and never the red one, which deletes. */}
         {isAdmin && (
@@ -2434,6 +2462,14 @@ function SeriesInner() {
           onConfirm={() => void hideChapters(hiding)}
           onClose={() => setHiding(null)}
         />
+      )}
+      {translatingNext && (
+        <TranslateAheadDialog unread={aheadUnread.length} all={ahead.all} onClose={() => setTranslatingNext(false)}
+          onConfirm={(n, all) => {
+            setTranslatingNext(false);
+            if (all !== ahead.all) ahead.setAll(all);
+            void ahead.queue(aheadUnread.slice(0, n).map((b) => b.id), all);
+          }} />
       )}
       {showHidden && <HiddenChaptersDialog seriesId={id} onClose={() => setShowHidden(false)} onChanged={invalidateChapters} />}
       {coverPicker && <CoverPickerSheet seriesId={id} artVersion={series?.artVersion} onClose={() => setCoverPicker(false)} />}

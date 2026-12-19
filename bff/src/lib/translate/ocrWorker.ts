@@ -7,7 +7,7 @@
  * and is imported from there (`<dir>/ort/ort.node.min.mjs`, its Node build: it reads its .wasm from disk): installs that never press Download carry none of it.
  *
  * Messages (advanced serialization, so page bytes travel as a Buffer):
- *   in:  { type: 'init', dir, threads }   then   { type: 'ocr', id, bytes, lang }
+ *   in:  { type: 'init', dir, threads }   then   { type: 'ocr', id, bytes, lang, relaxed? }
  *   out: { type: 'ready' } | { type: 'result', id, lines, width, height, ms } | { type: 'error', id?, message }
  */
 import fs from 'node:fs';
@@ -15,7 +15,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import sharp from 'sharp';
 import {
-  alphabet, bgrPlanes, ctcDecode, dbBoxes, detSize, isTall, OCR_MAX_SIDE, REC_BATCH, REC_HEIGHT, recBatch, recWidth,
+  alphabet, bgrPlanes, ctcDecode, dbBoxes, detSize, isTall, OCR_MAX_SIDE, ocrBars, REC_BATCH, REC_HEIGHT, recBatch, recWidth,
   type Box, type OcrLine,
 } from './ocrCore';
 
@@ -23,8 +23,7 @@ import {
 const TILE = OCR_MAX_SIDE;
 const OVERLAP = 240;
 const STRIP = 2.2;
-/** Lines below this recognition score are noise (stray strokes, screentone) more often than text. */
-const MIN_SCORE = 0.5;
+/** Lines below the recognition score in ocrBars (0.5 by default) are noise (stray strokes, screentone) more often than text. */
 
 // onnxruntime-web is loaded at run time from the download, so it has no static type here.
 type Session = { inputNames: string[]; outputNames: string[]; run(feeds: Record<string, unknown>): Promise<Record<string, { data: Float32Array; dims: number[] }>> };
@@ -56,11 +55,12 @@ async function rec(kind: 'main' | 'ko') {
 const raw3 = (width: number, height: number) => ({ raw: { width, height, channels: 3 as const } });
 
 /** Text lines of one tile (an RGB buffer) in the tile's own coordinates. */
-async function readTile(rgb: Buffer, W: number, H: number, kind: 'main' | 'ko'): Promise<OcrLine[]> {
+async function readTile(rgb: Buffer, W: number, H: number, kind: 'main' | 'ko', relaxed: boolean): Promise<OcrLine[]> {
+  const bars = ocrBars(relaxed);
   const { w, h } = detSize(W, H);
   const px = await sharp(rgb, raw3(W, H)).resize(w, h, { fit: 'fill' }).raw().toBuffer();
   const out = await det.run({ [det.inputNames[0]]: new ort.Tensor('float32', bgrPlanes(px, w, h), [1, 3, h, w]) });
-  const boxes = dbBoxes(out[det.outputNames[0]].data, w, h, W, H);
+  const boxes = dbBoxes(out[det.outputNames[0]].data, w, h, W, H, { boxThresh: bars.boxThresh });
   const crops: { b: Box; buf: Uint8Array; w: number; tall: boolean }[] = [];
   for (const b of boxes) {
     const tall = isTall(b);
@@ -83,7 +83,7 @@ async function readTile(rgb: Buffer, W: number, H: number, kind: 'main' | 'ko'):
     const [, T, C] = t.dims;
     ctcDecode(t.data, batch.length, T, C, r.chars).forEach((res, k) => {
       const c = batch[k];
-      if (res.text.trim() && res.score >= MIN_SCORE) lines.push({ box: [c.b.x0, c.b.y0, c.b.x1, c.b.y1], text: res.text, score: res.score, tall: c.tall,
+      if (res.text.trim() && res.score >= bars.minScore) lines.push({ box: [c.b.x0, c.b.y0, c.b.x1, c.b.y1], text: res.text, score: res.score, tall: c.tall,
         ...(c.b.contentBox ? { contentBox: c.b.contentBox } : {}) });
     });
   }
@@ -97,7 +97,7 @@ const iou = (a: OcrLine['box'], b: OcrLine['box']) => {
 };
 
 /** Every text line of a page, in the page's own pixel coordinates. */
-export async function readPage(bytes: Buffer, lang: string): Promise<{ lines: OcrLine[]; width: number; height: number }> {
+export async function readPage(bytes: Buffer, lang: string, relaxed = false): Promise<{ lines: OcrLine[]; width: number; height: number }> {
   const meta = await sharp(bytes).metadata();
   const width = meta.width ?? 0, height = meta.height ?? 0;
   if (!width || !height) return { lines: [], width, height };
@@ -112,7 +112,7 @@ export async function readPage(bytes: Buffer, lang: string): Promise<{ lines: Oc
   for (let top = 0; ; top += TILE - OVERLAP) {
     const th = Math.min(TILE, H - top);
     const tile = th === H ? rgb : rgb.subarray(top * W * 3, (top + th) * W * 3);
-    for (const l of await readTile(Buffer.from(tile), W, th, kind)) {
+    for (const l of await readTile(Buffer.from(tile), W, th, kind, relaxed)) {
       const box: OcrLine['box'] = [l.box[0], l.box[1] + top, l.box[2], l.box[3] + top];
       const contentBox: OcrLine['contentBox'] = l.contentBox ? [l.contentBox[0], l.contentBox[1] + top, l.contentBox[2], l.contentBox[3] + top] : undefined;
       const dup = all.findIndex((o) => iou(o.box, box) > 0.5);
@@ -133,7 +133,7 @@ export async function readPage(bytes: Buffer, lang: string): Promise<{ lines: Oc
 if (process.env.UCHIYOMI_OCR_WORKER === '1') {
   // The server went away (a crash, a restart): the WASM threads would otherwise keep this process alive on its own.
   process.on('disconnect', () => process.exit(0));
-  process.on('message', (msg: { type: string; id?: number; dir?: string; threads?: number; bytes?: Buffer; lang?: string }) => {
+  process.on('message', (msg: { type: string; id?: number; dir?: string; threads?: number; bytes?: Buffer; lang?: string; relaxed?: boolean }) => {
     void (async () => {
       try {
         if (msg.type === 'init') {
@@ -141,7 +141,7 @@ if (process.env.UCHIYOMI_OCR_WORKER === '1') {
           process.send?.({ type: 'ready' });
         } else if (msg.type === 'ocr') {
           const t0 = performance.now();
-          const r = await readPage(Buffer.from(msg.bytes!), msg.lang ?? '');
+          const r = await readPage(Buffer.from(msg.bytes!), msg.lang ?? '', msg.relaxed === true);
           process.send?.({ type: 'result', id: msg.id, ...r, ms: Math.round(performance.now() - t0) });
         }
       } catch (e) {

@@ -27,6 +27,12 @@ export interface Region {
   /** What OCR read there, and the height of its lettering (its lines' thickness, px). */
   source: string;
   letter: number;
+  /**
+   * #519, "Also translate text outside speech bubbles": set even when it is short and not in a closed bubble. By default
+   * a few characters outside a bubble are taken for a sound effect and left as drawn -- which also left an artbook's
+   * two-character name, and a short bubble whose outline the fill leaked through, untranslated. Absent by default.
+   */
+  keep?: true;
 }
 
 /** Fonts in the download's fonts/ folder, by the target language's script. */
@@ -262,7 +268,7 @@ export async function renderPage(bytes: Buffer, regions: Region[], lang: string,
       // Not in a closed bubble: a caption or a sound effect drawn on the art. A few characters (咚咚, ドン) are a sound
       // effect, left as drawn; anything longer is a caption, set in a rounded box.
       const { box, bg, r } = first;
-      if ([...r.source.replace(/[\s.…!?！？。、~～-]/g, '')].length <= 3) continue;
+      if (!r.keep && [...r.source.replace(/[\s.…!?！？。、~～-]/g, '')].length <= 3) continue;
       const pad = Math.round(Math.min(box[2] - box[0], box[3] - box[1]) * 0.12) + 4;
       area = [Math.max(0, box[0] - pad), Math.max(0, box[1] - pad), Math.min(W, box[2] + pad), Math.min(H, box[3] + pad)];
       const aw = area[2] - area[0], ah = area[3] - area[1], rad = Math.round(Math.min(aw, ah) * 0.18);

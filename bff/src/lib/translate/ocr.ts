@@ -83,8 +83,11 @@ export class OcrWorker {
     return starting;
   }
 
-  /** The text lines of one page (its bytes as stored), in the page's own pixels. */
-  async read(bytes: Buffer, lang: string, timeoutMs = 120_000): Promise<PageText> {
+  /**
+   * The text lines of one page (its bytes as stored), in the page's own pixels. `relaxed` (#519, "Also translate text
+   * outside speech bubbles") keeps fainter boxes and lines (ocrCore.ts RELAXED); off, the worker reads as it always has.
+   */
+  async read(bytes: Buffer, lang: string, timeoutMs = 120_000, opts: { relaxed?: boolean } = {}): Promise<PageText> {
     const child = await this.start();
     if (this.child !== child || !child.connected) throw new Error('OCR stopped');
     const id = ++this.seq;
@@ -96,7 +99,7 @@ export class OcrWorker {
         this.stop();
       }, timeoutMs);
       this.waiting.set(id, { resolve, reject, timer });
-      try { child.send({ type: 'ocr', id, bytes, lang }); }
+      try { child.send({ type: 'ocr', id, bytes, lang, ...(opts.relaxed ? { relaxed: true } : {}) }); }
       catch (error) { this.stop(error instanceof Error ? error : new Error('OCR request failed')); }
     });
   }

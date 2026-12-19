@@ -36,8 +36,15 @@ async function previousLines(bookId: string, pageNo: number, lang: string, engin
   return lines.slice(-CONTEXT_LINES);
 }
 
-/** Translates one page into `lang` and stores it. Throws on failure (the queue records it). */
-export async function translatePage(bookId: string, pageNo: number, lang: string, engine: string): Promise<void> {
+/**
+ * Translates one page into `lang` and stores it. Throws on failure (the queue records it).
+ *
+ * `all` (#519, opt-in, "Also translate text outside speech bubbles"): the OCR keeps fainter text (ocrCore.ts
+ * RELAXED), the model is told that captions, titles and contents pages are text to translate rather than noise, and every
+ * region is marked `keep` so the picture also sets the short texts it leaves alone by default (render.ts). The default
+ * path is exactly what it was.
+ */
+export async function translatePage(bookId: string, pageNo: number, lang: string, engine: string, all = false): Promise<void> {
   const b = await one<{ file: string; root: string | null; series_id: string; title: string }>(
     `SELECT b.file, b.root, b.series_id, s.title FROM lib_books b JOIN lib_series s ON s.id = b.series_id WHERE b.id = $1`, [bookId]);
   if (!b) throw new Error('the chapter is gone');
@@ -48,7 +55,7 @@ export async function translatePage(bookId: string, pageNo: number, lang: string
   const src = (await seriesLanguage(b.series_id)).lang;
   const t0 = Date.now();
   const e = await acquireEngine();
-  const text = await e.ocr.read(page.bytes, base(src));
+  const text = all ? await e.ocr.read(page.bytes, base(src), undefined, { relaxed: true }) : await e.ocr.read(page.bytes, base(src));
   const bubbles = bubblesOf(text.lines, base(src));
   let regions: Region[] = [];
   if (bubbles.length) {
@@ -61,9 +68,10 @@ export async function translatePage(bookId: string, pageNo: number, lang: string
       ? [{ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${(await sharp(page.bytes).resize({ width: 640, withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer()).toString('base64')}` } },
         { type: 'text', text: msg }]
       : msg;
-    const ans = await e.model.chat(systemPrompt(lang), content, answerSchema(bubbles.length));
+    const ans = await e.model.chat(systemPrompt(lang, all), content, answerSchema(bubbles.length));
     const parsed = parseAnswer(ans.text, bubbles.length);
-    regions = bubbles.map((bb, i) => ({ box: bb.box, source: bb.text, text: parsed.lines[i], letter: median(bb.lines.map((l) => Math.min(l[2] - l[0], l[3] - l[1]))) }));
+    regions = bubbles.map((bb, i) => ({ box: bb.box, source: bb.text, text: parsed.lines[i], letter: median(bb.lines.map((l) => Math.min(l[2] - l[0], l[3] - l[1]))),
+      ...(all ? { keep: true as const } : {}) }));
     // A name keeps the spelling it was first given in this series: the next pages are told it.
     for (const n of parsed.names) {
       await q(`INSERT INTO translate_names (series_id, lang, source, target) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING`,
