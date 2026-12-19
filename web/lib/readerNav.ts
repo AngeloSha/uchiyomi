@@ -28,6 +28,27 @@ export function pagesAfter(flow: ReadonlyArray<{ ci: number }>, current: number)
   return n;
 }
 
+/**
+ * A transfer can finish out of order. Keep every chapter through the one on screen, and any
+ * prefetched successors that are still consecutive. Only reopen the tail if its next chapter
+ * changed, so an unrelated save never interrupts scrolling or an append already in flight.
+ */
+export function offlineTrackChange(
+  previous: readonly { id: string; label: string }[],
+  next: readonly { id: string; label: string }[],
+  loaded: readonly { id: string }[],
+  active: number,
+) {
+  if (previous.length === next.length && previous.every((c, i) => c.id === next[i].id && c.label === next[i].label)) return null;
+  const at = next.findIndex(c => c.id === loaded[active]?.id);
+  if (at < 0) return null; // A failed read or a removed current chapter cannot replace the open track.
+  let keep = active + 1;
+  while (keep < loaded.length && loaded[keep].id === next[at + keep - active]?.id) keep++;
+  const tail = previous.findIndex(c => c.id === loaded[keep - 1].id);
+  const oldNext = tail < 0 ? undefined : previous[tail + 1]?.id;
+  return { keep, reopen: keep < loaded.length || oldNext !== next[at + keep - active]?.id };
+}
+
 /** A run of chapter numbers a series is missing: GET /api/series/:id/gaps, the Health card's own rule (bff lib/seriesGaps.ts). */
 export interface GapRun { lo: number; hi: number }
 

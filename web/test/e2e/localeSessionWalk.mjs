@@ -139,8 +139,8 @@ try{
   await page.goto(base+'/profile/?tab=settings',{waitUntil:'networkidle2'});await locale('de');await page.waitForSelector('#language select');await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
   const beforeOffline=settingsRequests.filter(request=>request.method==='PUT').length;
   offline=true;await page.setOfflineMode(true);await page.reload({waitUntil:'domcontentloaded'});await page.waitForSelector('[data-topbar]');await locale('de');
-  // Offline accounts intentionally enter Downloads; Settings is not an offline editing surface.
-  check('offline cold boot retains B saved locale on the supported Downloads surface',new URL(page.url()).pathname==='/downloads/'&&await page.evaluate(id=>JSON.parse(localStorage.getItem('uchiyomi.offlineUser')||'null')?.id===id,second.id));
+  // Offline accounts intentionally enter Home; Settings is not an offline editing surface.
+  check('offline cold boot retains B saved locale on the local Home surface',new URL(page.url()).pathname==='/'&&await page.evaluate(id=>JSON.parse(localStorage.getItem('uchiyomi.offlineUser')||'null')?.id===id,second.id));
   check('offline boot never submits a preference change',settingsRequests.filter(request=>request.method==='PUT').length===beforeOffline);
   await shot('offline-owned-language');
   // Online only once a fresh server answer proves it (plannedOfflineEvidence.mjs): a queued online event can arrive before

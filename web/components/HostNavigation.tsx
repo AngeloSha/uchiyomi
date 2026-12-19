@@ -38,7 +38,8 @@ export function HostNavigation() {
     observer.observe(root, { attributes: true, attributeFilter: ['style', 'class', 'data-tone', 'lang', 'dir'] });
     return () => { live = false; observer.disconnect(); };
   }, []);
-  const state = navigationPresentation({ path, auth: status, downloader: canDownload(user), admin: user?.role === 'admin', ring, blocked: layers.dialog > 0 });
+  const transport = navigationTransport();
+  const state = navigationPresentation({ path, auth: status, offlineHome: transport?.offlineHome, offlineLibrary: transport?.offlineLibrary, downloader: canDownload(user), admin: user?.role === 'admin', ring, blocked: layers.dialog > 0 });
   state.appearance = appearance;
   useHostNavigation(state, { account: user?.id ?? null, navigate: href => router.push(href) });
   return <div ref={artwork} hidden aria-hidden="true" data-navigation-artwork>

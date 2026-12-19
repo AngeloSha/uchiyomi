@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useContextMenu, type MenuItem } from './ContextMenu';
+import { DeviceFilter } from './DeviceFilter';
 import { Segmented } from './settings';
 import { Sheet, useWideViewport } from './ui';
 import { IcCheck, IcChevronRight, IcFilter, IcGrid, IcGridDense, IcRows, IcSearch, IcSort, IcSparkle, IcX } from './icons';
@@ -20,8 +21,8 @@ import type { LibraryLayout } from '@/lib/libraryLayout';
  * The search is the page's own `/api/series/search` `query`, debounced, and in the URL as `q` -- a real <input>, so the
  * app's type-to-search leaves it alone (lib/typeToSearch.ts isTypingTarget). Escape empties it, then leaves it.
  */
-export function LibraryToolbar({ q, onSearch, active, dir, onSort, onDir, onSortSheet, layout, onLayout, filterCount, onFilters,
-  selecting, onSelecting, onSelectAll, onSurprise, adult, className = '' }: {
+export function LibraryToolbar({ q, onSearch, active, dir, onSort, onDir, onSortSheet, layout, onLayout, filterCount = 0, onFilters,
+  selecting, onSelecting, onSelectAll, onSurprise, adult, device, groups = SORT_GROUPS, className = '' }: {
   q: string;
   onSearch: (q: string) => void;
   active: LibrarySort;
@@ -40,53 +41,66 @@ export function LibraryToolbar({ q, onSearch, active, dir, onSort, onDir, onSort
   layout: LibraryLayout;
   onLayout: (layout: LibraryLayout) => void;
   /** How many filters are on, for the phone's Filters key: the panel is a sheet there, a sidebar from lg up. */
-  filterCount: number;
-  onFilters: () => void;
-  selecting: boolean;
-  onSelecting: () => void;
-  onSelectAll: () => void;
-  onSurprise: () => void;
+  filterCount?: number;
+  onFilters?: () => void;
+  selecting?: boolean;
+  onSelecting?: () => void;
+  onSelectAll?: () => void;
+  onSurprise?: () => void;
   /** The 18+ reveal, as the page renders it (a session switch, not a filter: Clear all cannot clear it). */
   adult?: ReactNode;
+  device?: { active?: boolean; offline?: boolean; onToggle: (search: string) => void };
+  groups?: typeof SORT_GROUPS;
   className?: string;
 }) {
+  // Preserve the latest keystrokes even if the filter changes before the debounce fires.
+  const search = useRef<HTMLInputElement>(null);
   return (
-    <div data-library-toolbar className={`flex flex-wrap items-center gap-2 ${className}`}>
-      <SearchField q={q} onSearch={onSearch} />
-      <SortKey active={active} dir={dir} onSort={onSort} onDir={onDir} onSheet={onSortSheet} />
+    <div data-library-toolbar className={`flex flex-wrap items-center gap-2 max-[360px]:[&>.chip]:px-2 max-[360px]:[&>.chip]:text-xs ${className}`}>
+      <SearchField q={q} onSearch={onSearch} inputRef={search} />
+      <SortKey groups={groups} active={active} dir={dir} onSort={onSort} onDir={onDir} onSheet={onSortSheet} />
       {/* A phone's second row: the search and the order are what a thumb wants first. From lg up, one row. */}
       <span aria-hidden className="h-0 basis-full lg:hidden" />
       {/* On a wide screen the panel is open beside the grid, so this key would open a sheet duplicating what is visible
           two inches to the left. */}
-      <button type="button" onClick={onFilters} aria-haspopup="dialog"
-        className={`btn-key h-9 xl:hidden ${filterCount ? 'btn-key-accent' : ''}`}>
+      {(onFilters || device?.active) && <button type="button" onClick={onFilters} aria-haspopup="dialog"
+        disabled={device?.active} data-library-filters
+        className={`btn-key h-9 ${device?.offline ? '' : 'xl:hidden'} ${filterCount ? 'btn-key-accent' : ''}`}>
         <IcFilter aria-hidden width={15} height={15} />{tr('Filters')}{filterCount > 0 ? ` · ${filterCount}` : ''}
-      </button>
+      </button>}
+      {device && <DeviceFilter active={device.active} offline={device.offline}
+        onToggle={() => device.onToggle(search.current?.value.trim() ?? q)} />}
       {adult}
       <div data-library-layout={layout} className="ms-auto">
-        <Segmented square label={tr('Layout')} value={layout} onChange={onLayout}
-          options={[
-            { value: 'comfortable', label: tr('Comfortable'), icon: <IcGrid aria-hidden width={15} height={15} /> },
-            { value: 'compact', label: tr('Compact'), icon: <IcGridDense aria-hidden width={15} height={15} /> },
-            { value: 'list', label: tr('List'), icon: <IcRows aria-hidden width={15} height={15} /> },
-          ]} />
+        <LayoutPicker layout={layout} onLayout={onLayout} />
       </div>
       {/* Selects what is LOADED, not the whole filtered library: the grid is an infinite scroll over a paged search, and
           silently sweeping two thousand series into a pick would surprise more than the loaded-pages boundary the count
           beside it makes visible. Scroll further, tap again. */}
       {selecting && <button type="button" onClick={onSelectAll} className="btn-key h-9">{tr('Select all')}</button>}
       {/* A mode, not a filter. */}
-      <button type="button" onClick={onSelecting} className={`btn-key h-9 ${selecting ? 'btn-key-accent' : ''}`}>
+      {onSelecting && <button type="button" disabled={device?.active} onClick={onSelecting} className={`btn-key h-9 ${selecting ? 'btn-key-accent' : ''}`}>
         {selecting ? tr('Done') : tr('Select')}
-      </button>
+      </button>}
       {/* One series, at random: the honest version of a shuffled shelf (lib/librarySort.ts says why there is none). Not
           while choosing: it leaves the page. */}
-      {!selecting && (
-        <button type="button" onClick={onSurprise} title={tr('Surprise me')} aria-label={tr('Surprise me')} className="btn-key h-9 w-9 px-0">
+      {!selecting && onSurprise && (
+        <button type="button" disabled={device?.active} onClick={onSurprise} title={tr('Surprise me')} aria-label={tr('Surprise me')} className="btn-key h-9 w-9 px-0">
           <IcSparkle width={17} height={17} />
         </button>
       )}
     </div>
+  );
+}
+
+export function LayoutPicker({ layout, onLayout }: { layout: LibraryLayout; onLayout: (layout: LibraryLayout) => void }) {
+  return (
+    <Segmented square label={tr('Layout')} value={layout} onChange={onLayout}
+      options={[
+        { value: 'comfortable', label: tr('Comfortable'), icon: <IcGrid aria-hidden width={15} height={15} /> },
+        { value: 'compact', label: tr('Compact'), icon: <IcGridDense aria-hidden width={15} height={15} /> },
+        { value: 'list', label: tr('List'), icon: <IcRows aria-hidden width={15} height={15} /> },
+      ]} />
   );
 }
 
@@ -97,7 +111,7 @@ export const SEARCH_DEBOUNCE_MS = 300;
  * "Search your library": the title filter. The field keeps what is typed; the URL -- and with it the grid -- follows a
  * pause in the typing, and the field follows the URL when something else moves it (Clear all, a chip's ×, Back).
  */
-function SearchField({ q, onSearch }: { q: string; onSearch: (q: string) => void }) {
+export function SearchField({ q, onSearch, inputRef }: { q: string; onSearch: (q: string) => void; inputRef?: React.Ref<HTMLInputElement> }) {
   const [typed, setTyped] = useState(q);
   // What this field last put in the URL, or found there.
   const sent = useRef(q);
@@ -123,7 +137,7 @@ function SearchField({ q, onSearch }: { q: string; onSearch: (q: string) => void
     <label className="relative min-w-[9.5rem] flex-1 lg:max-w-sm">
       <span className="sr-only">{tr('Search your library…')}</span>
       <IcSearch aria-hidden width={16} height={16} className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-fog-500" />
-      <input value={typed} onChange={(e) => setTyped(e.target.value)} data-library-search
+      <input ref={inputRef} value={typed} onChange={(e) => setTyped(e.target.value)} data-library-search
         placeholder={tr('Search your library…')} inputMode="search" enterKeyHint="search" maxLength={200}
         autoCapitalize="none" autoCorrect="off" spellCheck={false}
         onKeyDown={(e) => {
@@ -151,7 +165,8 @@ function SearchField({ q, onSearch }: { q: string; onSearch: (q: string) => void
  * page's sheet, the same with the switch pinned under the orders. Picking the order already in force changes nothing
  * (its direction stays); picking another starts it in its own natural direction.
  */
-function SortKey({ active, dir, onSort, onDir, onSheet }: {
+function SortKey({ groups, active, dir, onSort, onDir, onSheet }: {
+  groups: typeof SORT_GROUPS;
   active: LibrarySort; dir: SortDir; onSort: (key: string) => void; onDir: (dir: SortDir) => void; onSheet: () => void;
 }) {
   const wide = useWideViewport();
@@ -159,7 +174,7 @@ function SortKey({ active, dir, onSort, onDir, onSheet }: {
   const pickSort = (key: string) => { if (key !== active.key) onSort(key); };
   const pickDir = (d: SortDir) => { if (d !== dir) onDir(d); };
   const items = (): MenuItem[] => [
-    ...SORT_GROUPS.flatMap((g) => g.sorts.map((s, i): MenuItem => ({
+    ...groups.flatMap((g) => g.sorts.map((s, i): MenuItem => ({
       label: tr(s.label), heading: i === 0 ? tr(g.label) : undefined, checked: s.key === active.key, hook: `sort-${s.key}`,
       onSelect: () => pickSort(s.key),
     }))),
@@ -178,7 +193,7 @@ function SortKey({ active, dir, onSort, onDir, onSheet }: {
       <button type="button" data-library-sort={active.key} data-sort-dir={dir}
         onClick={(e) => (wide ? menu.openFrom(e.currentTarget) : onSheet())}
         aria-haspopup={wide ? 'menu' : 'dialog'} aria-expanded={wide ? menu.open : undefined} aria-label={said} title={said}
-        className="btn-key h-9 min-w-0 max-w-full">
+        className="btn-key h-9 min-w-[7.25rem] max-w-full">
         <IcSort aria-hidden width={15} height={15} className={`shrink-0 ${reversed ? '-scale-y-100' : ''}`} />
         <span className="min-w-0 truncate">{tr(active.label)}</span>
         <IcChevronRight aria-hidden width={13} height={13} className="shrink-0 rotate-90 text-fog-500" />
@@ -194,7 +209,8 @@ function SortKey({ active, dir, onSort, onDir, onSheet }: {
  * beside its Filters sheet (LibraryToolbar's `onSortSheet` says why). A pick of an order closes it; the switch flips in
  * place, as a switch does.
  */
-export function LibrarySortSheet({ active, dir, onSort, onDir, onClose }: {
+export function LibrarySortSheet({ groups = SORT_GROUPS, active, dir, onSort, onDir, onClose }: {
+  groups?: typeof SORT_GROUPS;
   active: LibrarySort; dir: SortDir; onSort: (key: string) => void; onDir: (dir: SortDir) => void; onClose: () => void;
 }) {
   const pickSort = (key: string) => { onClose(); if (key !== active.key) onSort(key); };
@@ -210,7 +226,7 @@ export function LibrarySortSheet({ active, dir, onSort, onDir, onClose }: {
         </div>
       }>
       <div data-library-sort-sheet className="space-y-4 pb-2">
-        {SORT_GROUPS.map((g) => (
+        {groups.map((g) => (
           <SheetGroup key={g.label} title={tr(g.label)}>
             {g.sorts.map((s) => (
               <SheetChoice key={s.key} on={s.key === active.key} hook={`sort-${s.key}`} onPick={() => pickSort(s.key)}>{tr(s.label)}</SheetChoice>

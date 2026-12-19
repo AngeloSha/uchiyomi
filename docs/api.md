@@ -1915,6 +1915,7 @@ Admin → Import (From your tracker) to take the tracker's current number, or as
 ### Offline downloads
 ```
 GET    /api/downloads             POST   /api/downloads
+POST   /api/downloads/series-metadata
 DELETE /api/downloads/:bookId     GET    /api/books/:id/download-manifest
 ```
 

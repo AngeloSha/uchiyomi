@@ -127,7 +127,7 @@ try{
   check('any interrupted staging blobs remain immutable A-owned',after.pages.filter(row=>row.key.includes(':pending:')).every(row=>row.key.startsWith(owner.id+':')));
   await page.goto(base+'/library/?view=downloads',{waitUntil:'networkidle2'});check('B offline library does not display A private title',!(await page.$eval('body',node=>node.innerText)).includes(title));await shot('b-downloads-isolated');
   await page.evaluate(async()=>{await navigator.serviceWorker.ready;});await page.reload({waitUntil:'networkidle2'});check('real service worker is restored after the pause test',await page.evaluate(()=>!!navigator.serviceWorker.controller));
-  offline=true;await page.setOfflineMode(true);await page.reload({waitUntil:'domcontentloaded'});await page.waitForSelector('[data-topbar]');
+  offline=true;await page.setOfflineMode(true);await page.reload({waitUntil:'domcontentloaded'});await page.waitForSelector('[data-device-library]');
   check('offline cold boot restores B own identity',await page.evaluate(id=>JSON.parse(localStorage.getItem('uchiyomi.offlineUser')||'null')?.id===id,other.id));
   check('B offline cold boot does not inherit A private title',!(await page.$eval('body',node=>node.innerText)).includes(title));await shot('b-offline-isolated');
 }catch(error){failures.push(error.stack||error.message);console.error(error.stack||error.message);if(page&&!page.isClosed()){await shot('failure').catch(()=>{});writeFileSync(`${out}/failure-page.txt`,page.url()+'\n'+await page.$eval('body',node=>node.innerText).catch(()=>''));}}

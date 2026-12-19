@@ -39,6 +39,15 @@ final class NativeNavigationTests: XCTestCase {
                 items: ReaderDestination.allCases.map { .init(id: ReaderNavigationAction(rawValue: $0.rawValue)!, label: $0.rawValue, enabled: true) },
                 secondary: [.init(id: .lists, label: "Lists", enabled: true)], appearance: appearance)
             XCTAssertTrue(state.valid)
+            func offline(_ enabled: Set<ReaderNavigationAction>) -> ReaderNavigationPresentation {
+                ReaderNavigationPresentation(auth: .offline, immersive: false, blocked: false, selected: .home,
+                    items: state.items.map { .init(id: $0.id, label: $0.label, enabled: enabled.contains($0.id)) },
+                    secondary: [], appearance: appearance)
+            }
+            XCTAssertTrue(offline([.offline]).valid, "Older cached frontends only enable Offline")
+            XCTAssertTrue(offline([.home, .offline]).valid)
+            XCTAssertFalse(offline([.home]).valid)
+            XCTAssertFalse(offline([.home, .offline, .search]).valid)
             XCTAssertEqual(appearance.image("home")?.size, CGSize(width: 24, height: 24))
             let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(state))
             _ = try await web.callAsyncJavaScript("""

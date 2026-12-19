@@ -5,18 +5,39 @@ import { marksFor } from '../lib/spreadMarks';
 import { z } from 'zod';
 import { one, q } from '../lib/db';
 import { content } from '../lib/backend';
-import { viewCtxFor, type ViewCtx, hideAdult } from '../lib/visibility';
+import { viewCtxFor, type ViewCtx } from '../lib/visibility';
 import { authenticate, userIdOf, roleOf } from '../lib/auth';
+
+type DownloadSeries = Awaited<ReturnType<typeof content.offlineSeries>>[number];
+
+function seriesMetadata(series: DownloadSeries, ctx: ViewCtx) {
+  const { author, status, summary, genres, publisher, ageRating } = series.metadata;
+  return {
+    author, status, summary, genres, publisher, ageRating,
+    adult: series.adult, adultConfigured: series.adultConfigured, adultHiding: ctx.hideAdultLibraries,
+  };
+}
 
 export default async function downloadRoutes(app: FastifyInstance) {
   app.addHook('preHandler', authenticate);
   // Same shape as catalog.ts: resolve the viewer once, and let the handlers read it. Without this the
   // manifest reached the raw Komga client, which is not the backend anyone runs -- see below.
   app.addHook('preHandler', async (req) => {
-    (req as any).viewCtx = await viewCtxFor(userIdOf(req), roleOf(req), { hideAdult: hideAdult(req) });
+    // Save the server's default browsing policy, never the current tab's temporary reveal.
+    (req as any).viewCtx = await viewCtxFor(userIdOf(req), roleOf(req), { hideAdult: true });
   });
 
   const vc = (req: any): ViewCtx => req.viewCtx as ViewCtx;
+
+  // Refresh local metadata, including copies saved before the manifest carried these fields.
+  // Missing and inaccessible IDs have the same result. No server-side download record is required.
+  app.post('/api/downloads/series-metadata', async (req, reply) => {
+    const body = z.object({ seriesIds: z.array(z.string().min(1).max(128)).min(1).max(100) }).safeParse(req.body);
+    if (!body.success) return reply.code(400).send({ error: 'invalid_series_ids' });
+    const ctx = vc(req);
+    const rows = await content.offlineSeries(ctx, [...new Set(body.data.seriesIds)]);
+    return { series: rows.map(row => ({ seriesId: row.id, ...seriesMetadata(row, ctx) })) };
+  });
 
   // Everything the service worker needs to fetch + store a chapter for offline reading.
   //
@@ -40,16 +61,17 @@ export default async function downloadRoutes(app: FastifyInstance) {
     // Gone, not missing: the row is a tombstone (lib/chapterCleanup.ts) and there are no pages to fetch.
     // 410 rather than an empty manifest, so the client can say why instead of saving a zero-page chapter.
     if (book.pruned) return reply.code(410).send({ error: 'pruned', message: 'This chapter\'s file was deleted from the server; there are no pages to download.' });
-    const [pages, readProgress, series] = await Promise.all([
+    const [pages, readProgress, [series]] = await Promise.all([
       content.bookPages(vc(req), id),
       // A backend book can carry a shared Komga account's progress. Only copy this viewer's own row.
       one<{ page: number; completed: boolean; lastModified: Date }>(
         'SELECT page, completed, updated_at AS "lastModified" FROM read_progress WHERE user_id = $1 AND book_id = $2',
         [userIdOf(req), id],
       ),
-      book.seriesId ? content.series(vc(req), book.seriesId).catch(() => null) : Promise.resolve(null),
+      book.seriesId ? content.offlineSeries(vc(req), [book.seriesId]).catch(() => []) : [],
     ]);
     const readingDirection = series?.metadata?.readingDirection ?? 'WEBTOON';
+    const numberSort = book.metadata?.numberSort ?? book.number;
 
     // ⚠️ The junk flags ride along with the download. Without this a downloaded chapter reads differently
     // from the same chapter online -- the reader consults its offline copy BEFORE any server call, so the
@@ -90,9 +112,13 @@ export default async function downloadRoutes(app: FastifyInstance) {
       bookId: id,
       seriesId: book.seriesId,
       seriesTitle: book.seriesTitle ?? series?.metadata?.title ?? '',
+      seriesMetadata: series ? seriesMetadata(series, vc(req)) : undefined,
       title: book.metadata?.title ?? book.name,
+      numberSort: Number.isFinite(numberSort) ? numberSort : undefined,
+      scanlator: book.scanlator ?? undefined,
+      releaseDate: book.metadata?.releaseDate ?? undefined,
+      chapterTitle: book.chapterName ?? undefined,
       number: book.metadata?.number ?? book.number,
-      numberSort: book.metadata?.numberSort,
       readProgress: readProgress ?? undefined,
       pageCount: mapped.length,
       readingDirection,

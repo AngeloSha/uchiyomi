@@ -196,7 +196,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('authed');
   };
 
-  /** No server, but this device remembers an unexpired session. Open the downloads rather than the sign-in. */
+  /** No server, but this device remembers an unexpired session. Open the local Home page. */
   const adoptOffline = (saved: OfflineIdentity) => {
     setCurrentUser(saved.id);
     shownUser.current = saved.id;

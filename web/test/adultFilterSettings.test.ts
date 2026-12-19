@@ -120,7 +120,7 @@ test('the 18+ reveal still renders on Library and Home when only the 18+ filter 
   assert.match(hook, /function useAdultFilter\(\) \{[\s\S]*?queryKey: \['adult-filter'\][\s\S]*?api<\{ configured: boolean; hiding\?: boolean \}>\('\/api\/adult-filter'\)/,
     'the hook no longer asks /api/adult-filter');
   assert.match(hook, /export function useAdultFilterConfigured\(\): boolean \{\s*return useAdultFilter\(\)\?\.configured === true;/);
-  for (const [file, tag] of [['app/page.tsx', '<AdultToggle className="shrink-0" alsoWhen={adultFilter} />'], ['app/library/page.tsx', '<AdultToggle alsoWhen={adultFilter} />']]) {
+  for (const [file, tag] of [['app/page.tsx', '<AdultToggle className="shrink-0" alsoWhen={adultFilter} />'], ['app/library/page.tsx', '<AdultToggle alsoWhen={adultFilter || device?.canReveal} />']]) {
     const src = code(read(file));
     assert.ok(src.includes('const adultFilter = useAdultFilterConfigured();'), `${file} does not ask whether the filter is configured`);
     assert.ok(src.includes(tag), `${file}'s reveal has no second reason, so a genre-only filter has no off switch there`);

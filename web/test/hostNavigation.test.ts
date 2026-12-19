@@ -79,6 +79,10 @@ test('presentation keeps permissions, downloads status and secondary routes', ()
   assert.equal(guest.selected, 'profile');
   assert.deepEqual(state('offline').items.filter(i => i.enabled).map(i => i.id), ['offline']);
   assert.equal(state('offline').secondary.some(i => i.enabled), false);
+  const device = navigationPresentation({ path: '/library/', auth: 'offline', offlineLibrary: true, downloader: true, admin: true });
+  assert.deepEqual(device.items.filter(i => i.enabled).map(i => i.id), ['library', 'offline']);
+  assert.equal(device.selected, 'library');
+  assert.equal(device.secondary.some(i => i.enabled), false);
   assert.deepEqual(state('anon').items, []);
   assert.equal(selectedDestination('/series/'), 'library');
   assert.equal(selectedDestination('/library-other/'), 'profile');
@@ -93,6 +97,13 @@ test('the adapter requires the themed capability without changing the cache prot
   let layout: string | null = null;
   const root = { getAttribute: () => layout } as unknown as HTMLElement;
   const adapter = iosNavigationTransport(scope, root)!;
+  assert.equal(adapter.offlineLibrary, false, 'old hosts retain the original Offline destination');
+  assert.equal(iosNavigationTransport({ uchiyomiNative: { ...scope.uchiyomiNative, navigation: { ...capability, offlineLibrary: true } } }, root)?.offlineLibrary, true);
+  assert.equal(adapter.offlineHome, false);
+  const current = iosNavigationTransport({ uchiyomiNative: { ...scope.uchiyomiNative, navigation: { ...capability, offlineHome: true } } }, root)!;
+  const offline = navigationPresentation({ path: '/', auth: 'offline', downloader: true, admin: true, offlineHome: current.offlineHome });
+  assert.deepEqual(offline.items.filter(i => i.enabled).map(i => i.id), ['home', 'offline']);
+  assert.equal(offline.secondary.some(i => i.enabled), false);
   assert.equal(adapter.available(), false);
   layout = 'bottom'; assert.equal(adapter.available(), false);
   layout = 'side'; assert.equal(adapter.available(), true);

@@ -46,13 +46,13 @@ export function selectedDestination(path: string): Destination {
   return 'profile';
 }
 export function navigationPresentation(options: {
-  path: string; auth: NavigationAuth; downloader: boolean; admin: boolean; ring?: NavRing; blocked?: boolean;
+  path: string; auth: NavigationAuth; offlineHome?: boolean; offlineLibrary?: boolean; downloader: boolean; admin: boolean; ring?: NavRing; blocked?: boolean;
 }): NavigationPresentation {
   const { path, auth, downloader, admin, ring } = options;
   const state: NavigationPresentation = { auth, blocked: !!options.blocked, immersive: route(path, '/reader'), selected: selectedDestination(path), items: [], secondary: [] };
   if (auth === 'loading' || auth === 'anon') return state;
   state.items = PRIMARY_DESTINATIONS.filter(i => i.id !== 'discover' || downloader).map(i => ({
-    id: i.id, label: tr(i.label).slice(0, 120), enabled: auth === 'authed' || i.id === 'offline',
+    id: i.id, label: tr(i.label).slice(0, 120), enabled: auth === 'authed' || i.id === 'offline' || (i.id === 'home' && !!options.offlineHome) || (i.id === 'library' && !!options.offlineLibrary),
     ...(i.id === 'library' && auth === 'authed' && downloader && ring?.show ? {
       badge: ring.attention ? '!' : String(Math.min(999, Math.max(0, Math.floor(ring.count)))),
       status: ring.label.slice(0, 240),

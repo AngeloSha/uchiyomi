@@ -1,7 +1,9 @@
 import type { NavigationTransport, WebNavigationMessage } from './controller';
 
 interface IOSNavigationCapability {
+  offlineHome?: boolean;
   version: 2;
+  offlineLibrary?: boolean;
   send: (message: WebNavigationMessage) => void;
   subscribe: (receive: (message: unknown) => void) => () => void;
 }
@@ -13,6 +15,8 @@ export function iosNavigationTransport(scope: unknown, root: HTMLElement | undef
   if (marker?.platform !== 'ios' || marker.protocolVersion !== 2 || capability?.version !== 2 ||
       typeof capability.send !== 'function' || typeof capability.subscribe !== 'function') return null;
   return {
+    offlineLibrary: capability.offlineLibrary === true,
+    offlineHome: capability.offlineHome === true,
     // Reuse the wrapper's existing live layout hint. Width is not a device/rail detector.
     available: () => root?.getAttribute('data-native-navigation-layout') === 'side',
     observeAvailability: changed => {

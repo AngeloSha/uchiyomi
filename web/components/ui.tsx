@@ -231,6 +231,8 @@ export function Img({
   className = '',
   imgClassName = '',
   fallbackSrc,
+  errorFallback,
+  onImageLoad,
   eager = false,
   instantIfReady = false,
   coverRefresh,
@@ -253,6 +255,9 @@ export function Img({
    * this component at all.
    */
   fallbackSrc?: string;
+  /** Device Library can try a local chapter when the server image fails. */
+  errorFallback?: ReactNode;
+  onImageLoad?: (image: HTMLImageElement) => void;
   eager?: boolean;
   /** Show a cover that was ready at mount or shortly after it without replaying the sharpen-in. */
   instantIfReady?: boolean;
@@ -301,6 +306,7 @@ export function Img({
     const retry = coverRefresh != null && state !== 'retry';
     setResult({ src: shown, state: retry ? 'waiting' : 'failed', refresh: coverRefresh });
   };
+  if (error && errorFallback) return <>{errorFallback}</>;
   // `relative` is only applied when the caller has not chosen a position of their own.
   //
   // Tailwind emits `.absolute` BEFORE `.relative`, and CSS resolves by stylesheet order, not by the order
@@ -328,7 +334,7 @@ export function Img({
           alt={alt}
           loading={eager ? 'eager' : 'lazy'}
           decoding="async"
-          onLoad={onLoad}
+          onLoad={event => { onLoad(); onImageLoad?.(event.currentTarget); }}
           onError={setError}
           // Under Reduce effects (#71) a cover simply appears. The sharpen-in animates `filter`, which is
           // repainted every frame of its 700 ms on the main thread -- in Firefox in particular -- and while
