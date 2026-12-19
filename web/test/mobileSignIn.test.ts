@@ -10,6 +10,7 @@ const url = new URL('/mobile-sign-in/', origin);
 url.searchParams.set('state', state);
 url.searchParams.set('code_challenge', codeChallenge);
 
+// Reintroduce by accepting http: or by taking the first of repeated state/code_challenge params in mobileSignInRequest.
 test('hosted sign-in requires an HTTPS request and unambiguous valid PKCE values', () => {
   assert.deepEqual(mobileSignInRequest(url), request);
   for (const href of [url.href.replace('https:', 'http:'), url.href + '&state=' + state,
@@ -20,6 +21,8 @@ test('hosted sign-in requires an HTTPS request and unambiguous valid PKCE values
   assert.deepEqual(mobileSignInRequest(extra), request);
 });
 
+// ⚠️ Reintroduce by building the callback from a query parameter (a redirect_uri) instead of the fixed app scheme:
+// the code would go wherever the link says.
 test('approval and cancellation always return to the fixed app callback with the issuing origin', () => {
   const success = new URL(mobileSignInCallback(origin, state, code));
   assert.equal(success.protocol, 'com.uchiyomi.reader:');
@@ -31,6 +34,7 @@ test('approval and cancellation always return to the fixed app callback with the
   assert.throws(() => mobileSignInCallback(origin, state, ''));
 });
 
+// Reintroduce by not removing the stored request in providerReturnURL, or by skipping its expiry check.
 test('an OIDC roundtrip resumes the same approval once, at Home or on sign-in error, with a bounded lifetime', () => {
   const storage = new Map<string, string>();
   const tab = {
@@ -51,6 +55,7 @@ test('an OIDC roundtrip resumes the same approval once, at Home or on sign-in er
   assert.equal(storage.size, 0);
 });
 
+// Reintroduce by showing the button without config.mobileSignIn, or for a non-HTTPS serverOrigin, in nativeSignInHost.
 test('server sign-in appears only for a capable wrapper and server, naming the exact selected HTTPS host', () => {
   const old = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const marker = { platform: 'ios', protocolVersion: 2, serverOrigin: origin, serverSignIn: { version: 1 } };
@@ -72,6 +77,7 @@ test('server sign-in appears only for a capable wrapper and server, naming the e
   }
 });
 
+// Reintroduce by making hasNativeSignInLanding depend on the server's mobileSignIn flag: older servers lose the native screen.
 test('the native signed-out landing is opt-in and independent of server capability', () => {
   const old = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const marker = { platform: 'ios', protocolVersion: 2, serverOrigin: origin };

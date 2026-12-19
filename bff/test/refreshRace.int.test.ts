@@ -111,6 +111,8 @@ test('refresh under a rotation race', { skip }, async (t) => {
       assert.equal(res.statusCode, 401, 'revoking every session must take effect immediately');
     });
 
+    // Reintroduce by taking FOR UPDATE (not FOR NO KEY UPDATE) on the user in revokeAllSessions: it then waits on this
+    // FOR KEY SHARE holder and the race times out (or deadlocks against a refresh's INSERT in production).
     await t.test('account-wide revocation coexists with a foreign-key check and covers a racing refresh', async () => {
       const { revokeAllSessions } = await import('../src/lib/auth');
       const { pool } = await import('../src/lib/db');

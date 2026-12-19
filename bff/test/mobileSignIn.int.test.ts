@@ -42,6 +42,8 @@ test('mobile sign-in uses the approved account and proof of possession', { skip:
     payload: { code, codeVerifier, deviceId: 'reader-id', deviceName: 'Reader' },
   });
   try {
+    // Reintroduce by keying the exchange's source lookup on the refresh token id instead of COALESCE(session_id, id),
+    // or by deleting the grant before checking the challenge: the rotation or the wrong-verifier step fails here.
     await t.test('a code follows browser rotation, redeems once and yields its own cookies', async () => {
       assert.equal((await app.inject('/auth/config')).json().mobileSignIn, true);
       const refresh = await issueRefreshToken(user, { via: 'oidc' });
@@ -74,6 +76,9 @@ test('mobile sign-in uses the approved account and proof of possession', { skip:
       assert.equal(refreshed.json().user.id, user);
     });
 
+    // ⚠️ The security boundary. Reintroduce by dropping the userIdOf(req) comparison in /auth/mobile/authorize, or by
+    // adding 'switch', 'local-pick' or 'mobile' to canAuthorize in lib/mobileSignIn.ts: a home profile or another phone
+    // could then mint a full session, and this test fails.
     await t.test('authorization requires the same account and a credential-bearing browser session', async () => {
       const foreign = await issueRefreshToken(otherUser, { via: 'password' });
       assert.equal((await authorize(foreign, opaque())).statusCode, 401);
@@ -92,6 +97,8 @@ test('mobile sign-in uses the approved account and proof of possession', { skip:
       assert.equal(crossSite.statusCode, 403);
     });
 
+    // Reintroduce by removing the FOR NO KEY UPDATE account lock in exchangeMobileSignIn (or the FOR SHARE OF u in
+    // supersede): the exchange can read the old, just-revoked token and answer invalid_grant.
     await t.test('an ordinary browser refresh and a simultaneous phone exchange both complete', async () => {
       const refresh = await issueRefreshToken(user, { via: 'password' });
       const verifier = opaque();
@@ -108,6 +115,8 @@ test('mobile sign-in uses the approved account and proof of possession', { skip:
       }
     });
 
+    // Reintroduce by running revokeAllSessions' UPDATE without first locking the user row: a phone session committed
+    // just after the UPDATE's snapshot survives "sign out everywhere".
     await t.test('a concurrent sign-out everywhere leaves no independent mobile session', async () => {
       const refresh = await issueRefreshToken(user, { via: 'password' });
       const verifier = opaque();
@@ -118,6 +127,8 @@ test('mobile sign-in uses the approved account and proof of possession', { skip:
       assert.deepEqual(live, []);
     });
 
+    // Reintroduce by dropping `expires_at > now()`, the live-source-session lookup, or the NOT disabled / credential
+    // checks from exchangeMobileSignIn: a stale or disabled account gets a fresh session.
     await t.test('expired grants and revoked or disabled accounts cannot start a session', async () => {
       for (const failure of ['expired', 'revoked', 'no-credential', 'disabled']) {
         const refresh = await issueRefreshToken(user, { via: 'password' });

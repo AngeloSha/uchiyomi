@@ -13,6 +13,7 @@ struct MobileSignInTests {
     let server = URL(string: "https://reader.example:8443")!
     let code = String(repeating: "X", count: 43)
 
+    // Reintroduce by treating a missing mobileSignIn key as available in ServerSignInAvailability.from.
     @Test func capabilityDistinguishesAnOldServerFromAnUnusableResponse() {
         func availability(_ json: String, status: Int = 200) -> ServerSignInAvailability {
             .from(HTTPResponse(status: status, headers: ["Content-Type": "application/json"], body: Data(json.utf8)))
@@ -26,6 +27,7 @@ struct MobileSignInTests {
         #expect(availability(#"{"mode":"local"}"#, status: 503) == .unavailable)
     }
 
+    // Reintroduce by putting the verifier, not its S256 hash, into MobileSignIn.browserURL.
     @Test func challengeIsBoundToTheSelectedOriginAndNeverContainsTheVerifier() throws {
         let first = try MobileSignIn(origin: server)
         let second = try MobileSignIn(origin: server)
@@ -39,6 +41,8 @@ struct MobileSignInTests {
         #expect(throws: (any Error).self) { try MobileSignIn(origin: URL(string: "http://reader.example")!) }
     }
 
+    // ⚠️ Reintroduce by dropping the state or iss comparison in MobileSignIn.code(from:): a callback from another
+    // attempt or another server would be redeemed against this one.
     @Test func callbackValidatesEndpointStateIssuerAndUniqueParameters() throws {
         let attempt = try MobileSignIn(origin: server)
         let endpoint = "com.uchiyomi.reader:/mobile-sign-in"
@@ -54,6 +58,8 @@ struct MobileSignInTests {
         }
     }
 
+    // Reintroduce by dropping the domain, path, HttpOnly or expiry filter in RemoteClient.mobileSession, or the owner
+    // check in commitMobileSession: a stray or another profile's cookie is then saved as this server's session.
     @Test func cookiesCommitOnlyForTheirActiveProfileAfterASuccessfulExchange() throws {
         let vault = MobileVault(), otherVault = MobileVault()
         let client = try RemoteClient(origin: server, vault: vault)

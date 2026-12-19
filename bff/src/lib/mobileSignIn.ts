@@ -4,9 +4,17 @@ import { issueRefreshToken, type LiveSession } from './auth';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('base64url');
 // Null predates session provenance. Those browser sessions were opened with credentials.
+// ⚠️ An allowlist on purpose: a home profile ('switch', 'local-pick') or another phone ('mobile') must never mint a
+// full session. A new SessionVia stays refused until it is added here deliberately.
 const canAuthorize = (via: string | null) =>
   via === null || via === 'password' || via === 'oidc' || via === 'setup' || via === 'register';
 
+/**
+ * ⚠️ The code reaches the app through the fixed custom scheme com.uchiyomi.reader (web lib/mobileSignIn.ts). Inside
+ * ASWebAuthenticationSession only the starting app receives it, but a sign-in link opened elsewhere goes to whichever
+ * app claims that scheme. PKCE does not help when the link was made by that other app, so the explicit
+ * "Continue as" confirmation, the 90-second lifetime and single use are the guard. Never skip the confirmation step.
+ */
 export async function authorizeMobileSignIn(session: LiveSession, challenge: string): Promise<string | null> {
   if (!canAuthorize(session.via)) return null;
   const code = randomBytes(32).toString('base64url');

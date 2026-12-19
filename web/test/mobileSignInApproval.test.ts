@@ -10,6 +10,7 @@ import * as jsxRuntime from 'react/jsx-runtime';
 import * as mobile from '../lib/mobileSignIn';
 import { ApiError } from '../lib/api';
 
+// Reintroduce by hiding the "Sign in again" button after a 403 in app/mobile-sign-in/page.tsx: the sheet then has no way out.
 test('a refused home profile can sign in again and confirm the replacement account', async () => {
   const state = 's'.repeat(43), codeChallenge = 'c'.repeat(43);
   const location = new URL(`https://reader.example/mobile-sign-in/?state=${state}&code_challenge=${codeChallenge}`);

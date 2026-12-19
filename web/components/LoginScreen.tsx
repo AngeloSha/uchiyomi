@@ -121,6 +121,8 @@ export function LoginScreen({ beforeProviderSignIn, cancelHref, credentialsOnly 
     e.preventDefault();
     if (busy) return;
     // Password managers can fill the DOM without notifying React. Read the visible fields at submit.
+    // ⚠️ The username and password inputs are uncontrolled (defaultValue). Reading `pw` state here instead of the form
+    // brings back the dead submit after iOS Password AutoFill.
     const form = e.currentTarget;
     const fields = new FormData(form);
     const name = needTotp ? username : String(fields.get('username') ?? '').trim();

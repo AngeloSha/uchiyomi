@@ -12,6 +12,8 @@ final class ServerSignInBridgeTests: XCTestCase {
         throw ClientError.invalid("Sign-in presentation did not settle.")
     }
 
+    // Reintroduce by offering sign-in without asking the isolated-world probe (signedOutRoot) for the current document,
+    // e.g. calling setDocument straight from userContentController: a signed-in or replaced page would show Sign in.
     func testCachedAndCurrentReadersOnlyOfferNativeSignInWhenAnonymous() async throws {
         let profile = ServerProfile(id: UUID(), origin: URL(string: "https://reader.example:8443")!, port: 53055)
         let client = try RemoteClient(origin: profile.origin, vault: AppControlsEmptyVault())
