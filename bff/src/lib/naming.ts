@@ -134,7 +134,10 @@ export function chapterFromName(name: string): NameNumber {
     if (skip.has(i)) continue;
     if (AFTER_VOLUME.test(stem.slice(0, nums[i].at))) {
       const own = rangeEnd(i);
-      if (nums.some((_, j) => j > i && j !== own && !skip.has(j))) {
+      // Another number outside the brackets makes this a `Vol 3 Ch 12`-style name; a number inside them is a
+      // year, a scan tag `(1r0n)` or a version `(v2)`, not a chapter. Counting those filed every
+      // `Series v001 (2003) (Digital) (1r0n).cbz` as the tag's 1.
+      if (nums.some((_, j) => j > i && j !== own && !skip.has(j) && !inside(nums[j].at))) {
         skip.add(i);
         if (own >= 0) skip.add(own);
         continue;

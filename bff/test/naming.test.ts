@@ -83,6 +83,11 @@ const RULE2: Array<[string, number, number | null]> = [
   ['Vol 3 12.cbz', 12, null],
   ['Vol 3 (2010).cbz', 3, null],
   ['Vol 3-5 12.cbz', 12, null],
+  // A number inside brackets is a year, a scan tag or a version, not the chapter: the volume stays the number.
+  ['One Piece v001 (2003) (Digital) (1r0n) (f).cbz', 1, null],
+  ['One Piece v002 (2003) (Digital) (1r0n) (f).cbz', 2, null],
+  ['One Punch-Man v02 (2014) (Digital) (1r0n).cbz', 2, null],
+  ['Series v01 (v2).cbz', 1, null],
   // 4. Ranges.
   ['Batman 01-07 (1987).cbz', 1, 7],
   ['X-Men 01-07.cbz', 1, 7],
