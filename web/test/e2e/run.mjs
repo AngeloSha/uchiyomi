@@ -207,17 +207,17 @@ try {
 
     if (consoleErrors.length > before) bad(`${path}: ${consoleErrors.length - before} console error(s)`);
 
-    // The Offline tab is this device's copies and nothing else (v0.49.0): the server's downloads moved to
-    // Library -> Downloads, and one line points there. Reintroduce <ServerDownloads> on the page: "the Offline
-    // tab still shows the server's downloads" fails.
+    // The Offline summary covers saved copies on this device, even when the server is online.
     if (name === 'downloads') {
       const dl = await page.evaluate(() => ({
-        server: /On the server|Downloading now/.test(document.body.innerText || '') || !!document.querySelector('[data-downloads-view]'),
+        server: !!document.querySelector('[data-downloads-view], [data-downloads-empty]'),
         pointer: !!document.querySelector('[data-server-downloads-pointer] a[href*="view=downloads"]'),
+        summary: document.querySelector('[data-offline-summary]')?.textContent,
       }));
-      if (dl.server) bad('the Offline tab still shows the server\'s downloads');
+      if (dl.server || /On the server|Downloading now/.test(text)) bad('the Offline tab shows server downloads');
       else if (!dl.pointer) bad('the Offline tab does not point to Library -> Downloads');
-      else ok('the Offline tab is this device only, and points to Library -> Downloads');
+      else if (!dl.summary) bad('the Offline tab has no saved chapter count');
+      else ok('the Offline tab summarizes this device’s copies');
     }
     if (name === 'serverdl') {
       const v = await page.evaluate(() => ({
@@ -432,21 +432,77 @@ try {
     await page.goto(BASE + seriesHref, { waitUntil: 'networkidle2', timeout: 60000 });
     await sleep(2500);
     const started = await page.evaluate(() => {
-      const b = [...document.querySelectorAll('button')].find((x) => /save all offline/i.test(x.innerText || ''));
+      const b = [...document.querySelectorAll('button')].find((x) => /save all offline/i.test(x.getAttribute('aria-label') || x.innerText || ''));
       if (!b) return false;
       b.click();
       return true;
     });
     if (!started) bad('the series page has no "Save all offline" button');
     else {
-      await sleep(20000);   // three tiny seeded chapters; the button reads "Saving…" while it works
+      // Wait for the seeded chapters to finish before leaving Series. Navigating early interrupts the save.
+      const id = new URL(seriesHref, BASE).searchParams.get('id');
+      const books = await fetch(`${BASE}/api/series/${encodeURIComponent(id)}/books?size=100&sort=metadata.numberSort,asc`, {
+        headers: { authorization: `Bearer ${hashTok}` },
+      }).then(r => r.json());
+      const expected = books.content.filter(book => !book.pruned).map(book => book.id);
+      await page.waitForFunction(count =>
+        document.querySelectorAll('[data-chapter-rows] button[aria-label="Remove from this device"]').length === count,
+      { timeout: 60000 }, expected.length);
       await page.goto(`${BASE}/downloads`, { waitUntil: 'networkidle2', timeout: 60000 });
       await sleep(2500);
+      await page.waitForFunction(() =>
+        /\d+ chapters? · [1-9]\d*(?:\.\d+)? [KMG]?B/.test(document.querySelector('[data-offline-summary]')?.textContent || ''));
+      ok('the Offline summary shows the saved chapter count and measured bytes');
+      const card = '[data-offline-series-list] [data-offline-series]';
+      const toggle = await page.waitForSelector(card + ' h2 button[aria-expanded="false"]');
+      const rows = await toggle.evaluate(el => el.getAttribute('aria-controls'));
+      const waitForDisclosure = expanded => page.waitForFunction((id, open) => {
+        const list = document.getElementById(id);
+        const button = list?.closest('[data-offline-series]')?.querySelector('h2 button');
+        return list && button?.getAttribute('aria-expanded') === String(open)
+          && (list.getClientRects().length > 0) === open;
+      }, {}, rows, expanded);
+      await waitForDisclosure(false);
+      await toggle.click();
+      await waitForDisclosure(true);
+      await toggle.click();
+      await waitForDisclosure(false);
+      await page.click(card + ' button.btn-key-danger');
+      await page.waitForSelector('[role="dialog"]', { visible: true });
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('[role="dialog"]', { hidden: true });
+      await waitForDisclosure(false);
+      await toggle.focus();
+      await page.keyboard.press('Space');
+      await waitForDisclosure(true);
+      ok('saved series starts collapsed and reopens with the keyboard after cancelling deletion');
+
+      const layout = () => page.$eval(card, series => [series, series.querySelector('li')].flatMap(el => {
+        const box = el.getBoundingClientRect();
+        return [Math.round(box.top + scrollY), box.height];
+      }));
+      const beforeSelect = await layout();
+      const select = await page.waitForSelector('[data-offline-select]');
+      await select.click();
+      await page.waitForSelector('[data-selection-toolbar]', { visible: true });
+      await waitForDisclosure(true);
+      const duringSelect = await layout();
+      await page.click(card + ' li label');
+      await page.waitForSelector(card + ' li input:checked');
+      await select.click();
+      await page.waitForSelector('[data-selection-toolbar]', { hidden: true });
+      await waitForDisclosure(true);
+      if (duringSelect.some((n, i) => n !== beforeSelect[i])) bad('selecting chapters moved the series or its rows');
+      else ok('Select keeps the expanded list in place and Done exits without deleting');
+
       const saved = await page.evaluate(() =>
-        [...document.querySelectorAll('a[href*="/reader"]')].map((a) => a.getAttribute('href')));
+        [...document.querySelectorAll('[data-offline-series-list] ul a[href*="/reader"]')].map((a) => a.getAttribute('href')));
       if (saved.length < 2) bad(`only ${saved.length} chapter(s) downloaded — cannot test the offline chapter list`);
       else {
-        ok(`downloaded ${saved.length} chapters`);
+        const savedIds = saved.map(href => new URL(href, BASE).searchParams.get('book'));
+        if (savedIds.length !== expected.length || savedIds.some((id, i) => id !== expected[i]))
+          bad('the saved chapters do not match the series in reading order');
+        else ok(`downloaded ${saved.length} chapters in reading order`);
         let cutApi = true;
         // ⚠️ Past the service worker, or the cut is not a cut: request interception sees only what the PAGE sends to the
         // network, and a page the worker controls hands its /api calls to the worker, whose own fetches go out untouched
@@ -535,18 +591,18 @@ try {
     console.log('\n  offline reading, whole network cut');
     await page.goto(`${BASE}/downloads`, { waitUntil: 'networkidle2', timeout: 60000 });
     await sleep(2500);
-    const saved = await page.evaluate(() =>
-      [...document.querySelectorAll('a[href*="/reader"]')].map((a) => a.getAttribute('href')));
-    if (saved.length < 2) console.log('    [ .. ] nothing downloaded, skipping');
+    const shortcut = await page.$('[data-offline-series] a[data-offline-continue]');
+    if (!shortcut) bad('a collapsed saved series has no reading shortcut');
     else {
       await holdOffline(true);
       try {
-        const tapped = await page.evaluate((h) => {
-          const a = [...document.querySelectorAll('a')].find((x) => x.getAttribute('href') === h);
-          if (!a) return false;
-          a.click();
+        const tapped = await shortcut.evaluate(link => {
+          const series = link.closest('[data-offline-series]');
+          if (!series.querySelector('ul[hidden]') ||
+              ![...series.querySelectorAll('ul a')].some(row => row.href === link.href)) return false;
+          link.click();
           return true;
-        }, saved[Math.floor(saved.length / 2)]);
+        });
         if (!tapped) bad('could not tap a downloaded chapter');
         else {
           await sleep(9000);
@@ -609,11 +665,13 @@ try {
       const home = await page.evaluate(() => ({
         signedOut: !!document.querySelector('input[type=password]'),
         path: location.pathname,
-        readerLinks: document.querySelectorAll('a[href*="/reader"]').length,
+        readerLinks: document.querySelectorAll('[data-offline-series] ul a[href*="/reader"]').length,
+        server: !!document.querySelector('[data-downloads-view], [data-downloads-empty]'),
         pointer: !!document.querySelector('[data-server-downloads-pointer]'),
       }));
       page.off('request', countJobs);
       jobsAsked ? bad(`offline, the app asked the server what it is fetching ${jobsAsked} time(s)`) : ok('offline, nothing asks the server what it is fetching');
+      if (home.server) bad('offline, the Offline tab shows server downloads');
       if (home.pointer) bad('offline, the Offline tab points to Library -> Downloads, which needs the server');
       await shot('26-coldboot-downloads');
       if (home.signedOut) bad('a cold boot with no network showed the sign-in page');
@@ -622,6 +680,29 @@ try {
       // renders, and lists nothing, because every offline key missed.
       else if (!home.readerLinks) bad('the offline downloads screen listed no chapters — the identity was not restored');
       else ok(`a cold boot with no network opens the downloads (${home.readerLinks} chapter(s) listed)`);
+
+      // Confirm a single removal over the phone's floating navigation. Leave the rest for the reader check.
+      if (home.readerLinks >= 2) {
+        const viewport = page.viewport();
+        try {
+          await setViewportSettled(page, { ...viewport, width: 390, height: 844 });
+          const links = () => page.$$eval('[data-offline-series] ul a', rows => rows.map(row => row.href));
+          const [removed, ...kept] = await links();
+          await page.locator('[data-offline-series] h2 button').click();
+          await page.locator('[data-offline-select]').click();
+          await page.locator('[data-offline-series] li label').click();
+          await page.locator('[data-selection-toolbar] button.btn-key-danger').click();
+          await page.waitForSelector('[role="dialog"]', { visible: true });
+          await page.locator('::-p-aria(Delete[role="button"])').click();
+          await page.waitForSelector('[data-selection-toolbar]', { hidden: true });
+          await page.waitForFunction(href => ![...document.querySelectorAll('[data-offline-series] ul a')].some(a => a.href === href), {}, removed);
+          const after = await links();
+          if (after.length !== kept.length || after.some((href, i) => href !== kept[i])) bad('removing one saved chapter changed the others');
+          else ok('the phone toolbar removes only the selected copy while offline');
+        } finally {
+          await setViewportSettled(page, viewport);
+        }
+      }
 
       // 2. Cold boot straight into the reader, which is what a shared link or a resumed tab does.
       const href = await page.evaluate(() =>

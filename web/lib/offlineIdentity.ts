@@ -36,6 +36,8 @@
  * reason, so this is the established pattern rather than a new one.
  */
 
+import type { ChapterOrder } from './chapterOrder';
+
 const KEY = 'uchiyomi.offlineUser';
 
 export interface OfflineIdentity {
@@ -49,12 +51,10 @@ export interface OfflineIdentity {
   role: string;
   perms?: Record<string, boolean>;
   avatar?: { emoji?: string; color?: string };
-  /**
-   * ⚠️ The ONLY field carried over from `settings`, deliberately. `app_settings.data` is free-form JSONB
-   * that anything may write to, and this record sits in cleartext on the device -- so it is a whitelist of
-   * one, not a copy. `applyAccent` reads `settings.accent` and nothing else.
-   */
+  // Only these display preferences belong in this cleartext record. Server settings
+  // can contain arbitrary data, so do not copy the settings object.
   accent?: string;
+  chapterOrder?: ChapterOrder;
   /** Refresh-token expiry in ms since the epoch, as reported by the server. */
   exp: number;
 }
@@ -133,11 +133,20 @@ export function writeOfflineIdentity(u: UserLike, exp: number | undefined): void
     perms: u.perms,
     avatar: u.avatar,
     accent: typeof u.settings?.accent === 'string' ? u.settings.accent : undefined,
+    chapterOrder: u.settings?.chapterOrder === 'newest' ? 'newest' : undefined,
     exp,
   };
   try {
     ls.setItem(KEY, JSON.stringify(rec));
   } catch { /* quota or private mode: the app still works online, it just will not open offline */ }
+}
+
+// A sort change can be followed immediately by an offline launch. Keep the
+// signed-in account and its original expiry, even when another tab has switched.
+export function rememberChapterOrder(owner: string, order: ChapterOrder): void {
+  const saved = readOfflineIdentity();
+  if (saved?.id !== owner) return;
+  writeOfflineIdentity({ ...saved, settings: { accent: saved.accent, chapterOrder: order } }, saved.exp);
 }
 
 /** Synchronous by contract — see the note above on why sign-out cannot afford to await this. */

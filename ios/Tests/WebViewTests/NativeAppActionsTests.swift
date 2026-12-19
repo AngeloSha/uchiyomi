@@ -20,43 +20,49 @@ final class NativeAppActionsTests: XCTestCase {
         let client = try RemoteClient(origin: profile.origin, vault: AppControlsEmptyVault())
         let gateway = Gateway(profile: profile, ui: ui, client: client)
         try await gateway.start()
-        var actions: [NativeAppAction] = [], loading: [Bool] = []
+        var actions: [NativeAppAction] = []
         let bridge = NativeAppActionsBridge(origin: profile.localOrigin) { actions.append($0) }
         let web = try await NativeWebView.make(profile: profile, policy: gateway.policy, appActions: bridge)
-        web.configuration.userContentController.add(AppControlsLoadingHandler { [weak web] in loading.append(web?.isLoading == true) }, name: "fixtureLoading")
+        // The fixture navigates programmatically. Keep swipe recognizers out of teardown.
+        web.allowsBackForwardNavigationGestures = false
+        let controller = web.configuration.userContentController
+        controller.removeScriptMessageHandler(forName: "appActions")
         defer {
             bridge.retire(); web.stopLoading(); client.cancel()
-            web.configuration.userContentController.removeScriptMessageHandler(forName: "fixtureLoading")
             try? FileManager.default.removeItem(at: root)
         }
         func load(_ mode: String) async throws {
-            web.load(URLRequest(url: URL(string: "/?ack=\(mode)", relativeTo: profile.localOrigin)!.absoluteURL))
-            try await waitFor {
-                guard !web.isLoading else { return false }
-                // A completed previous document is not proof that this navigation finished.
-                return (try? await web.evaluateJavaScript("document.readyState === 'complete' && new URL(location.href).searchParams.get('ack') === '\(mode)'")) as? Bool == true
+            let previous = actions
+            let probe = AppControlsNavigation(bridge: bridge)
+            web.navigationDelegate = probe
+            controller.add(probe, name: "appActions")
+            defer {
+                probe.releaseFrame()
+                controller.removeScriptMessageHandler(forName: "appActions")
+                web.navigationDelegate = nil
             }
+
+            let url = URL(string: "/?ack=\(mode)", relativeTo: profile.localOrigin)!.absoluteURL
+            let navigation = try XCTUnwrap(web.load(URLRequest(url: url)))
+            await fulfillment(of: [probe.received, probe.framePending], timeout: 20)
+            probe.releaseFrame()
+            await fulfillment(of: [probe.finished], timeout: 20)
+            XCTAssertTrue(probe.completedNavigation === navigation)
+            XCTAssertEqual(actions, previous, "No acknowledgement should pass before documentDidFinish")
+            let validation = try XCTUnwrap(bridge.documentDidFinish(), "Expected a queued \(mode) acknowledgement")
+            await validation.value
         }
         do {
             try await load("current")
-            XCTAssertEqual(loading, [true], "The fixture must acknowledge while navigation is genuinely loading")
-            XCTAssertTrue(actions.isEmpty, "A loading document must not acknowledge before didFinish")
-            bridge.documentDidFinish()
-            try await waitFor { actions == [.controlsReady] }
+            XCTAssertEqual(actions, [.controlsReady])
 
             bridge.reset()
             try await load("retired")
-            XCTAssertEqual(loading, [true, true])
-            bridge.documentDidFinish()
-            try await Task.sleep(nanoseconds: 100_000_000)
-            XCTAssertEqual(actions, [.controlsReady], "An early acknowledgement from the retired document must not pass the current-document check")
+            XCTAssertEqual(actions, [.controlsReady], "A retired document must not acknowledge the new page")
 
             bridge.reset()
             try await load("current")
-            XCTAssertEqual(loading, [true, true, true])
-            XCTAssertEqual(actions, [.controlsReady])
-            bridge.documentDidFinish()
-            try await waitFor { actions == [.controlsReady, .controlsReady] }
+            XCTAssertEqual(actions, [.controlsReady, .controlsReady])
             await gateway.stop()
         } catch { await gateway.stop(); throw error }
     }
@@ -146,10 +152,40 @@ struct AppControlsEmptyVault: CookieVault {
 }
 
 @MainActor
-private final class AppControlsLoadingHandler: NSObject, WKScriptMessageHandler {
-    let started: () -> Void
-    init(started: @escaping () -> Void) { self.started = started }
-    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) { started() }
+private final class AppControlsNavigation: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
+    private var frameDecision: ((WKNavigationActionPolicy) -> Void)?
+    private let bridge: NativeAppActionsBridge
+    let received = XCTestExpectation(description: "Early acknowledgement delivered to bridge")
+    let framePending = XCTestExpectation(description: "Child frame holding the page open")
+    let finished = XCTestExpectation(description: "Main document finished loading")
+    private(set) var completedNavigation: WKNavigation?
+
+    init(bridge: NativeAppActionsBridge) { self.bridge = bridge }
+
+    // Hold a child frame so the main document cannot finish before the message reaches Swift.
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if action.targetFrame?.isMainFrame == false && action.request.url?.path == "/hold" {
+            frameDecision = decisionHandler
+            framePending.fulfill()
+        } else { decisionHandler(.allow) }
+    }
+
+    func releaseFrame() {
+        let decision = frameDecision
+        frameDecision = nil
+        decision?(.cancel)
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        XCTAssertTrue(message.webView?.isLoading == true, "The fixture must acknowledge during navigation")
+        bridge.userContentController(userContentController, didReceive: message)
+        received.fulfill()
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        completedNavigation = navigation
+        finished.fulfill()
+    }
 }
 
 struct AppControlsPage: AssetFetching {
@@ -158,15 +194,16 @@ struct AppControlsPage: AssetFetching {
         <!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><h1>App controls fixture</h1><script>
         const mode = new URLSearchParams(location.search).get('ack');
         if (mode) {
+          const frame = document.createElement('iframe');
+          frame.hidden = true;
+          frame.src = '/hold';
+          document.body.append(frame);
           const message = mode === 'retired' ? JSON.parse(sessionStorage.retired)
             : {version:1,documentID:uchiyomiNative.appActions.documentID,action:'controls-ready'};
           // Capture the envelope in its own document, before any later navigation
           // can retire an asynchronous native JavaScript evaluation.
           if (mode === 'current') sessionStorage.retired = JSON.stringify(message);
           window.webkit.messageHandlers.appActions.postMessage(message);
-          window.webkit.messageHandlers.fixtureLoading.postMessage(null);
-          // WebKit's content process holds DOM completion while the native handler receives both messages.
-          const until = performance.now() + 500; while (performance.now() < until) {}
         }
         </script>
         """.utf8)

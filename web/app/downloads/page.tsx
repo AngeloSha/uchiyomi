@@ -1,7 +1,13 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { listDownloads, deleteDownload, deleteSeriesDownloads, clearAllDownloads, storageEstimate, OfflineChapter } from '@/lib/downloads';
+import { getCurrentUser } from '@/lib/api';
+import { useLayer, useLayers } from '@/lib/layers';
+import { chapterOrderAsc } from '@/lib/chapterOrder';
+import { offlineContinue, offlineProgress, orderOfflineChapters } from '@/lib/offlineReading';
+import { readerHref } from '@/lib/healthLinks';
+import { listDownloadsWithSizes, removeSavedCopies, storageEstimate, OfflineChapter } from '@/lib/downloads';
+import { savedSeries, type OfflineSort } from '@/lib/offlineManagement';
 import { OfflineCover } from '@/components/OfflineCover';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { runSmartOffline } from '@/lib/offlineSync';
@@ -9,24 +15,47 @@ import { bytes } from '@/lib/format';
 import { useToast } from '@/components/Toast';
 import { EmptyState } from '@/components/EmptyState';
 import { ART } from '@/lib/art';
-import { IcTrash, IcPlay, IcWifiOff, IcRefresh } from '@/components/icons';
+import { IcCheck, IcTrash, IcPlay, IcWifiOff, IcRefresh, IcChevronRight } from '@/components/icons';
 import { t as tr } from '@/lib/i18n';
 import { useRouter } from 'next/navigation';
 import { isDesktop, serverReachableHint } from '@/lib/desktop';
 import { canDownload, useAuth } from '@/lib/auth';
 import { downloadsHref } from '@/lib/libraryView';
 
+function hasSize(chapter: OfflineChapter): boolean {
+  return chapter.sizeMeasured === true;
+}
+
+function savedSize(chapters: OfflineChapter[]): number | null {
+  if (!chapters.every(hasSize)) return null;
+  return chapters.reduce((total, chapter) => total + chapter.totalBytes, 0);
+}
+
 export default function DownloadsPage() {
+  const { user, status } = useAuth();
+  return <DeviceDownloads key={user?.id} user={user} status={status} />;
+}
+
+function DeviceDownloads({ user, status }: Pick<ReturnType<typeof useAuth>, 'user' | 'status'>) {
   const [items, setItems] = useState<OfflineChapter[]>([]);
   const [usage, setUsage] = useState({ usage: 0, quota: 0 });
   const [loaded, setLoaded] = useState(false);
   const [online, setOnline] = useState(true);
   const [syncing, setSyncing] = useState(false);
-  // What a delete asks first (ConfirmDialog, UI refresh: it was window.confirm).
-  const [asking, setAsking] = useState<{ kind: 'series'; seriesId: string; title: string; count: number } | { kind: 'all' } | null>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const [expandedSeries, setExpandedSeries] = useState<Set<string>>(() => new Set());
+  const [sort, setSort] = useState<OfflineSort>('recent');
+  const [picking, setPicking] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const selecting = picking && items.length > 0;
+  useLayer('toolbar', selecting, { ref: toolbarRef });
+  const [asking, setAsking] = useState<{ copies: OfflineChapter[]; title?: string } | null>(null);
+  const [removing, setRemoving] = useState(false);
   const toast = useToast();
   const router = useRouter();
-  const { user, status } = useAuth();
+  const ownerId = user?.id ?? null;
+  const [revision, setRevision] = useState(0);
+  const refresh = () => setRevision(value => value + 1);
   // Desktop hides the Offline tab and "Save offline" (the chapters are on this disk already), so this page there
   // is an empty "No downloads yet" pointing at controls the app does not show. A deep link to it -- the reader's
   // end-of-downloads button, an old bookmark -- goes to what "downloads" means on a desktop: what the app
@@ -34,61 +63,98 @@ export default function DownloadsPage() {
   const desktop = isDesktop();
   useEffect(() => { if (desktop) router.replace('/library/?view=downloads'); }, [desktop, router]);
 
-  const refresh = async () => {
-    setItems(await listDownloads());
-    setUsage(await storageEstimate());
-    setLoaded(true);
-  };
   useEffect(() => {
-    refresh();
+    if (desktop || !ownerId) return;
+    const controller = new AbortController();
+    const isCurrent = () => !controller.signal.aborted && getCurrentUser() === ownerId;
+    const showChapters = (chapters: OfflineChapter[]) => {
+      if (!isCurrent()) return;
+      setItems(chapters);
+      if (!chapters.length) {
+        setPicking(false);
+        setPicked(new Set());
+      }
+      setLoaded(true);
+    };
+    void listDownloadsWithSizes(ownerId, showChapters, controller.signal).then(showChapters);
+    void storageEstimate().then(u => { if (isCurrent()) setUsage(u); });
+    return () => controller.abort();
+  }, [desktop, ownerId, revision]);
+  useEffect(() => {
     setOnline(serverReachableHint());
     const on = () => setOnline(true);
     const off = () => setOnline(false);
+    const onVisibilityChange = () => { if (document.visibilityState === 'visible') refresh(); };
     window.addEventListener('online', on);
     window.addEventListener('offline', off);
-    return () => { window.removeEventListener('online', on); window.removeEventListener('offline', off); };
+    window.addEventListener('uchiyomi-offline-chapters-changed', refresh);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+      window.removeEventListener('uchiyomi-offline-chapters-changed', refresh);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
   }, []);
 
   if (desktop) return null;
 
-  const remove = async (bookId: string) => {
-    await deleteDownload(bookId,user?.id??null);
-    refresh();
+  const toggleSeries = (id: string) => {
+    setExpandedSeries(previous => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   };
 
-  // Every count on this page is one pair of keys, in the reader's words: they were English in every language, and
-  // "Deleted 1 chapters" in English (v0.49.1).
-  const deleted = (n: number) => (n === 1 ? tr('Deleted 1 chapter') : tr('Deleted {n} chapters', { n }));
-
-  const removeSeries = async (seriesId: string) => {
-    const n = await deleteSeriesDownloads(seriesId,user?.id??null);
-    toast(deleted(n), 'success');
-    refresh();
+  const selected = items.filter(item => picked.has(item.bookId));
+  const finished = items.filter(item => item.lastCompleted);
+  const togglePicked = (copies: OfflineChapter[]) => {
+    setPicked(current => {
+      const next = new Set(current);
+      const checked = copies.every(c => current.has(c.bookId));
+      for (const copy of copies) {
+        if (checked) next.delete(copy.bookId);
+        else next.add(copy.bookId);
+      }
+      return next;
+    });
   };
 
-  const removeAll = async () => {
-    const n = await clearAllDownloads(user?.id??null);
-    toast(deleted(n), 'success');
-    refresh();
+  const remove = async () => {
+    if (!asking || removing || !ownerId) return;
+    setRemoving(true);
+    try {
+      const n = await removeSavedCopies(ownerId, asking.copies);
+      if (getCurrentUser() !== ownerId) return;
+      if (!n) refresh();
+      toast(n === 1 ? tr('Deleted 1 chapter') : tr('Deleted {n} chapters', { n }), 'success');
+      setPicked(new Set());
+      setPicking(false);
+    } catch {
+      if (getCurrentUser() === ownerId) toast(tr('Could not remove all selected chapters'), 'error');
+    } finally {
+      setRemoving(false);
+      setAsking(null);
+    }
   };
 
   const sync = async () => {
-    if (syncing) return;
+    if (syncing || !ownerId || getCurrentUser() !== ownerId) return;
     setSyncing(true);
     // One card, in one language: the result takes the busy card's place (the same key).
     toast(tr('Syncing favorites…'), 'info', { busy: true, key: 'sync' });
     const n = await runSmartOffline(5);
+    if (getCurrentUser() !== ownerId) return;
     toast(!n ? tr('Already up to date') : n === 1 ? tr('Downloaded 1 chapter') : tr('Downloaded {n} chapters', { n }), 'success', { key: 'sync' });
-    await refresh();
+    refresh();
     setSyncing(false);
   };
 
-  // By series -- its id, not its title: two series may share one.
-  const groups = items.reduce<Record<string, OfflineChapter[]>>((acc, c) => {
-    (acc[c.seriesId] ||= []).push(c);
-    return acc;
-  }, {});
-  const totalBytes = items.reduce((a, c) => a + (c.totalBytes || 0), 0);
+  const groups = savedSeries(items, sort);
+  const totalBytes = savedSize(items);
+  const ascending = chapterOrderAsc(user?.settings);
   // The server's covers only while it answers this account; else the saved pages (components/OfflineCover.tsx).
   const coverOnline = online && status === 'authed';
 
@@ -102,10 +168,11 @@ export default function DownloadsPage() {
           </button>
         </div>
         <div className="mt-1 flex items-center gap-2 text-xs text-fog-500">
-          <span>{items.length === 1 ? tr('1 chapter') : tr('{n} chapters', { n: items.length })} · {bytes(totalBytes)}</span>
+          <span data-offline-summary>{items.length === 1 ? tr('1 chapter') : tr('{n} chapters', { n: items.length })}
+            {items.length > 0 && totalBytes != null && <> · {bytes(totalBytes)}</>}</span>
           {!online && <span className="inline-flex items-center gap-1 text-accent"><IcWifiOff width={13} height={13} /> {tr('offline')}</span>}
-          {items.length > 0 && (
-            <button onClick={() => setAsking({ kind: 'all' })} className="btn-key btn-key-danger ms-auto">
+          {items.length > 0 && !selecting && (
+            <button onClick={() => setAsking({ copies: items })} className="btn-key btn-key-danger ms-auto">
               <IcTrash width={13} height={13} />{tr('Delete all')}</button>
           )}
         </div>
@@ -128,49 +195,107 @@ export default function DownloadsPage() {
         </p>
       )}
 
+      {items.length > 0 && (
+        <div className="flex items-center justify-between gap-2 px-5 pt-4 lg:px-0">
+          <label className="flex min-w-0 items-center gap-2 text-xs text-fog-400">
+            <span className="shrink-0">{tr('Sort by')}</span>
+            <select value={sort} onChange={e => setSort(e.target.value as OfflineSort)}
+              className="field w-auto min-w-0 max-w-44 cursor-pointer py-2 text-xs [color-scheme:dark]">
+              <option value="recent">{tr('Recently saved')}</option>
+              <option value="size">{tr('Largest first')}</option>
+              <option value="title">{tr('Title')}</option>
+            </select>
+          </label>
+          <button type="button" aria-pressed={selecting} data-offline-select
+            className={`btn-key h-9 min-w-18 ${selecting ? 'btn-key-accent' : ''}`}
+            onClick={() => { setPicking(!selecting); setPicked(new Set()); }}>
+            {selecting ? tr('Done') : tr('Select')}
+          </button>
+        </div>
+      )}
+
       {loaded && items.length === 0 ? (
         <EmptyState art={ART.emptyDownloads} title={tr('No downloads yet')}
           sub={online
             ? tr('Tap the download icon on any chapter — or turn on Keep favorites offline under Profile → Settings → Downloads — to read offline. Perfect for flights and commutes.')
             : tr('Nothing is saved on this device, and there is no connection to fetch anything with. Reconnect and download a chapter to read it here.')}
-          cta={/* no cta offline: it points at the library, which is built entirely from the server */
-            online ? { href: '/library', label: tr('Browse library') } : undefined} />
+          cta={online ? { href: '/library', label: tr('Browse library') } : undefined} />
       ) : (
-        // One card per series, side by side on a wide screen (.board), each with its cover. Every chapter is ONE link to
-        // the reader: the browser walk counts them and clicks one by its address offline (e2e/run.mjs).
         <div className="board px-5 pt-4 lg:px-0" data-offline-series-list>
-          {Object.entries(groups).map(([seriesId, chapters]) => {
-            const title = chapters[0].seriesTitle;
+          {groups.map(({ id: seriesId, title, chapters, size: seriesBytes }) => {
+            const reading = offlineContinue(chapters);
+            const expanded = expandedSeries.has(seriesId);
+            const pickedCount = selecting ? chapters.filter(c => picked.has(c.bookId)).length : 0;
+            const listId = `offline-chapters-${seriesId}`;
             return (
               <section key={seriesId} className="card overflow-hidden" data-offline-series={seriesId}>
-                <div className="flex items-center gap-3 p-3">
-                  <OfflineCover key={String(coverOnline)} seriesId={seriesId} bookId={chapters[0].bookId} online={coverOnline} />
-                  <div className="min-w-0 flex-1">
-                    <h2 className="line-clamp-2 font-display text-base font-semibold leading-tight text-fog-100">{title}</h2>
-                    <p className="mt-1 text-2xs text-fog-500">
-                      {chapters.length === 1 ? tr('1 chapter') : tr('{n} chapters', { n: chapters.length })} · {bytes(chapters.reduce((a, c) => a + (c.totalBytes || 0), 0))}
-                    </p>
-                  </div>
-                  <button onClick={() => setAsking({ kind: 'series', seriesId, title, count: chapters.length })}
-                    className="btn-key btn-key-danger w-8 shrink-0 px-0" aria-label={tr('Delete all of {title}', { title })} title={tr('Delete all of {title}', { title })}>
-                    <IcTrash width={14} height={14} />
-                  </button>
-                </div>
-                <ul className="divide-y divide-ink-800/70 border-t border-ink-800/70">
-                  {chapters.map((c) => (
-                    <li key={c.bookId} className="flex items-center gap-2 px-2 py-1.5">
-                      <Link href={`/reader/?book=${c.bookId}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-1.5 py-1.5 transition-colors hover:bg-white/[0.04]">
-                        <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent"><IcPlay width={14} height={14} /></span>
-                        <span className="min-w-0">
-                          <span className="block truncate text-sm text-fog-100">{c.title}</span>
-                          <span className="block text-2xs text-fog-500">{c.pageCount === 1 ? tr('1 page') : tr('{n} pages', { n: c.pageCount })} · {bytes(c.totalBytes)}</span>
+                <div className="flex items-center gap-1 p-2 sm:gap-2">
+                  <h2 className="min-w-0 flex-1">
+                    <button type="button" onClick={() => toggleSeries(seriesId)} aria-expanded={expanded} aria-controls={listId}
+                      aria-label={title} aria-describedby={`${listId}-summary`}
+                      className="flex w-full items-center gap-2 rounded-lg p-1 text-start transition-colors hover:bg-white/[0.04] sm:gap-3">
+                      <OfflineCover key={String(coverOnline)} seriesId={seriesId} bookId={chapters[0].bookId} online={coverOnline} />
+                      <span className="min-w-0 flex-1">
+                        <span className="line-clamp-2 font-display text-base font-semibold leading-tight text-fog-100">{title}</span>
+                        <span id={`${listId}-summary`} className="mt-1 block text-2xs text-fog-500">
+                          {chapters.length === 1 ? tr('1 chapter') : tr('{n} chapters', { n: chapters.length })}
+                          {seriesBytes != null && <> · {bytes(seriesBytes)}</>}
                         </span>
-                      </Link>
-                      <button onClick={() => remove(c.bookId)} className="btn-key w-8 shrink-0 px-0" aria-label={tr('Delete')} title={tr('Delete')}>
-                        <IcTrash width={14} height={14} />
-                      </button>
-                    </li>
-                  ))}
+                      </span>
+                      <IcChevronRight aria-hidden width={16} height={16} className={`shrink-0 text-fog-400 ${expanded ? 'rotate-90' : 'rtl:rotate-180'}`} />
+                    </button>
+                  </h2>
+                  {selecting ? (
+                    <SelectionCheck label={tr('Select {title}', { title })}
+                      checked={pickedCount === chapters.length} partial={pickedCount > 0 && pickedCount < chapters.length}
+                      onChange={() => togglePicked(chapters)} />
+                  ) : (
+                    <button onClick={() => setAsking({ copies: chapters, title })}
+                      className="btn-key btn-key-danger size-11 px-0" aria-label={tr('Delete all of {title}', { title })} title={tr('Delete all of {title}', { title })}>
+                      <IcTrash width={15} height={15} />
+                    </button>
+                  )}
+                </div>
+                {reading && (
+                  <Link href={readerHref(reading.bookId)} data-offline-continue inert={selecting}
+                    aria-label={[title, reading.label, reading.caption].filter(Boolean).join(' · ')}
+                    className="mx-3 mb-3 flex min-h-11 flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg bg-accent-soft px-3 py-2 text-xs text-accent hover:bg-accent/20 inert:opacity-60">
+                    <span className="inline-flex min-w-0 items-center gap-2 font-semibold">
+                      <IcPlay aria-hidden width={14} height={14} className="shrink-0" />
+                      <span className="truncate">{reading.label}</span>
+                    </span>
+                    {reading.caption && <span className="truncate text-fog-400">{reading.caption}</span>}
+                  </Link>
+                )}
+                <ul id={listId} hidden={!expanded} className="divide-y divide-ink-800/70 border-t border-ink-800/70">
+                  {orderOfflineChapters(chapters, ascending).map((c) => {
+                    const progress = offlineProgress(c);
+                    return (
+                      <li key={c.bookId} className="relative flex items-center gap-2 px-2 py-1.5">
+                        <Link href={readerHref(c.bookId)} inert={selecting}
+                          className="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-1.5 py-1.5 transition-colors hover:bg-white/[0.04]">
+                          <span aria-hidden className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent"><IcPlay width={14} height={14} /></span>
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm text-fog-100">{c.title}</span>
+                            <span className="block text-2xs text-fog-500">
+                              {progress ? <span className="text-fog-300">{progress}</span>
+                                : c.pageCount === 1 ? tr('1 page') : tr('{n} pages', { n: c.pageCount })}
+                              {hasSize(c) && <> · {bytes(c.totalBytes)}</>}
+                            </span>
+                          </span>
+                        </Link>
+                        {selecting ? (
+                          <SelectionCheck row checked={picked.has(c.bookId)} label={tr('Select {title}', { title: c.title })}
+                            onChange={() => togglePicked([c])} />
+                        ) : (
+                          <button onClick={() => setAsking({ copies: [c] })} className="btn-key size-11 px-0"
+                            aria-label={tr('Delete')} title={tr('Delete')}>
+                            <IcTrash width={15} height={15} />
+                          </button>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               </section>
             );
@@ -178,18 +303,60 @@ export default function DownloadsPage() {
         </div>
       )}
 
+      {selecting && <>
+        <SelectionRoom />
+        <div ref={toolbarRef} className="fixed inset-x-0 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-40 border-t border-ink-700 bg-ink-950/95 px-2 py-3 backdrop-blur-xl sm:px-4 lg:bottom-0 lg:start-[var(--rail-w)] lg:pb-[max(0.75rem,env(safe-area-inset-bottom))]" data-selection-toolbar>
+          <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-1.5 sm:gap-2">
+            <button className="btn-key h-9 px-2 sm:px-3" onClick={() => togglePicked(items)}>
+              {selected.length === items.length ? tr('Deselect all') : tr('Select all')}
+            </button>
+            {finished.length > 0 && <button className="btn-key h-9 px-2 sm:px-3" onClick={() => setPicked(new Set(finished.map(c => c.bookId)))}>
+              {tr('Select finished')}
+            </button>}
+            <button className="btn-key btn-key-danger ms-auto h-9 px-2 enabled:text-rose-300 sm:px-3" disabled={!selected.length}
+              onClick={() => setAsking({ copies: selected })}>
+              <IcTrash width={14} height={14} className="hidden sm:block" /> {tr('Delete ({n})', { n: selected.length })}
+            </button>
+          </div>
+        </div>
+      </>}
+
       {asking && (
         <ConfirmDialog
-          title={asking.kind === 'all'
-            ? (items.length === 1 ? tr('Delete the downloaded chapter on this device?') : tr('Delete all {n} downloaded chapters on this device?', { n: items.length }))
-            : (asking.count === 1 ? tr('Delete the downloaded chapter of “{title}”?', { title: asking.title }) : tr('Delete all {n} downloaded chapters of “{title}”?', { n: asking.count, title: asking.title }))}
-          body={tr('Only the copies on this device. The chapters stay on the server.')}
-          confirmLabel={tr('Delete')}
+          title={asking.title
+            ? (asking.copies.length === 1 ? tr('Delete the downloaded chapter of “{title}”?', { title: asking.title })
+              : tr('Delete all {n} downloaded chapters of “{title}”?', { n: asking.copies.length, title: asking.title }))
+            : (asking.copies.length === 1 ? tr('Delete the downloaded chapter on this device?')
+              : asking.copies.length === items.length ? tr('Delete all {n} downloaded chapters on this device?', { n: asking.copies.length })
+              : tr('Delete selected chapters?'))}
+          body={tr('Only copies on this device will be deleted. Chapters no longer on the server cannot be downloaded again.')}
+          confirmLabel={asking.copies.length > 1 ? tr('Delete ({n})', { n: asking.copies.length }) : tr('Delete')}
+          busy={removing}
           danger
-          onConfirm={() => { const a = asking; setAsking(null); if (a.kind === 'all') void removeAll(); else void removeSeries(a.seriesId); }}
-          onClose={() => setAsking(null)}
+          onConfirm={() => void remove()}
+          onClose={() => { if (!removing) setAsking(null); }}
         />
       )}
     </div>
+  );
+}
+
+// Match the series page's toolbar clearance, including when translated buttons wrap.
+function SelectionRoom() {
+  const { toolbarHeight } = useLayers();
+  return <div aria-hidden style={{ height: `calc(${toolbarHeight}px + env(safe-area-inset-bottom) + 1rem)` }} />;
+}
+
+function SelectionCheck({ checked, partial = false, label, onChange, row = false }: {
+  checked: boolean; partial?: boolean; label: string; onChange: () => void; row?: boolean;
+}) {
+  return (
+    <label className={`grid size-11 shrink-0 cursor-pointer place-items-center ${row ? 'after:absolute after:inset-0' : ''}`}>
+      <input type="checkbox" className="peer sr-only" aria-label={label} checked={checked}
+        ref={input => { if (input) input.indeterminate = partial; }} onChange={onChange} />
+      <span aria-hidden className="grid size-6 place-items-center rounded-full border border-ink-500 text-black peer-checked:border-accent peer-checked:bg-accent peer-indeterminate:border-accent peer-indeterminate:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-ink-900">
+        {partial ? <span className="h-0.5 w-3 rounded bg-current" /> : checked && <IcCheck width={15} height={15} />}
+      </span>
+    </label>
   );
 }

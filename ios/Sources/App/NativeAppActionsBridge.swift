@@ -44,11 +44,13 @@ final class NativeAppActionsBridge: NSObject, WKScriptMessageHandler {
         publishNavigationLayout()
     }
 
-    func documentDidFinish() {
+    // The caller can await validation of a queued acknowledgement before moving on.
+    @discardableResult
+    func documentDidFinish() -> Task<Void, Never>? {
         publishNavigationLayout()
-        guard let ready = pendingControlsReady, let webView, !webView.isLoading else { return }
+        guard let ready = pendingControlsReady, let webView, !webView.isLoading else { return nil }
         pendingControlsReady = nil
-        receive(ready, from: webView)
+        return receive(ready, from: webView)
     }
 
     private func publishNavigationLayout() {
@@ -102,11 +104,12 @@ final class NativeAppActionsBridge: NSObject, WKScriptMessageHandler {
         receive(value, from: webView)
     }
 
-    private func receive(_ value: Message, from webView: WKWebView) {
+    @discardableResult
+    private func receive(_ value: Message, from webView: WKWebView) -> Task<Void, Never> {
         let epoch = self.epoch
         let request = UUID()
         pending = request
-        Task { [weak self, weak webView] in
+        return Task { [weak self, weak webView] in
             guard let self, let webView else { return }
             // Queued messages from a retired main document can have the same origin.
             let current = try? await webView.callAsyncJavaScript(

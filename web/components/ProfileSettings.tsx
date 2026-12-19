@@ -1,5 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { removalPolicy, setRemovalPolicy, type Retention } from '@/lib/offlineManagement';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '@/lib/api';
@@ -528,6 +529,8 @@ function DownloadsSection({ usage }: { usage: { usage: number; quota: number } }
   const { user, setSettings } = useAuth();
   const toast = useToast();
   const [persisted, setPersisted] = useState(false);
+  const [retention, setRetention] = useState<Retention>('off');
+  useEffect(() => { setRetention(user ? removalPolicy(user.id).retention : 'off'); }, [user?.id]);
   useEffect(() => { navigator.storage?.persisted?.().then(setPersisted).catch(() => {}); }, []);
 
   const so = (user?.settings?.smartOffline ?? {}) as { enabled?: boolean; perSeries?: number };
@@ -553,6 +556,12 @@ function DownloadsSection({ usage }: { usage: { usage: number; quota: number } }
         <SegmentedRow<PerSeries> label={tr('Per series')} value={String(so.perSeries || 3) as PerSeries}
           options={PER_SERIES.map((n) => ({ value: n, label: n }))} onChange={(n) => set({ perSeries: Number(n) })} />
       )}
+      {user && <SelectRow<Retention> id="remove-finished" label={tr('Remove finished chapters')} device
+        help={tr('Applies to chapters you finish from now on. Copies are removed after you leave the reader and progress syncs, if the server still has them.')}
+        value={retention} options={[
+          { value: 'off', label: tr('Never') }, { value: 'leave', label: tr('After reading') },
+          { value: 'day', label: tr('After 24 hours') }, { value: 'week', label: tr('After 7 days') },
+        ]} onChange={value => { setRemovalPolicy(user.id, value); setRetention(value); }} />}
       <RowBlock id="storage">
         <Row label={tr('Storage used')}
           help={persisted ? tr('Protected from eviction') : tr('Tap to ask the browser to protect your downloads from eviction.')}>

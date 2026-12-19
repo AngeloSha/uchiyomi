@@ -73,6 +73,7 @@ export const PROFILE_SETTINGS: SettingsIndex = {
       help: 'Choose a server saved on this device.' },
     { id: 'downloads', cat: 'device', label: 'Offline downloads', when: ['web'], keywords: ['offline', 'downloaded chapters'] },
     { id: 'keep-offline', cat: 'device', label: 'Keep favorites offline', when: ['web'], keywords: ['auto download', 'offline', 'favourites'] },
+    { id: 'remove-finished', cat: 'device', label: 'Remove finished chapters', when: ['web'], keywords: ['delete', 'read', 'offline', 'storage'] },
     { id: 'storage', cat: 'device', label: 'Storage used', when: ['web'], keywords: ['space', 'quota', 'eviction', 'protect downloads', 'persist'] },
     { id: 'chapter-alerts', cat: 'device', label: 'New-chapter alerts', when: ['web'], keywords: ['push', 'notifications', 'alerts', 'comments', 'replies'] },
     { id: 'install', cat: 'device', label: 'Install Uchiyomi', when: ['web'], keywords: ['install app', 'pwa', 'home screen', 'add to home screen'] },

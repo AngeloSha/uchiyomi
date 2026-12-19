@@ -3,7 +3,7 @@ import { junkPagesFor } from '../lib/junkPages';
 import { storedJoins } from '../lib/spreadMeasure';
 import { marksFor } from '../lib/spreadMarks';
 import { z } from 'zod';
-import { q } from '../lib/db';
+import { one, q } from '../lib/db';
 import { content } from '../lib/backend';
 import { viewCtxFor, type ViewCtx, hideAdult } from '../lib/visibility';
 import { authenticate, userIdOf, roleOf } from '../lib/auth';
@@ -40,8 +40,13 @@ export default async function downloadRoutes(app: FastifyInstance) {
     // Gone, not missing: the row is a tombstone (lib/chapterCleanup.ts) and there are no pages to fetch.
     // 410 rather than an empty manifest, so the client can say why instead of saving a zero-page chapter.
     if (book.pruned) return reply.code(410).send({ error: 'pruned', message: 'This chapter\'s file was deleted from the server; there are no pages to download.' });
-    const [pages, series] = await Promise.all([
+    const [pages, readProgress, series] = await Promise.all([
       content.bookPages(vc(req), id),
+      // A backend book can carry a shared Komga account's progress. Only copy this viewer's own row.
+      one<{ page: number; completed: boolean; lastModified: Date }>(
+        'SELECT page, completed, updated_at AS "lastModified" FROM read_progress WHERE user_id = $1 AND book_id = $2',
+        [userIdOf(req), id],
+      ),
       book.seriesId ? content.series(vc(req), book.seriesId).catch(() => null) : Promise.resolve(null),
     ]);
     const readingDirection = series?.metadata?.readingDirection ?? 'WEBTOON';
@@ -87,6 +92,8 @@ export default async function downloadRoutes(app: FastifyInstance) {
       seriesTitle: book.seriesTitle ?? series?.metadata?.title ?? '',
       title: book.metadata?.title ?? book.name,
       number: book.metadata?.number ?? book.number,
+      numberSort: book.metadata?.numberSort,
+      readProgress: readProgress ?? undefined,
       pageCount: mapped.length,
       readingDirection,
       mediaType: book.media?.mediaType ?? null,

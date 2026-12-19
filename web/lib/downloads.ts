@@ -2,6 +2,7 @@
 import { openDB, IDBPDatabase } from 'idb';
 import { usesNativeCache } from './native';
 import { api, apiResponse, ApiError, getCurrentUser } from './api';
+import { orderOfflineChapters } from './offlineReading';
 import { DownloadManifest } from './types';
 import { deviceId } from './device';
 
@@ -31,9 +32,12 @@ export interface OfflineChapter {
   seriesTitle: string;
   title: string;
   number: string;
+  numberSort?: number;
   pageCount: number;
   readingDirection?: string;
   totalBytes: number;
+  /** Older records copied the server's estimate, which can omit some or all page sizes. */
+  sizeMeasured?: true;
   savedAt: number;
   /**
    * Where this reader last was in this chapter, and when.
@@ -194,6 +198,9 @@ export function peekDownloadedSeriesIds(): Set<string> | null {
 export function invalidateDownloadedSeries(): void {
   seriesIdCache = null;
   if (seriesIdRead) { stale.add(seriesIdRead); seriesIdRead = null; }
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new Event('uchiyomi-offline-chapters-changed'));
+  }
 }
 
 export async function listDownloads(expectedOwnerId?:string|null): Promise<OfflineChapter[]> {
@@ -207,6 +214,86 @@ export async function listDownloads(expectedOwnerId?:string|null): Promise<Offli
   } catch { return []; }
 }
 
+/** Only the Offline page needs the sizes. Show its chapter links immediately while measuring older copies. */
+export async function listDownloadsWithSizes(owner: string, onListed?: (items: OfflineChapter[]) => void, signal?: AbortSignal): Promise<OfflineChapter[]> {
+  const items = await listDownloads(owner);
+  if (!sameActor(owner) || signal?.aborted) return [];
+  if (items.every(c => c.sizeMeasured)) return items;
+  onListed?.(items);
+
+  const result: OfflineChapter[] = [];
+  for (const chapter of items) {
+    if (!sameActor(owner) || signal?.aborted) return [];
+    if (chapter.sizeMeasured) result.push(chapter);
+    else {
+      try {
+        const measured = await measureSavedChapter(owner, chapter.bookId, signal);
+        if (measured) result.push(measured);
+      } catch {
+        // A storage error must not take away the link to a saved chapter.
+        result.push(chapter);
+      }
+    }
+  }
+  return sameActor(owner) && !signal?.aborted ? result : [];
+}
+
+async function measureSavedChapter(owner: string, bookId: string, signal?: AbortSignal): Promise<OfflineChapter | undefined> {
+  const d = await db();
+  assertActor(owner);
+  signal?.throwIfAborted();
+  // Read the current copy and update only its metadata in one transaction. A concurrent delete,
+  // re-download or reading-position change cannot be overwritten by an older list snapshot.
+  const tx = d.transaction(['chapters', 'pages'], 'readwrite');
+  let measured: OfflineChapter | undefined;
+  try {
+    const chapters = tx.objectStore('chapters');
+    const chapter: OfflineChapter | undefined = await chapters.get(chapterKey(bookId, owner));
+    if (chapter && !chapter.sizeMeasured) {
+      let totalBytes = 0;
+      const pages = tx.objectStore('pages');
+      for (const page of chapter.pages) {
+        assertActor(owner);
+        signal?.throwIfAborted();
+        const blob: Blob | undefined = await pages.get(pageKey(bookId, page.number, owner));
+        totalBytes += blob?.size ?? 0;
+      }
+      assertActor(owner);
+      signal?.throwIfAborted();
+      measured = { ...chapter, totalBytes, sizeMeasured: true };
+      await chapters.put(measured);
+    }
+    assertActor(owner);
+    signal?.throwIfAborted();
+    await tx.done;
+    return measured ?? chapter;
+  } catch (error) {
+    try { tx.abort(); } catch { /* already finished */ }
+    await tx.done.catch(() => {});
+    // At quota, the size we just read is still usable even if it could not be cached.
+    if (measured && sameActor(owner) && !signal?.aborted) return measured;
+    throw error;
+  }
+}
+
+// Keep progress, page corrections and size measurements from overwriting one another across tabs.
+async function updateChapter(owner: string, bookId: string, change: (current: OfflineChapter) => OfflineChapter | undefined) {
+  const d = await db();
+  assertActor(owner);
+  const tx = d.transaction('chapters', 'readwrite');
+  try {
+    const current: OfflineChapter | undefined = await tx.store.get(chapterKey(bookId, owner));
+    assertActor(owner);
+    const next = current && change(current);
+    if (next) { await tx.store.put(next); assertActor(owner); }
+    await tx.done;
+  } catch (error) {
+    try { tx.abort(); } catch { /* already finished */ }
+    await tx.done.catch(() => {});
+    throw error;
+  }
+}
+
 /**
  * Remember where the reader is in a downloaded chapter.
  *
@@ -217,14 +304,11 @@ export async function listDownloads(expectedOwnerId?:string|null): Promise<Offli
 export async function noteOfflineProgress(bookId: string, page: number, completed: boolean,expectedOwnerId?:string|null): Promise<void> {
   const actor=actorOf(expectedOwnerId);if(!sameActor(actor))return;
   try {
-    const d = await db();
-    const key = chapterKey(bookId,actor);
-    const rec = (await d.get('chapters', key)) as OfflineChapter | undefined;
-    if (!rec || !sameActor(actor)) return;
-    // A late write must not rewind a newer one. Progress pings are debounced and can land out of order.
     const at = Date.now();
-    if (rec.lastPageAt != null && at < rec.lastPageAt) return;
-    await d.put('chapters', { ...rec, lastPage: page, lastPageAt: at, lastCompleted: completed });
+    await updateChapter(actor, bookId, rec => {
+      if (rec.lastPageAt != null && at < rec.lastPageAt) return;
+      return { ...rec, lastPage: page, lastPageAt: at, lastCompleted: completed };
+    });
   } catch { /* a convenience, never a blocker */ }
 }
 
@@ -241,14 +325,9 @@ export async function noteOfflineProgress(bookId: string, page: number, complete
 export async function setOfflinePageJunk(bookId: string, pageNumber: number, junk: boolean,expectedOwnerId?:string|null): Promise<void> {
   const actor=actorOf(expectedOwnerId);if(!sameActor(actor))return;
   try {
-    const d = await db();
-    const key = chapterKey(bookId,actor);
-    const rec = (await d.get('chapters', key)) as OfflineChapter | undefined;
-    if (!rec || !sameActor(actor)) return;   // not downloaded: the server copy is the only one, and it is already updated
-    await d.put('chapters', {
-      ...rec,
-      pages: rec.pages.map((p) => (p.number === pageNumber ? { ...p, junk } : p)),
-    });
+    await updateChapter(actor, bookId, rec => ({
+      ...rec, pages: rec.pages.map(p => p.number === pageNumber ? { ...p, junk } : p),
+    }));
   } catch { /* the server still has the decision; this is the local mirror */ }
 }
 
@@ -260,11 +339,9 @@ export async function setOfflinePageJunk(bookId: string, pageNumber: number, jun
 export async function setOfflineSpreadMarks(bookId: string, marks: ReadonlyMap<number, 'join' | 'split'>,expectedOwnerId?:string|null): Promise<void> {
   const actor=actorOf(expectedOwnerId);if(!sameActor(actor))return;
   try {
-    const d = await db();
-    const key = chapterKey(bookId,actor);
-    const rec = (await d.get('chapters', key)) as OfflineChapter | undefined;
-    if (!rec || !sameActor(actor)) return;
-    await d.put('chapters', { ...rec, pages: rec.pages.map((p) => ({ ...p, mark: marks.get(p.number) })) });
+    await updateChapter(actor, bookId, rec => ({
+      ...rec, pages: rec.pages.map(p => ({ ...p, mark: marks.get(p.number) })),
+    }));
   } catch { /* the server still has them; this is the local mirror */ }
 }
 
@@ -277,9 +354,7 @@ export async function setOfflineSpreadMarks(bookId: string, marks: ReadonlyMap<n
 export async function listSeriesDownloads(seriesId: string,expectedOwnerId?:string|null): Promise<OfflineChapter[]> {
   const actor=actorOf(expectedOwnerId),all = await listDownloads(actor);
   if(!sameActor(actor))return [];
-  return all
-    .filter((c) => c.seriesId === seriesId)
-    .sort((a, b) => (parseFloat(a.number) || 0) - (parseFloat(b.number) || 0) || a.savedAt - b.savedAt);
+  return orderOfflineChapters(all.filter((c) => c.seriesId === seriesId));
 }
 
 export async function getOfflineChapter(bookId: string,expectedOwnerId?:string|null): Promise<OfflineChapter | undefined> {
@@ -311,6 +386,7 @@ export async function downloadChapter(
 }
 async function saveChapter(bookId:string,actor:string,onProgress?: (done:number,total:number)=>void):Promise<OfflineChapter>{
   const d=await db();assertActor(actor);
+  const requestedAt = Date.now();
   const manifest = await api<DownloadManifest>(`/api/books/${bookId}/download-manifest`,{expectedOwnerId:actor});
   assertActor(actor);
   const dev = deviceId();
@@ -321,6 +397,7 @@ async function saveChapter(bookId:string,actor:string,onProgress?: (done:number,
 
   assertActor(actor);
   let done = 0;
+  let received = 0;
   const attempt=crypto.randomUUID();
   const staged=(number:number)=>`${actor}:${bookId}:pending:${attempt}:${number}`;
   const cleanup=async()=>{for(let n=0;n<done;n++)await d.delete('pages',staged(manifest.pages[n].number)).catch(()=>{});};
@@ -331,6 +408,7 @@ async function saveChapter(bookId:string,actor:string,onProgress?: (done:number,
       const blob = await res.blob();
       assertActor(actor);
       await d.put('pages', blob, staged(p.number));
+      received += blob.size;
       done++;
       assertActor(actor);
       onProgress?.(done, manifest.pages.length);
@@ -354,9 +432,11 @@ async function saveChapter(bookId:string,actor:string,onProgress?: (done:number,
     seriesTitle: manifest.seriesTitle,
     title: manifest.title,
     number: manifest.number,
+    numberSort: manifest.numberSort,
     pageCount: manifest.pageCount,
     readingDirection: manifest.readingDirection,
-    totalBytes: manifest.totalBytes,
+    totalBytes: received,
+    sizeMeasured: true,
     savedAt: Date.now(),
     // ⚠️ `missing` is copied beside `junk` or the offline reader loses it: this record is what the reader
     // consults BEFORE the server for a downloaded chapter, so a flag that only lives in the manifest is a
@@ -377,34 +457,92 @@ async function saveChapter(bookId:string,actor:string,onProgress?: (done:number,
         await tx.objectStore('pages').put(blob,pageKey(bookId,p.number,actor));
         await tx.objectStore('pages').delete(staged(p.number));
       }
-      assertActor(actor);await tx.objectStore('chapters').put(meta);await tx.done;
+      // Check the previous copy inside the publish transaction. It may have been read while the
+      // transfer was in flight. Downloading a chapter must never count as reading it again.
+      const chapters = tx.objectStore('chapters');
+      const current: OfflineChapter | undefined = await chapters.get(meta.key);
+      assertActor(actor);
+      const progress = manifest.readProgress;
+      // Even with a fast server clock, imported progress always predates this save.
+      // A chapter already read elsewhere must never qualify for cleanup just by downloading it.
+      const at = Math.min(Date.parse(progress?.lastModified ?? ''), requestedAt - 1);
+      if (progress && Number.isFinite(at) && at > (current?.lastPageAt ?? -Infinity)) {
+        meta.lastPage = progress.page;
+        meta.lastPageAt = at;
+        meta.lastCompleted = progress.completed;
+      } else if (current) {
+        meta.lastPage = current.lastPage;
+        meta.lastPageAt = current.lastPageAt;
+        meta.lastCompleted = current.lastCompleted;
+      }
+      await chapters.put(meta);
+      assertActor(actor);
+      await tx.done;
     }catch(error){try{tx.abort();}catch{}await tx.done.catch(()=>{});throw error;}
   }catch(error){await cleanup();throw error;}
   invalidateDownloadedSeries();
   assertActor(actor);
   await api('/api/downloads', {
     expectedOwnerId:actor,
-    json: { bookId, seriesId: manifest.seriesId, deviceId: dev, status: 'complete', pageCount: manifest.pageCount, bytes: manifest.totalBytes },
+    json: { bookId, seriesId: manifest.seriesId, deviceId: dev, status: 'complete', pageCount: manifest.pageCount, bytes: meta.totalBytes },
   }).catch(() => {});
   assertActor(actor);
   return meta;
 }
 
-export async function deleteDownload(bookId: string,expectedOwnerId?:string|null): Promise<void> {
-  const actor=actorOf(expectedOwnerId);assertActor(actor);
+export async function deleteDownload(bookId: string, expectedOwnerId?: string | null): Promise<void> {
+  const actor = actorOf(expectedOwnerId);
+  assertActor(actor);
+  if (await removeCopy(bookId, actor)) invalidateDownloadedSeries();
+}
+
+// The confirmation or server check can outlive a re-download or a new reading
+// session. Recheck the snapshot in the transaction that owns the page bytes.
+async function removeCopy(bookId: string, actor: string, snapshot?: OfflineChapter, automatic?: AbortSignal): Promise<boolean> {
   const d = await db();
   assertActor(actor);
-  // One transaction: switching or closing the document halfway through must not leave completed
-  // metadata pointing at already deleted pages. The same lock also excludes a concurrent save commit.
-  const tx=d.transaction(['chapters','pages'],'readwrite');
-  try{
-    const meta=(await tx.objectStore('chapters').get(chapterKey(bookId,actor))) as OfflineChapter|undefined;
+  const tx = d.transaction(automatic ? ['chapters', 'pages', 'outbox'] : ['chapters', 'pages'], 'readwrite');
+  try {
+    const meta = await tx.objectStore('chapters').get(chapterKey(bookId, actor)) as OfflineChapter | undefined;
     assertActor(actor);
-    if(meta)for(const p of meta.pages){await tx.objectStore('pages').delete(pageKey(bookId,p.number,actor));assertActor(actor);}
-    await tx.objectStore('chapters').delete(chapterKey(bookId,actor));assertActor(actor);await tx.done;
-  }catch(error){try{tx.abort();}catch{}await tx.done.catch(()=>{});throw error;}
-  invalidateDownloadedSeries();
-  api(`/api/downloads/${bookId}?deviceId=${deviceId()}`, { method: 'DELETE',expectedOwnerId:actor }).catch(() => {});
+    if (!meta || (snapshot && (snapshot.userId !== actor || meta.savedAt !== snapshot.savedAt))) return false;
+    if (automatic) {
+      if (!meta.lastCompleted || meta.lastPageAt !== snapshot?.lastPageAt) return false;
+      const pending = await tx.objectStore('outbox').getAll();
+      if (pending.some(event => event.userId === actor && event.bookId === bookId)) return false;
+    }
+    assertActor(actor);
+    automatic?.throwIfAborted();
+    for (const page of meta.pages) {
+      await tx.objectStore('pages').delete(pageKey(bookId, page.number, actor));
+      assertActor(actor);
+      automatic?.throwIfAborted();
+    }
+    await tx.objectStore('chapters').delete(chapterKey(bookId, actor));
+    assertActor(actor);
+    automatic?.throwIfAborted();
+    await tx.done;
+  } catch (error) {
+    try { tx.abort(); } catch { /* transaction already closed */ }
+    await tx.done.catch(() => {});
+    throw error;
+  }
+  api(`/api/downloads/${bookId}?deviceId=${deviceId()}`, { method: 'DELETE', expectedOwnerId: actor }).catch(() => {});
+  return true;
+}
+
+export async function removeSavedCopies(owner: string, copies: readonly OfflineChapter[], automatic?: AbortSignal) {
+  let count = 0;
+  try {
+    for (const copy of copies) {
+      assertActor(owner);
+      automatic?.throwIfAborted();
+      if (await removeCopy(copy.bookId, owner, copy, automatic)) count++;
+    }
+    return count;
+  } finally {
+    if (count) invalidateDownloadedSeries();
+  }
 }
 
 /** Remove every offline chapter of one series. Returns how many were deleted. */
@@ -412,16 +550,14 @@ export async function deleteSeriesDownloads(seriesId: string,expectedOwnerId?:st
   const actor=actorOf(expectedOwnerId);assertActor(actor);
   const all = await listDownloads(actor);assertActor(actor);
   const mine = all.filter((c) => c.seriesId === seriesId);
-  for (const c of mine) await deleteDownload(c.bookId,actor);
-  return mine.length;
+  return removeSavedCopies(actor, mine);
 }
 
 /** Remove all offline chapters on this device. Returns how many were deleted. */
 export async function clearAllDownloads(expectedOwnerId?:string|null): Promise<number> {
   const actor=actorOf(expectedOwnerId);assertActor(actor);
   const all = await listDownloads(actor);assertActor(actor);
-  for (const c of all) await deleteDownload(c.bookId,actor);
-  return all.length;
+  return removeSavedCopies(actor, all);
 }
 
 export async function storageEstimate(): Promise<{ usage: number; quota: number }> {
