@@ -2,7 +2,7 @@
 // the lib_* tables. enrichSeries/booksForUser in catalog.ts then add per-user state exactly as before.
 import { q, one } from './db';
 import { cbzPageDims, DL_ROOT, LIBRARY_ROOT, pagesInNameOrder, persistScan } from './library';
-import { ViewCtx, Params, visible, browsable, ADULT_RATING } from './visibility';
+import { ViewCtx, Params, visible, browsable, ADULT_RATING, adultFilter } from './visibility';
 import { cleanDescription } from './htmlText';
 import { effectiveLang } from './seriesLang';
 import { noticeBook, noticeShown, visibleBookCount } from './noticeChapters';
@@ -587,7 +587,16 @@ export const owned = {
     // `adult` rides along rather than being filtered out here: the web app needs to know an 18+ library
     // EXISTS in order to offer the button that reveals it, and it hides those tabs itself while the filter
     // is on. What must not leak is the CONTENT, and that is `browsable()`'s job, not this list's.
-    return allowed.map((r) => ({ id: r.id, name: r.name, adult: (r.age_rating ?? 0) >= ADULT_RATING }));
+    // A library ticked in the 18+ filter (#535) is 18+ to the switch, so its tab hides with the rated ones' and its
+    // existence offers the reveal. Not to an account limited below 18: it is never offered the reveal
+    // (adultFilterConfigured), and `adult` is what the web app's Show 18+ button renders from -- the tab stays, open as
+    // ever, as a library of series that each carry an 18+ genre would. Read from the cached lists, whatever this
+    // request hides, as the rating is. Reintroduce by marking rated libraries alone: "a ticked library hides only its
+    // own series" in adultFilter.int.test.ts finds the library unmarked.
+    const ticked = ctx.maxAgeRating !== null && ctx.maxAgeRating < ADULT_RATING
+      ? new Set<string>()
+      : new Set((await adultFilter().catch(() => null))?.libraries ?? []);
+    return allowed.map((r) => ({ id: r.id, name: r.name, adult: (r.age_rating ?? 0) >= ADULT_RATING || ticked.has(r.id) }));
   },
 
   /**

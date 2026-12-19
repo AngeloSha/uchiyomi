@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ja",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4867
+    "strings": 4870
   },
   "1 check found something": "1 件のチェックで問題を検出",
   "1 member": "メンバー 1 人",
@@ -4870,5 +4870,8 @@
   "Every language is switched off and new extensions leave it off. Then switch on the languages you read. Series stay readable, but stop updating until their language is shown again.": "すべての言語がオフになり、新しい拡張機能でもオフのままになります。そのあと、読む言語をオンにしてください。シリーズは読めますが、その言語を再表示するまで更新されません。",
   "Hid every language — {n} sources off": "すべての言語を非表示にしました — {n} 件のソースをオフ",
   "Could not hide every language": "すべての言語を非表示にできませんでした",
-  "Hid every language — 1 source off": "すべての言語を非表示にしました — 1 件のソースをオフ"
+  "Hid every language — 1 source off": "すべての言語を非表示にしました — 1 件のソースをオフ",
+  "A lit genre counts in every library. Pick libraries under it to count it only there, so a tag an 18+ library uses does not hide the same tag everywhere else.": "オンにしたジャンルはすべてのライブラリで有効です。下でライブラリを選ぶとそのライブラリだけで有効になり、18禁ライブラリが使うタグのせいで他の場所の同じタグまで隠れることがなくなります。",
+  "Libraries to keep off the shelf while “Show 18+” is off: every series in a lit library is treated as 18+. Unlike rating a library 18+, this does not stop accounts limited below 18 from opening them.": "「18禁を表示」がオフの間、本棚に出さないライブラリです。オンにしたライブラリのシリーズはすべて18禁として扱われます。ライブラリを18禁に指定するのとは違い、18 歳未満に制限されたアカウントも開くことはできます。",
+  "Already rated 18+: {names}. Those are hidden while “Show 18+” is off and closed to accounts limited below 18, lit or not.": "すでに18禁に指定済み: {names}。これらはオンかどうかにかかわらず、「18禁を表示」がオフの間は隠れ、18 歳未満に制限されたアカウントは開けません。"
 }

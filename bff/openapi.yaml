@@ -2050,6 +2050,10 @@ paths:
         - library
       summary: The libraries the caller may see; adult:true marks an 18+ one the client can reveal.
       operationId: getApiLibraries
+      description: >-
+        `adult` is true for a library rated 18+ and, since #535, for one ticked in the 18+ filter (adultLibraries on
+        PATCH /api/admin/settings) -- except, for a ticked one, to an account whose age limit is below 18, which is
+        never offered the reveal. A ticked library is never refused: the tick is surfacing only.
       security:
         - bearer: []
       responses:
@@ -2064,8 +2068,8 @@ paths:
       summary: Whether the 18+ filter names any genre or source, so a client can offer the reveal without an 18+ library.
       operationId: getApiAdultFilter
       description: >-
-        `configured` is true when Admin → Settings → 18+ filter lists at least one genre or source
-        (adult_genres / adult_sources), i.e. when "Show 18+" would reveal something even on an install with
+        `configured` is true when Admin → Settings → 18+ filter lists at least one genre, source or (since #535)
+        library (adult_genres / adult_sources / adult_libraries), i.e. when "Show 18+" would reveal something even on an install with
         no library rated 18+. Only the flag is returned, never the lists. Always false for an account whose
         age limit is below 18, which is never offered the reveal. Does not depend on `adult`. `hiding` is the
         server's own switch (adultHiding on PATCH /api/admin/settings): false when this server hides nothing, so
@@ -8957,6 +8961,20 @@ paths:
                   adult_hiding:
                     type: boolean
                     description: Whether this server hides 18+ until someone shows it. See adultHiding on PATCH.
+                  adult_libraries:
+                    type: array
+                    items:
+                      type: string
+                    description: Library ids ticked in the 18+ filter (#535). See adultLibraries on PATCH.
+                  adult_genre_scopes:
+                    type: object
+                    additionalProperties:
+                      type: array
+                      items:
+                        type: string
+                    description: >-
+                      The 18+ filter's genres narrowed to some libraries (#535), genre to library ids; a genre on
+                      adult_genres with no entry counts in every library. See adultGenreLibraries on PATCH.
                   source_prefs:
                     $ref: "#/components/schemas/SourceOrder"
                   group_upgrade:
@@ -9175,6 +9193,36 @@ paths:
                     type: string
                     minLength: 1
                     maxLength: 120
+                adultLibraries:
+                  description: >-
+                    Since #535: libraries whose every series the "Show 18+" switch treats as 18+, replaced whole --
+                    left out of every listing while a request does not carry adult=1, as a library rated 18+ is, and
+                    marked adult on GET /api/libraries. Surfacing only, unlike a library's age rating: an account
+                    whose age limit is below 18 may still open every series in it, and by-id routes, links, downloads
+                    and progress are unaffected. A series' adultExempt lets it through. Ids are checked by shape, not
+                    against the libraries that exist; deleting a library takes it off. Empty by default.
+                  type: array
+                  maxItems: 200
+                  items:
+                    type: string
+                    minLength: 1
+                    maxLength: 120
+                adultGenreLibraries:
+                  description: >-
+                    Since #535: an adultGenres entry narrowed to some libraries, as genre to library ids, replaced
+                    whole. The genre then hides only series in those libraries, and marks no Discover result or
+                    AniList entry (which are in no library); a genre with no entry, or an empty list, counts in every
+                    library, which is what every genre meant before, so a stored list behaves identically. Matched
+                    trimmed and case-blind, as adultGenres. Surfacing only. Empty by default.
+                  type: object
+                  maxProperties: 500
+                  additionalProperties:
+                    type: array
+                    maxItems: 200
+                    items:
+                      type: string
+                      minLength: 1
+                      maxLength: 120
                 adultHiding:
                   type: boolean
                   description: >-
