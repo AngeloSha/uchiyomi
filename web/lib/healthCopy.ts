@@ -486,6 +486,8 @@ export function kindLabel(kind: string, target?: RunTarget | null): string {
     : kind === 'retry' ? tr(KIND_KEYS[3])
     // v0.55.0: Health's Fix everything, kept with the repair's runs -- its name, never its key's "Fix everything".
     : kind === 'autofix' ? tr('Fixing everything')
+    // #530: a series page's "Replace with preferred copies", named as a noun like the others.
+    : kind === 'preferred_copies' ? tr('Preferred-copy replacement')
     : ONE_STEP[kind] ? ONE_STEP[kind]()
     : (/^steps:([a-z+]+)/.exec(kind)?.[1] ?? '').split('+')
       .sort((a, b) => REPAIR_STEP_KEYS.indexOf(a as any) - REPAIR_STEP_KEYS.indexOf(b as any))

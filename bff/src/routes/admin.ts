@@ -33,7 +33,7 @@ import { runChapterCleanup, cleanupSettings, dueCountCached, tombstoneBooks } fr
 import { runVerify, verifyState } from '../lib/verifyFiles';
 import { matchCheckState, runMatchCheck } from '../lib/matchCheck';
 import { startRescan, rescanState } from '../lib/rescan';
-import { runRepair, repairState, repairLiveSnapshot, REPAIR_HOURS, REPAIR_LIMITS, REPAIR_STEPS, REPAIR_SHORT_MAX, REPAIR_GAPS_MAX, type RepairSkip, type RepairStep } from '../lib/repair';
+import { runRepair, repairState, repairLiveSnapshot, preferredCopiesPlan, REPAIR_HOURS, REPAIR_LIMITS, REPAIR_STEPS, REPAIR_SHORT_MAX, REPAIR_GAPS_MAX, type RepairSkip, type RepairStep } from '../lib/repair';
 import { listRunRecords, runDigest, type RunTarget } from '../lib/repairRuns';
 import { worstCase } from '../lib/repairEstimate';
 import { authenticate, requireAdmin, userIdOf, roleOf, revokeAllSessions, revokeRefreshTokenById, passwordError } from '../lib/auth';
@@ -2362,6 +2362,42 @@ export default async function adminRoutes(app: FastifyInstance) {
   app.get('/api/admin/series/:id/check', async (req) => {
     const { id } = req.params as { id: string };
     return seriesChecks.get(id) ?? { running: false };
+  });
+
+  /**
+   * #530 "Replace with preferred copies": chapters of this series whose file has no group, replaced by a preferred
+   * group's copy from another source (lib/repair.ts stepPreferredCopies, which says which files and why). The GET is
+   * the dry run the page asks first -- how many chapters a press would try, from the stored listing, asking no
+   * source -- and the POST starts the press as a repair run scoped to this series, answered with the run's id, which
+   * the page follows on GET /api/admin/tasks/repair/status exactly as a Health press is followed. Refusals are 200s
+   * with `ok: false`, as the Run now route answers them: `busy` (another repair), `sweep_running`, `paused` (the
+   * series' updates are off), `nothing` (the dry run found no chapter), `unranked` (no group is preferred).
+   */
+  app.get('/api/admin/series/:id/preferred-copies', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const row = await getSeriesRow(id);
+    if (!row || row.deleted_at || row.merged_into) return reply.code(404).send({ error: 'not_found' });
+    return preferredCopiesPlan(id);
+  });
+
+  app.post('/api/admin/series/:id/preferred-copies', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const row = await getSeriesRow(id);
+    if (!row || row.deleted_at || row.merged_into) return reply.code(404).send({ error: 'not_found' });
+    if (jobBusy(row.folder)) return reply.code(409).send({ error: 'busy', message: 'Another task is changing that series.' });
+    const plan = await preferredCopiesPlan(id);
+    if (!plan.ranked) return { ok: false, error: 'unranked' };
+    if (plan.paused) return { ok: false, error: 'paused' };
+    if (!plan.chapters) return { ok: false, error: 'nothing' };
+    // ⚠️ Never beside a sweep, for the Run now route's reason (both download into the same folders); said apart from
+    // `busy` so the page can say the sweep is what is in the way.
+    if (runtime.updating) { wantQuiet(); return { ok: false, error: 'sweep_running' }; }
+    // `userId` always: a pressed run, which is what lets it ignore the nightly's switches (lib/repair.ts RepairOpts).
+    const run = runRepair(app.log, { only: ['groups'], seriesId: id, preferredCopies: true, userId: userIdOf(req) ?? null });
+    if (!run) return { ok: false, error: 'busy' };
+    run.catch(() => {}); // runRepair logs it; this only stops an unhandled rejection
+    // Reintroduce by dropping `run`: "the happy path" in preferredCopies.int.test.ts has no run to wait for.
+    return { ok: true, started: true, run: repairState.live?.id, chapters: Math.min(plan.chapters, plan.max) };
   });
 
   // ---- library management: hide, restore, merge ----

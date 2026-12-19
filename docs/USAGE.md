@@ -912,6 +912,32 @@ one-page "chapter removed" notice from the right group does not win), never one 
 never a chapter someone picked a version for by hand (*Replace…*, or a pick in the versions list), ten a
 night, and a chapter whose swap failed is left for a week. Reading progress and bookmarks stay.
 
+The nightly upgrade never touches a chapter whose file has **no group**: that file could already be the preferred
+group's copy, and treating "no group" as worse would download your whole library again.
+
+**Replace with preferred copies** ([#530](https://github.com/AngeloSha/uchiyomi/issues/530)) handles that case, for
+one series, when you ask. Some sources never name a group, so everything you downloaded from them has none, and the
+chapter list shows *2 versions* on each chapter once you follow a source that has your group. Open **Sources &
+translations** on the series page (admins only, and only once a group is ranked there or on the server). The key sits
+under **Translated by**. When you press it, it first counts and asks: *12 chapters with no group have a copy from a
+group you prefer on another source.*, with their numbers. Nothing changes until you press **Replace**. A chapter
+counts only when all three are true:
+
+- the chapter's own source lists it with no group either. If that source names a group, or no longer lists the
+  chapter, the file may well be your group's copy, and it stays;
+- the replacement comes from a *different* source the series follows, never a second post on the same site;
+- its group is one you **Prefer** (ranked, not blocked). A named group you have not ranked is no better than no name.
+
+Everything else works as in the nightly upgrade. Only files Uchiyomi downloaded are replaced. A chapter picked by
+hand, hidden or missing pages is never touched, and neither is a series whose updates are paused. The chapter list
+is checked again first. A copy with fewer pages than your file is never taken, and neither is one that arrives
+incomplete. A chapter whose attempt fails waits a week, and the count tells you how many are waiting. One press
+replaces up to 50 chapters (`REPAIR_PREFERRED_MAX`). A series with 200 such chapters takes a few presses, and the
+question says so. The work runs as a repair: the sheet shows *Replacing… · 3 of 12 · Ch. 41* with a **Stop** key, and
+**Library → Downloads** shows the run with its Cancel. When it ends, the sheet says what it did: *Replaced 11
+chapters · 1 chapter kept unchanged*. Reading progress and bookmarks stay. The switch above is not needed and is not
+changed. Nothing happens unless you press the key.
+
 **Borrowing chapter names** (since v0.47.0, from a pull request by @Squeaks72, off by default). Some sources
 publish no chapter titles at all — every row reads *Ch. 12* — while another source has had *Romance Dawn*
 all along. Switch on **Admin → Settings → Series & chapters → Borrow chapter names from other sources**, or tick

@@ -2,7 +2,7 @@
   "_meta": {
     "language": "zh",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4867
+    "strings": 4887
   },
   "1 check found something": "1 项检查发现问题",
   "1 member": "1 位成员",
@@ -4870,5 +4870,25 @@
   "Every language is switched off and new extensions leave it off. Then switch on the languages you read. Series stay readable, but stop updating until their language is shown again.": "所有语言都会关闭，新扩展也保持关闭。然后打开你阅读的语言。系列仍可阅读，但在重新显示其语言之前不会更新。",
   "Hid every language — {n} sources off": "已隐藏所有语言 — 已关闭 {n} 个来源",
   "Could not hide every language": "无法隐藏所有语言",
-  "Hid every language — 1 source off": "已隐藏所有语言 — 已关闭 1 个来源"
+  "Hid every language — 1 source off": "已隐藏所有语言 — 已关闭 1 个来源",
+  "Prefer a group first: only a group you rank can replace a chapter.": "请先设定偏好的组：只有你排了名次的组才能替换章节。",
+  "Updates are paused for this series, so its chapters are not replaced.": "这部作品的更新已暂停，因此不会替换它的章节。",
+  "Nothing to replace: no chapter here without a group has a copy from a group you prefer on another source.": "没有可替换的：这里没有无组的章节在其他来源有你偏好的组的版本。",
+  "1 chapter with no group has a copy from a group you prefer on another source.": "1 个没有组的章节在另一个来源有你偏好的组的版本。",
+  "{n} chapters with no group have a copy from a group you prefer on another source.": "{n} 个没有组的章节在另一个来源有你偏好的组的版本。",
+  "One press replaces at most {max} of them; press again for the rest.": "每次最多替换 {max} 个；再按一次处理其余的。",
+  "Each is downloaded again and written over the old file; reading progress stays.": "每个都会重新下载并覆盖旧文件；阅读进度保留。",
+  "1 more waits a week after a failed try.": "另有 1 个在尝试失败后等待一周。",
+  "{n} more wait a week after a failed try.": "另有 {n} 个在尝试失败后等待一周。",
+  "Replacement finished": "替换完成",
+  "Replaced 1 chapter": "已替换 1 个章节",
+  "Replaced {n} chapters": "已替换 {n} 个章节",
+  "1 chapter kept unchanged": "1 个章节保持不变",
+  "{n} chapters kept unchanged": "{n} 个章节保持不变",
+  "Could not count the chapters": "无法统计章节",
+  "Could not start the replacement": "无法开始替换",
+  "Chapters downloaded with no group can be replaced by the copy a group you prefer released on another source. Only chapters whose own source names no group either are replaced.": "下载时没有组的章节，可以换成你偏好的组在另一个来源发布的版本。只有自身来源同样没有标明组的章节才会被替换。",
+  "Replace with preferred copies": "替换为偏好版本",
+  "Replacing…": "正在替换…",
+  "Preferred-copy replacement": "替换为偏好版本"
 }
