@@ -5,6 +5,7 @@
 //   VARIANTS=ab BASE=… node test/perf/scroll.mjs                          # + one row per effect removed
 //   EXTRA='{"label":"css"}' BASE=… node test/perf/scroll.mjs              # + your own A/B rows
 //   AB_WHEN=on VARIANTS=ab BASE=… node test/perf/scroll.mjs               # the A/B rows only with the switch on
+//   ONLY='library 1440' BASE=… node test/perf/scroll.mjs                  # one row of the matrix
 //
 // Each row is a fresh page load, so nothing one variant injects leaks into the next. See README.md.
 import { makeBrowser, signIn, installFixture, cpu, sleep, save, setCss, requireReduceEffects,
@@ -45,6 +46,11 @@ const MATRIX = BROWSER === 'chrome'
       ['home', '/', { width: 1440, height: 900 }, 1],
       ['library', '/library', { width: 390, height: 844 }, 1],
     ];
+
+// ONLY=<text>: just the rows whose name holds it ("library 1440"), for pricing a candidate without the whole matrix.
+const ONLY = process.env.ONLY || '';
+const rowName = ([pname, , vp]) => `${pname} ${vp.width}x${vp.height}`;
+const ROWS = ONLY ? MATRIX.filter((r) => rowName(r).includes(ONLY)) : MATRIX;
 
 async function prep(page, url, vp, rate) {
   await cpu(page, 1);
@@ -95,7 +101,7 @@ await installFixture(page);
 const results = {};
 
 async function runAll(state) {
-  for (const [pname, url, vp, rate] of MATRIX) {
+  for (const [pname, url, vp, rate] of ROWS) {
     const key = `${pname} ${vp.width}x${vp.height} ${BROWSER} ${BROWSER === 'chrome' ? `cpu${rate}x` : 'unthrottled'}`;
     console.log(`\n==== ${key} :: ${state}`);
     // AB_WHEN=on|off limits the diagnostic rows to one state: with the switch on they show what is still

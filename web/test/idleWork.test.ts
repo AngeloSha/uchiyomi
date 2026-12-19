@@ -91,6 +91,7 @@ test('no scroll of the window reads the scroll position', () => {
   const allowed: Record<string, string> = {
     'components/ContextMenu.tsx': 'listens only while a menu is open, and only closes it',
     'lib/scrollMemory.ts': 'files a position once the scrolling pauses, never on the event',
+    'lib/scrollHoverPause.ts': 'Reduce effects only: marks the grid at the first event and unmarks it once the scrolling pauses',
   };
   const found = new Set<string>();
   for (const file of [...sources('app'), ...sources('components'), ...sources('lib').concat(

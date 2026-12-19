@@ -34,7 +34,7 @@ import { applyCover, clearCover } from '@/lib/theme';
 import { COLOR_FILTER, glide, loadDevicePrefs, saveDevicePrefs, type DevicePrefs } from '@/lib/readerDevice';
 import { ReaderPrefs, loadPrefs, savePrefs, loadSeriesPrefs, saveSeriesPrefs, syncPrefsFromServer, THEME_FILTER, loadSourcePrefs, saveSourcePrefs, clearSourcePrefs, globalPrefsChange, seriesPinChange, titleLook, mergePulled, rememberSeriesSource, seriesSourceOf, rememberSeriesType, seriesTypeOf, rememberLibraryLook, libraryLookOf, type LibraryLook } from '@/lib/readerPrefs';
 import { guessMode, type AutoGuess } from '@/lib/readerAuto';
-import { translatedSrc, translating, type TranslateStatus } from '@/lib/readerTranslate';
+import { textMode, textQuery, translatedSrc, translating, type TranslateStatus } from '@/lib/readerTranslate';
 import { ReaderSettings } from '@/components/ReaderSettings';
 import { SectionTitle, useImgRetry, useRtl } from '@/components/ui';
 import { PageGrid } from '@/components/PageGrid';
@@ -236,6 +236,8 @@ function ReaderInner() {
   // Translated pages (v0.85.0, lib/readerTranslate.ts): the title's memory like the shift, offered only while the server
   // has the engine and the switch on. Each chapter's translated pages and their stamps, as the server last said.
   const [translate, setTranslate] = useState(false);
+  // #519, opt-in: also the text outside speech bubbles, for this title. Its translations are the server's other set.
+  const [translateAll, setTranslateAll] = useState(false);
   const { data: trOffer } = useQuery({
     queryKey: ['translate-available'],
     queryFn: () => api<{ available: boolean }>('/api/translate'),
@@ -388,6 +390,13 @@ function ReaderInner() {
   const applyTranslate = (v: boolean) => {
     setTranslate(v);
     if (seriesId0) saveSeriesPrefs(seriesId0, { translate: v });
+  };
+  const applyTranslateAll = (v: boolean) => {
+    // The other mode's pages are another set: what was asked and seen in this one says nothing about it.
+    trAsked.current.clear();
+    setTrStatus({});
+    setTranslateAll(v);
+    if (seriesId0) saveSeriesPrefs(seriesId0, { translateAll: v });
   };
   const applyZoom = (z: number) => {
     const clamped = Math.max(1, Math.min(3, z));
@@ -551,6 +560,7 @@ function ReaderInner() {
       setZoom(memory.zoom && memory.zoom >= 1 ? memory.zoom : 1);
       setSpreadShift(memory.spreadShift === true);
       setTranslate(memory.translate === true);
+      setTranslateAll(memory.translateAll === true);
       titleOpen.current = true;
       setReady(true);
     })();
@@ -938,7 +948,7 @@ function ReaderInner() {
    */
   const onlineSrc = (ch: Chapter, i: number): string => {
     const src = (device.fitPages ? img.pageFit(ch.id, flat[i].number, fitFor(i), flat[i].contentVersion) : img.page(ch.id, flat[i].number, undefined, flat[i].contentVersion));
-    return translatedSrc(src, trLang, trOn ? trStatus[ch.id]?.pages[flat[i].number] : undefined);
+    return translatedSrc(src, trLang, trOn ? trStatus[ch.id]?.pages[flat[i].number] : undefined, translateAll);
   };
 
   // ---- the webtoon column fetches ahead of its window, as bytes (v0.61.0) ----
@@ -2117,7 +2127,7 @@ function ReaderInner() {
   const askTranslation = (id: string, from: number) => {
     if (trAsked.current.has(id)) return;
     trAsked.current.add(id);
-    api<TranslateStatus>(`/api/books/${encodeURIComponent(id)}/translations`, { method: 'POST', json: { lang: trLang, from } })
+    api<TranslateStatus>(`/api/books/${encodeURIComponent(id)}/translations`, { method: 'POST', json: { lang: trLang, from, ...textMode(translateAll) } })
       .then((st) => setTrStatus((cur) => ({ ...cur, [id]: st })))
       .catch(() => { trAsked.current.delete(id); });
   };
@@ -2125,7 +2135,7 @@ function ReaderInner() {
     if (!trOn || !activeChapter || activeChapter.offline) return;
     askTranslation(activeChapter.id, Math.max(1, pageInChapter));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trOn, activeChapter?.id]);
+  }, [trOn, activeChapter?.id, translateAll]);
   const trHere = activeChapter ? trStatus[activeChapter.id] : undefined;
   useEffect(() => {
     if (!trOn || !nextId || !trHere || trHere.pending > 0) return;
@@ -2138,13 +2148,13 @@ function ReaderInner() {
     const t = setInterval(() => {
       if (document.visibilityState !== 'visible') return;
       for (const id of trPendingIds.split(' ')) {
-        api<TranslateStatus>(`/api/books/${encodeURIComponent(id)}/translations?lang=${encodeURIComponent(trLang)}`)
+        api<TranslateStatus>(`/api/books/${encodeURIComponent(id)}/translations?lang=${encodeURIComponent(trLang)}${textQuery(translateAll)}`)
           .then((st) => setTrStatus((cur) => ({ ...cur, [id]: st })))
           .catch(() => {});
       }
     }, 5000);
     return () => clearInterval(t);
-  }, [trPendingIds, trLang]);
+  }, [trPendingIds, trLang, translateAll]);
   const trLine = trOn && activeChapter ? translating(trHere, activeChapter.pages.length) : null;
 
   // ---- bookmarks ----
@@ -2690,6 +2700,8 @@ function ReaderInner() {
             onSpreadShift={applyShift}
             translate={translate}
             onTranslate={trOffer?.available ? applyTranslate : undefined}
+            translateAll={translateAll}
+            onTranslateAll={trOffer?.available ? applyTranslateAll : undefined}
             device={device}
             setDevice={setDevice}
             autoApplied={autoApplied}

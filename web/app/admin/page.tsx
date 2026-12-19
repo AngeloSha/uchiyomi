@@ -1159,6 +1159,8 @@ interface LibraryRow {
   age_rating: number | null;
   /** Automatic, implicit title/id lookups may contact AniList for series currently filed here. */
   anilist_lookup: boolean;
+  /** #508: ComicVine is its automatic metadata provider instead (never with anilist_lookup). Absent from an older server. */
+  comicvine_lookup?: boolean;
   /** Reading defaults for its series (bff lib/libraryReader.ts): mode, pages per view, direction; null when it has none. */
   reader_prefs?: { mode?: string; spread?: boolean; pagedDirection?: string } | null;
   /** How many of its series were placed here by hand rather than by the folder rule. */
@@ -1398,6 +1400,10 @@ function LibraryDialog({ editing, start, libs, onClose, onSaved }: {
   const [typed, setTyped] = useState('');
   const [age, setAge] = useState<string>(editing?.age_rating == null ? '' : String(editing.age_rating));
   const [anilistLookup, setAniListLookup] = useState(editing?.anilist_lookup ?? true);
+  // #508: one provider at most -- ticking either unticks the other (the server refuses both).
+  const [comicvineLookup, setComicVineLookup] = useState(editing?.comicvine_lookup === true);
+  const pickAniList = (on: boolean) => { setAniListLookup(on); if (on) setComicVineLookup(false); };
+  const pickComicVine = (on: boolean) => { setComicVineLookup(on); if (on) setAniListLookup(false); };
   const [look, setLook] = useState<Record<string, string>>(() => {
     const r = editing?.reader_prefs;
     return { mode: r?.mode ?? '', spread: r?.spread === undefined ? '' : String(r.spread), pagedDirection: r?.pagedDirection ?? '' };
@@ -1453,7 +1459,7 @@ function LibraryDialog({ editing, start, libs, onClose, onSaved }: {
     try {
       const ageRating = age === '' ? null : Number(age);
       if (editing) {
-        const body: Record<string, unknown> = { name: name.trim(), ageRating, anilistLookup, readerPrefs: readerPrefs() };
+        const body: Record<string, unknown> = { name: name.trim(), ageRating, anilistLookup, comicvineLookup, readerPrefs: readerPrefs() };
         if (!isLib && !unchanged) body.paths = folders;
         await api(`/api/admin/libraries/${editing.id}`, { method: 'PATCH', json: body });
         toast(tr('Saved'), 'success');
@@ -1461,7 +1467,7 @@ function LibraryDialog({ editing, start, libs, onClose, onSaved }: {
         // One request. This used to POST the library and then PATCH the rating separately, and skip the
         // PATCH entirely when the rating was null -- so a failed second call created an unrated library
         // under a "Created" toast, which is the one outcome nobody would check for.
-        await api('/api/admin/libraries', { method: 'POST', json: { name: name.trim(), paths: folders, ageRating, anilistLookup, readerPrefs: readerPrefs() } });
+        await api('/api/admin/libraries', { method: 'POST', json: { name: name.trim(), paths: folders, ageRating, anilistLookup, comicvineLookup, readerPrefs: readerPrefs() } });
         toast(tr('Created'), 'success');
       }
       onSaved();
@@ -1532,8 +1538,20 @@ function LibraryDialog({ editing, start, libs, onClose, onSaved }: {
               {tr("When off, automatic lookups do not send this library's titles to AniList. Existing art and matches stay, and manual AniList actions can still connect.")}
             </span>
           </span>
-          <input type="checkbox" checked={anilistLookup} onChange={(e) => setAniListLookup(e.target.checked)}
+          <input type="checkbox" checked={anilistLookup} onChange={(e) => pickAniList(e.target.checked)}
             className="mt-0.5 size-4 shrink-0 accent-accent" data-library-anilist-lookup />
+        </label>
+
+        {/* #508: ComicVine instead, for a comics library. Off for every library until someone ticks it. */}
+        <label className="mt-2 flex max-w-md cursor-pointer items-start justify-between gap-4 rounded-lg border border-ink-700 bg-ink-900/40 p-3">
+          <span className="min-w-0">
+            <span className="block text-xs font-medium text-fog-200">{tr('Look up comic details on ComicVine automatically')}</span>
+            <span className="mt-1 block text-[11px] leading-relaxed text-fog-500">
+              {tr('Instead of AniList, for comics: each series is matched to its ComicVine volume by name and year, for a cover where it has none and, with Fill in missing details on, a description. Needs a ComicVine API key in Admin → Settings.')}
+            </span>
+          </span>
+          <input type="checkbox" checked={comicvineLookup} onChange={(e) => pickComicVine(e.target.checked)}
+            className="mt-0.5 size-4 shrink-0 accent-accent" data-library-comicvine-lookup />
         </label>
 
         <div className="mt-3 max-w-md rounded-lg border border-ink-700 bg-ink-900/40 p-3" data-library-reader>

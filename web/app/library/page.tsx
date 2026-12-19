@@ -33,6 +33,7 @@ import { selectedText } from '@/lib/counted';
 import { followBulkNewest, BULK_NEWEST_POLL_MS, type BulkNewestStatus } from '@/lib/bulkNewest';
 import { useLayer } from '@/lib/layers';
 import { useReduceEffects } from '@/lib/effects';
+import { useHoverPauseWhileScrolling } from '@/lib/scrollHoverPause';
 import { isDesktop } from '@/lib/desktop';
 import { DeviceCards, DeviceLibrary, useDeviceView, type DeviceView } from '@/components/DeviceLibrary';
 import { deviceParams, readView, type LibraryView } from '@/lib/libraryView';
@@ -109,6 +110,10 @@ function LibraryInner({ device }: { device: DeviceView | null }) {
   const plain = useReduceEffects();
   const still = useReducedMotion();
   const calm = plain || !!still;
+  // #464: under Reduce effects the grid takes no hover while the page scrolls -- in Firefox every cover sliding under a still
+  // pointer started its lift, glow and zoom, and that alone held the switch at 35 fps there (lib/scrollHoverPause.ts).
+  const grid = useRef<HTMLDivElement>(null);
+  useHoverPauseWhileScrolling(grid, plain);
   // Comfortable, Compact or List (v0.60.0): per device, read after mount -- the static export renders without storage,
   // and the first client render has to match it (lib/libraryLayout.ts).
   const [layout, setLayout] = useState<LibraryLayout>('comfortable');
@@ -765,7 +770,7 @@ function LibraryInner({ device }: { device: DeviceView | null }) {
           grid in every layout (lib/libraryLayout.ts gridClass); Comfortable's columns are the ones measured.
           `isolate`: the tiles' badges and the veil below stay under the sticky toolbar, whatever their z-index. */}
       {series && <>
-      <div data-library-grid data-layout={layout} aria-busy={refreshing || undefined} className={`relative isolate ${gridClass(layout)}`}>
+      <div ref={grid} data-library-grid data-layout={layout} aria-busy={refreshing || undefined} className={`relative isolate ${gridClass(layout)}`}>
         {device ? <DeviceCards view={device} layout={layout} coverRefresh={coverRefresh} /> : <>
         {/* While a new order, filter or search loads, the shelf it replaces stays, under a veil, with a line running
             along its top -- standing still under reduced motion or Reduce effects. */}

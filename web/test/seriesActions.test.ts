@@ -39,6 +39,15 @@ test('a member: their reading, and the link -- nothing that fetches or changes t
   assert.deepEqual(headings, ['Reading', 'Share']);
 });
 
+test('#519: Translate next unread chapters only where the server translates and the series has chapters', () => {
+  // Reintroduce by dropping `x.mayTranslate &&`: every member on every server is offered a translation that cannot run.
+  assert.deepEqual(shape(MEMBER)[0], 'reading: notes markAllRead markAllUnread');
+  assert.deepEqual(shape({ ...MEMBER, mayTranslate: true })[0], 'reading: notes markAllRead markAllUnread translateAhead');
+  assert.deepEqual(shape({ ...MEMBER, mayTranslate: true, booksCount: 0 })[0], 'reading: notes');
+  const item = seriesActionGroups({ ...MEMBER, mayTranslate: true, offline: true })[0].items.find((i) => i.id === 'translateAhead');
+  assert.deepEqual([item?.hook, item?.disabled], ['translate-ahead', true], 'greyed offline, found by its hook');
+});
+
 test('one who may download: Find missing chapters from three chapters, and the slow archive while there is something to archive', () => {
   assert.deepEqual(shape(DOWNLOADER), ['reading: notes markAllRead markAllUnread', 'chapters: findMissing archive', 'share: copyLink openTab']);
   // The route refuses Find missing below three chapters, so it is not offered there.

@@ -16,6 +16,8 @@
 //   - AniList first, for series linked there (a checked link, as the scores use) in a library whose AniList lookups are
 //     on -- the per-library switch already says "art and metadata" -- and in English, the language AniList writes in.
 //     Fifty series a request, a few requests a night at most (ANILIST_DETAILS_MAX);
+//   - ComicVine instead, for a library that chose it as its provider (#508): the description of the volume the series
+//     is linked to, as the link stored it (lib/comicvineDetails.ts), so no request at all (fillDetailsFromComicVine);
 //   - then the sources, for at most REPAIR_DETAILS_MAX series a night that are kept updated (auto_update, re-checked
 //     per series as seriesIsMonitored), each asked of its own source and then the ones it follows in the series'
 //     language, only while a source is usable (not off, failing or cooling down: lib/sourceStanding.ts, then blockedNow
@@ -245,6 +247,45 @@ export async function fillDetailsFromAniList(max = ANILIST_DETAILS_MAX): Promise
   await q(`INSERT INTO ${AUTO_DETAILS} (series_id, anilist_at) SELECT id, now() FROM lib_series WHERE id = ANY($1::text[])
            ON CONFLICT (series_id) DO UPDATE SET anilist_at = now()`, [rows.map((r) => r.id)]);
   return { asked: english.length, filled };
+}
+
+/** Series one night gives a description from their ComicVine volume. No request is made for them: see below. */
+export const COMICVINE_DETAILS_MAX = 500;
+
+/**
+ * ComicVine (#508), for the series linked to a volume (lib/comicvineDetails.ts) in a library whose automatic metadata
+ * provider is ComicVine, that lack a description: the volume's, as the link stored it -- so this asks ComicVine nothing,
+ * the link's own search already brought it. English only, as AniList's: ComicVine writes in English. Only the
+ * description: a volume names no genres, and its credits are per issue. Stamped `comicvine_at` whatever it gave, so a
+ * series is considered again only after DETAILS_RETRY_MS (a link made since, by hand, is read at once: its stamp is
+ * older than the link).
+ */
+export async function fillDetailsFromComicVine(max = COMICVINE_DETAILS_MAX, only?: string): Promise<{ asked: number; filled: number }> {
+  const rows = await q<{ id: string; lang: string | null; source_id: string | null; description: string | null; summary: boolean }>(
+    `SELECT s.id, s.lang, s.source_id, c.description, ${LACKS.summary} AS summary
+       FROM lib_series s
+       JOIN libraries l ON l.id = s.library_id AND l.comicvine_lookup
+       JOIN series_comicvine c ON c.series_id = s.id AND c.volume_id IS NOT NULL
+       ${JOINS}
+      WHERE ${visibleToAll('s')} AND ${LACKS.summary} AND ($3::text IS NULL OR s.id = $3)
+        AND (m.comicvine_at IS NULL OR m.comicvine_at < c.looked_at
+             OR m.comicvine_at < now() - ($1::bigint * interval '1 millisecond'))
+      ORDER BY m.comicvine_at NULLS FIRST, s.id
+      LIMIT $2`,
+    [DETAILS_RETRY_MS, max, only ?? null],
+  );
+  if (!rows.length) return { asked: 0, filled: 0 };
+  let filled = 0;
+  for (const r of rows) {
+    if (baseLang(effectiveLang(r.lang, r.source_id)) !== 'en') continue;
+    const summary = cleanDescription(r.description);
+    if (!summary) continue;
+    const wrote = await store(r.id, { summary: r.summary, genres: false, author: false, cover: false }, { summary }, 'comicvine');
+    if (wrote.length) filled++;
+  }
+  await q(`INSERT INTO ${AUTO_DETAILS} (series_id, comicvine_at) SELECT id, now() FROM lib_series WHERE id = ANY($1::text[])
+           ON CONFLICT (series_id) DO UPDATE SET comicvine_at = now()`, [rows.map((r) => r.id)]);
+  return { asked: rows.length, filled };
 }
 
 /**

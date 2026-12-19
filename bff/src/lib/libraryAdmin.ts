@@ -641,6 +641,8 @@ const SERIES_KEYED_TABLES = [
   'keep_reading_hidden',
   // Its English, romaji and native titles from AniList (lib/otherTitles.ts). Cascades too; named for the same count.
   'series_other_titles',
+  // #508: the ComicVine volume it was linked to (lib/comicvineDetails.ts). Cascades too; named for the same count.
+  'series_comicvine',
 ] as const;
 
 export interface ForgetRefusal {

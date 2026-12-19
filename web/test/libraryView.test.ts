@@ -47,7 +47,7 @@ test('the Downloads view fetches no grid and shows none of the series controls',
   assert.match(src, /if \(device\) return device\.refresh\(\);/, 'pull to refresh must not trigger a server scan in the device grid');
   assert.match(src, /\{series && <aside inert=\{onDevice\} aria-disabled=\{onDevice \|\| undefined\}/, 'the filter sidebar shows beside the Downloads view');
   assert.match(src, /\{series && selecting && picked\.size > 0 && \(/, 'the select bar can show over the Downloads view');
-  assert.match(src, /\{series && <>\s*<div data-library-grid/, 'the grid renders in the Downloads view');
+  assert.match(src, /\{series && <>\s*<div (?:ref=\{grid\} )?data-library-grid/, 'the grid renders in the Downloads view');
   assert.match(src, /\{!series && <ServerDownloadsView focusFolder=\{params\.get\('folder'\)\} \/>\}/, 'the Downloads view is not the view');
   assert.match(src, /onRefresh=\{series \? onRefresh : \(\) => kickDownloads\(qc\)\}/, 'pull to refresh in Downloads rescans the library instead of asking for the jobs');
   // The selection belongs to the grid it was made in -- its order, direction and search too (v0.60.0): a new one loads

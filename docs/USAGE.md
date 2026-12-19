@@ -40,7 +40,7 @@ Open the app at your `PUBLIC_ORIGIN` (e.g. `http://localhost:8080`) and **create
 browser** on first run (the first account created becomes the server admin). To read an existing collection,
 point `LIBRARY_PATH` at it first (`cp .env.example .env`, set `LIBRARY_PATH=/path/to/your/manga`, then
 `docker compose up -d`). Your library can be laid out however you already keep it: a folder counts as a series when it directly
-contains chapters, at any depth. Each chapter is a `.cbz`, a `.cbr`, or a folder of images (an archive may
+contains chapters, at any depth, and its subfolders with chapters are series of their own (see *What counts as a series*). Each chapter is a `.cbz`, a `.cbr`, or a folder of images (an archive may
 carry a `ComicInfo.xml` for metadata).
 
 **Bringing a library over** (since v0.55.4, [#158](https://github.com/AngeloSha/uchiyomi/issues/158)): a new
@@ -391,6 +391,43 @@ chapter**: a reflowable novel has no images in its spine, so it yields no pages 
 rather than adding something that opens to nothing. Uchiyomi is a manga reader, not an ebook library.
 
 Any folder depth works, and `ComicInfo.xml` is read when an archive carries one.
+
+### What counts as a series
+
+A folder is a series when it directly contains chapters, at any depth. A folder that holds no chapters of its own
+(a publisher, a source, an author) is only a grouping folder, and the series inside it are found one by one.
+
+A series folder can hold series of its own too. Since #510, a folder with chapter files of its own *and* subfolders
+with chapters gives you both: in
+
+```
+comics/
+├── Uncommon Stories.pdf
+└── Marvel/
+    ├── Dark Reign The List X-Men (2009).cbz
+    └── The Amazing Spider-Man/
+        ├── Amazing Spider-Man 001.cbz
+        └── Annuals/Annual 01.cbz
+```
+
+`comics` is a series of one chapter, and so are `Marvel` and `Annuals`, and `The Amazing Spider-Man` is a series of
+its own. Before, the scan stopped at `comics`, so one loose file at the top of a library hid everything below it. The
+loose files still form their folder's series exactly as before, and every series that was already in your library keeps
+its chapters and its place.
+
+Some subfolders of a series are part of that series, never series of their own:
+
+- a **folder of images** is one of its chapters (`Berserk/Volume 01/001.jpg`), and is never looked into;
+- its **`artwork/`** folder (cover and banner);
+- hidden folders and NAS junk (`.something`, `@eaDir`, `#recycle`, …);
+- a folder that holds **pages and an image subfolder but no chapter file** of its own (`Chapter 3/` with its pages
+  and an `extras/` folder): that is a chapter with extras, not a series, so it is left as part of the series it is in.
+  Its pages are not read as a chapter (put the extras somewhere else to make it one); anything deeper inside it is
+  still looked at.
+
+A folder of archives inside a series (`Berserk/Extras/Omake.cbz`) is a series of its own, named after the folder.
+To see what the scan decided folder by folder, set `LOG_LEVEL=debug`: it logs a `[scan]` line for each subfolder it
+read as part of a series and each series it found inside another.
 
 ### How a chapter's number is read
 
@@ -911,6 +948,32 @@ careful — only files Uchiyomi downloaded itself, never a copy with fewer pages
 one-page "chapter removed" notice from the right group does not win), never one that arrives incomplete,
 never a chapter someone picked a version for by hand (*Replace…*, or a pick in the versions list), ten a
 night, and a chapter whose swap failed is left for a week. Reading progress and bookmarks stay.
+
+The nightly upgrade never touches a chapter whose file has **no group**: that file could already be the preferred
+group's copy, and treating "no group" as worse would download your whole library again.
+
+**Replace with preferred copies** ([#530](https://github.com/AngeloSha/uchiyomi/issues/530)) handles that case, for
+one series, when you ask. Some sources never name a group, so everything you downloaded from them has none, and the
+chapter list shows *2 versions* on each chapter once you follow a source that has your group. Open **Sources &
+translations** on the series page (admins only, and only once a group is ranked there or on the server). The key sits
+under **Translated by**. When you press it, it first counts and asks: *12 chapters with no group have a copy from a
+group you prefer on another source.*, with their numbers. Nothing changes until you press **Replace**. A chapter
+counts only when all three are true:
+
+- the chapter's own source lists it with no group either. If that source names a group, or no longer lists the
+  chapter, the file may well be your group's copy, and it stays;
+- the replacement comes from a *different* source the series follows, never a second post on the same site;
+- its group is one you **Prefer** (ranked, not blocked). A named group you have not ranked is no better than no name.
+
+Everything else works as in the nightly upgrade. Only files Uchiyomi downloaded are replaced. A chapter picked by
+hand, hidden or missing pages is never touched, and neither is a series whose updates are paused. The chapter list
+is checked again first. A copy with fewer pages than your file is never taken, and neither is one that arrives
+incomplete. A chapter whose attempt fails waits a week, and the count tells you how many are waiting. One press
+replaces up to 50 chapters (`REPAIR_PREFERRED_MAX`). A series with 200 such chapters takes a few presses, and the
+question says so. The work runs as a repair: the sheet shows *Replacing… · 3 of 12 · Ch. 41* with a **Stop** key, and
+**Library → Downloads** shows the run with its Cancel. When it ends, the sheet says what it did: *Replaced 11
+chapters · 1 chapter kept unchanged*. Reading progress and bookmarks stay. The switch above is not needed and is not
+changed. Nothing happens unless you press the key.
 
 **Borrowing chapter names** (since v0.47.0, from a pull request by @Squeaks72, off by default). Some sources
 publish no chapter titles at all — every row reads *Ch. 12* — while another source has had *Romance Dawn*
@@ -2037,6 +2100,27 @@ that series. Pages are translated into your language (the one Uchiyomi is in for
 are on. A page shows translated once it is done, and as it was until then, so you can start reading straight away.
 While it works, the top bar says *Translating… 12/40*. The next chapter follows when this one is done.
 
+**Translating ahead.** You can have chapters translated before you open them, so they read translated from the first
+page. On the series page, a chapter's **⋯** menu has **Translate ahead**; **Select** has **Translate** for the chapters
+you pick (up to 25 at a time); and **More → Translate next unread chapters** asks how many (1, 3, 5 or 10) of the unread
+chapters after the last one you read. The server translates them in the background, one page at a time and only after
+whatever anyone is reading at that moment, so it never slows a reader down. Pages already translated are not done again.
+A band above the chapter list says *Translating 3 chapters ahead* with the pages done so far, and **Cancel** stops the
+ones you asked for (an admin can stop anyone's); the page being translated when you press it is finished and kept. At
+most 60 chapters wait on a server at once. Asking also turns **Translate pages** on for the series, so the chapters open
+translated. Nothing is ever translated ahead unless someone asks, and a server restart forgets what was still waiting
+(what was translated stays).
+
+**Text outside speech bubbles.** Under **Translate pages** in the reader's settings, **Also translate text outside speech
+bubbles** (off by default, remembered per series) is for artbooks, captions, title pages and tables of contents. By
+default the server keeps only text it reads with confidence, tells the translator that page numbers and stray marks are
+noise, and leaves a few characters outside a bubble as drawn, because they are usually a sound effect. That also drops
+an artbook's short caption or a character's name, a contents page, and now and then a short bubble whose outline is
+broken or open at the panel's edge. With the option on, fainter text is read too, titles, captions and contents pages
+are translated (their numbers kept), and short text outside bubbles is replaced as well, sound effects included. Pages
+are translated again in this mode and kept apart from the default translations, so switching back costs nothing. The
+*Translate next unread chapters* dialog has the same choice.
+
 **How it works.** The server reads the text of each speech bubble, then translates the page's bubbles together, told the
 lines before them and the names it has met in the series, so a character keeps one name. It writes each translation
 into its bubble, in the bubble's own shape and colour. Sound effects drawn on the art are left as they are. A page is
@@ -2762,8 +2846,8 @@ and before v0.48.2 each of them was skipped.
 the library and lists each one that is not in it, one line per folder, with the reason when the scan knows it
 and an **Open** for the series when there is one. A chapter that landed after the last scan began is left for the
 next scan, not counted as missing, and chapters of a series someone removed are only counted (Admin → Library
-puts it back). A file of your own where the scan never reads chapters — straight in the downloads folder, or in a
-subfolder of a series — is listed dimmed and never turns the check red. It reads the disk and the database directly, so it holds even when the scan itself did not notice
+puts it back). A file of your own where the scan never reads chapters — straight in the downloads folder, or deeper than
+`LIBRARY_MAX_DEPTH` — is listed dimmed and never turns the check red. It reads the disk and the database directly, so it holds even when the scan itself did not notice
 what it left out. An add or a *Fetch* whose chapters land on disk but not in the library also ends as an error
 on its card that says so.
 
@@ -2836,7 +2920,8 @@ everything**, which does what its key on Health does and can merge, delete and i
   asked. What it fills in never replaces anything: a series' own details win the moment a scan brings them, and so does
   anything you set in **Edit details**; the 18+ filter judges the genres it adds like any others. A series it could
   not describe is asked again after a month, and following a source by hand asks at once. Switching it off takes back
-  everything it filled in.
+  everything it filled in. In a library that uses ComicVine instead of AniList (below, under *Libraries*), the
+  description comes from the series' ComicVine volume.
 
 A whole run starts at most five searches, however many findings there are, shared between the steps that
 need one — and the short chapters may take at most two of them, so a library full of short chapters cannot
@@ -3319,6 +3404,28 @@ Nothing already learned is erased, and moving a series follows the destination l
 Check online matches, tracker import/sync and Discover still work when you choose them; those manual actions say that
 they may contact AniList.
 
+**ComicVine for comics** ([#508](https://github.com/AngeloSha/uchiyomi/issues/508), @Kedryn's idea). Western comics are
+mostly not on AniList, so a comics library can use [ComicVine](https://comicvine.gamespot.com) instead: tick **Look up
+comic details on ComicVine automatically** on its card (ticking it unticks AniList's box, and the other way round — a
+library uses one or neither). ComicVine needs a free API key, which comes with a ComicVine account: paste it under
+**Admin → Settings → Series & chapters → ComicVine API key** (or set `COMICVINE_API_KEY` on the server, see
+CONFIGURATION.md). The key stays on the server; the page only says whether one is set. Without a key, or for any library
+that did not choose ComicVine, nothing is sent to ComicVine.
+
+With both, each series in that library is matched to its ComicVine *volume* (a run, such as *Saga* (2012) or *Batman*
+(2016)) — right away when you tick the box, then with the nightly repair for series added later. The match goes by the
+series' name, and by the year when the name carries one in brackets, as comic folders usually do: a series called
+*Batman (2016)* gets the 2016 volume. When the name alone fits two volumes and there is no year, nothing is guessed. A
+match gives the series ComicVine's cover where it has no cover of its own from a source or an earlier find, and, with
+**Fill in missing details** on, ComicVine's description where it has none — never over what the files, the source or
+you in **Edit details** said. A series ComicVine had nothing for is looked up again after a month. ComicVine allows a
+key 200 requests an hour, so the server asks about at most 50 series a run, one at a time, and remembers the answers.
+
+In **Edit details → Details**, with a key set, a **ComicVine** row searches ComicVine for any series (prefilled with
+its name and year): **Link** picks its volume by hand — the nightly then leaves that choice alone — and **Use
+description** puts the volume's description into *Description*. **Unlink** hands the series back to the automatic
+match.
+
 **Age rating.** A library can carry one, and everything in it inherits it, so marking a shelf 18+ is one
 action rather than two hundred. A single title can still be rated differently from its own page, which is
 what makes an exception possible. Unrated stays visible to everyone on purpose.
@@ -3363,6 +3470,16 @@ above. One title that is tagged wrongly, or that you simply want to keep, can be
 details → Always show** on the series page. The **Show 18+** button appears on Library and Home whenever the list has
 something in it or a source is rated Adult only, even with no 18+ library (never for an account whose age limit is
 below 18). The list is empty until you tick something, so an existing server behaves as before.
+
+**Rules per library** ([#535](https://github.com/AngeloSha/uchiyomi/issues/535)). The same sheet lists your libraries.
+Light one and every series in it is kept off the shelf while **Show 18+** is off, as if the library were rated 18+, and
+its tab on Library hides until someone shows 18+. Unlike rating the library 18+ (in its own settings), this is tidying
+only: an account whose age limit is below 18 can still open those series from a link or a bookmark. Libraries already
+rated 18+ are named under the list, since they are hidden either way. And a lit genre can be narrowed to some libraries:
+under the genres, tap one and pick the libraries it should count in. A tag your 18+ library uses, say *Yuri* or a
+franchise name, then stops hiding the same tag in your other libraries, and it no longer marks Discover results as 18+
+either, since those are in no library. A genre with no libraries picked counts everywhere, as before, so nothing changes
+until you pick some.
 
 **A whole source can be rated Adult only** (since v0.73.0, [#256](https://github.com/AngeloSha/uchiyomi/pull/256) from
 @Squeaks72): **Admin → Sources**, open the source, **Age rating**. **Automatic** leaves it to the source: adult when its
@@ -4514,6 +4631,9 @@ synchronously in this mode; the outgoing page cannot leave the main body hidden 
 - the slide of messages as they appear, and the line along their bottom edge that drains as their time runs out;
 - the glow and the tail on progress rings, which also stop turning and show a still dashed circle instead;
 - the accent rim on cards (each keeps its plain border).
+- the Library covers' hover while the page is scrolling, so a cover sliding under a still pointer no longer lifts and
+  glows as it passes (since [#464](https://github.com/AngeloSha/uchiyomi/issues/464); in Firefox and Zen that alone was
+  costing about a third of the frames). The hover comes back as soon as scrolling stops or you move the mouse.
 
 It applies the moment you flip it, is saved to your **account** (`reduceEffects` in your settings, like the
 accent colour), so it follows you to another device, and a copy is kept on the device for an offline launch —

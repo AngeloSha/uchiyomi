@@ -66,7 +66,8 @@ import { automaticChapterAllowedFor, automaticCopiesFor, copyToChapter, seriesFo
 import { groupsOf, normGroup, type ReleasePrefs } from './releases';
 import { effectivePrefsFor, readSeriesPrefs } from './scanlatorPrefs';
 import { borrowNamesFor, NAMES_RETRY_MS } from './borrowNames';
-import { fillDetailsFromAniList, fillDetailsFromSources, fillDetailsOn, seriesLackingDetails } from './autoDetails';
+import { fillDetailsFromAniList, fillDetailsFromComicVine, fillDetailsFromSources, fillDetailsOn, seriesLackingDetails } from './autoDetails';
+import { comicVineLookups } from './comicvineDetails';
 import { busyFolders } from './bulkNewest';
 import { beginRun, dismissRun, endRun, stopRequested, type RunCard } from './downloadJobs';
 import { say } from './said';
@@ -127,6 +128,13 @@ export const REPAIR_GAPS_MAX = envInt('REPAIR_GAPS_MAX', 5, 1, 100);
  * followed the wrong group for two hundred chapters catches up over a few weeks, not in one night.
  */
 export const REPAIR_GROUPS_MAX = envInt('REPAIR_GROUPS_MAX', 10, 1, 200);
+/**
+ * Chapters one press of "Replace with preferred copies" may replace (#530, stepPreferredCopies): a series page's
+ * one-off action, so larger than the nightly's REPAIR_GROUPS_MAX -- a person asked, and is watching -- but still a
+ * cap, because each is a page list and a whole chapter download from one source. A series with 208 such chapters
+ * takes a few presses, and the confirmation says so before the first.
+ */
+export const REPAIR_PREFERRED_MAX = envInt('REPAIR_PREFERRED_MAX', 50, 1, 500);
 /** How long a chapter whose upgrade was tried, and failed, is left before it is tried again. */
 const GROUP_RETRY_DAYS = 7;
 /**
@@ -273,6 +281,13 @@ export interface RepairOpts {
    * failing, switched off or cooling down -- and re-checks their series; nothing is audited as a repair.
    */
   autofix?: true;
+  /**
+   * #530: the series page's "Replace with preferred copies" -- the groups step for `seriesId` alone, over the files
+   * the nightly never looks at: those with NO group (stepPreferredCopies). Only POST
+   * /api/admin/series/:id/preferred-copies sets it, never the Run now body (its schema has no such field), and it
+   * needs `only: ['groups']` and `seriesId`; on its own the groups step ignores both.
+   */
+  preferredCopies?: true;
 }
 
 export interface RepairResult {
@@ -1318,6 +1333,10 @@ type GroupBook = ShortBook & { scanlator: string; copies: ListingCopy[]; own_pre
  * Reading progress and bookmarks stay, as with the short step: the file is written over the same row.
  */
 async function stepGroups(r: RepairResult, opts: RepairOpts, notes: Notes, log?: Log): Promise<RepairResult['stopped']> {
+  // #530's one-off press is a different question about different files, asked of one series, and it is not the
+  // nightly's to switch off: somebody pressed it (see stepPreferredCopies). Reintroduce by dropping this branch:
+  // "the happy path" in preferredCopies.int.test.ts finds the switch-off answer and nothing replaced.
+  if (opts.preferredCopies) return opts.seriesId ? stepPreferredCopies(r, opts, opts.seriesId, notes, log) : undefined;
   const on = await one<{ on: boolean }>('SELECT group_upgrade AS "on" FROM server_settings WHERE id = 1').catch(() => null);
   if (!on?.on) { r.groups.off = true; return undefined; }
 
@@ -1518,9 +1537,235 @@ async function replaceWithGroup(
       pages: [book.pages, now?.pages ?? 0], readers: readers?.n ?? 0,
     },
   });
-  notes.upgraded.push(`${book.title} ch ${book.number} (${book.scanlator} -> ${group})`);
-  log?.info(`repair: "${book.title}" ch ${book.number}: ${book.scanlator} -> ${group} from ${via}`);
+  // A file with no group is #530's (stepPreferredCopies), and "( -> Good Scans)" read as a bug in the audit row.
+  const held = book.scanlator || 'no group';
+  notes.upgraded.push(`${book.title} ch ${book.number} (${held} -> ${group})`);
+  log?.info(`repair: "${book.title}" ch ${book.number}: ${held} -> ${group} from ${via}`);
   return true;
+}
+
+// ── #530: replace chapters that have no group with a preferred group's copy, one series, on request ──────────
+
+type NoGroupBook = GroupBook & { source_chapter_id: string | null; waiting: boolean };
+
+/**
+ * The files of one series that #530's action may look at: the group step's rules (stepGroups' query, read it
+ * first) with the group test turned round -- a file whose group is EMPTY, and whose source is known, because the
+ * question asked of each is what that source lists for the number. `waiting` is a failed attempt younger than
+ * GROUP_RETRY_DAYS, counted apart so the confirmation can say why it is not in the number.
+ */
+async function noGroupRows(seriesId: string): Promise<NoGroupBook[]> {
+  return q<NoGroupBook>(
+    `SELECT b.id, b.series_id, b.number::float8 AS number, b.pages, b.root, b.file, b.source_id, b.scanlator,
+            b.source_chapter_id,
+            (b.upgrade_tried_at IS NOT NULL AND b.upgrade_tried_at >= now() - make_interval(days => $3)) AS waiting,
+            s.title, s.folder, s.summary, s.author, s.genres, s.web, s.status,
+            (s.scanlator_prefs IS NOT NULL) AS own_prefs, l.copies
+       FROM lib_books b
+       JOIN lib_series s ON s.id = b.series_id AND ${visibleToAll('s')}
+       JOIN series_listing l ON l.series_id = b.series_id AND l.number = b.number
+      WHERE b.series_id = $2 AND b.root = $1 AND b.pruned_at IS NULL AND b.missing_pages IS NULL AND b.picked_at IS NULL
+        AND b.pages > 0 AND btrim(COALESCE(b.scanlator, '')) = '' AND b.source_id IS NOT NULL AND NOT ${atHiddenNumber('b')}
+      ORDER BY b.number`,
+    [DL_ROOT, seriesId, GROUP_RETRY_DAYS],
+  ).catch(() => [] as NoGroupBook[]);
+}
+
+/**
+ * The preferred group's copy that may replace a file with no group, or null. All three of #530's conditions, each
+ * of which is what keeps stepGroups' reason for skipping these files true:
+ *
+ *   1. The file's OWN source lists the number with no group either (the copy the file was written from when the
+ *      stamp names it, otherwise every copy that source lists). A file whose source names a group, or whose source
+ *      no longer lists the number at all, may well BE the preferred group's copy, stamped before groups were.
+ *   2. The replacement comes from a DIFFERENT source. Its own source's copies are the evidence for condition 1,
+ *      never the replacement: a second post of the number on the same site is not "a source that names groups".
+ *   3. Its group is one the preferences RANK (not blocked). "Unranked beats unranked" is the re-download of the
+ *      whole library the nightly's rule exists to prevent; a named but unranked group is no better than no name.
+ *
+ * `all` is the listing's copies as stored (condition 1 reads the file's own source even where the release rules
+ * would now refuse it); `open` is what may be fetched automatically (automaticCopiesFor), which the replacement is
+ * taken from. `followed`, when given, holds it to the sources the series follows, as stepGroups' betterCopy.
+ */
+export function preferredCopyFor(
+  book: { source_id: string | null; source_chapter_id?: string | null },
+  all: ListingCopy[], open: ListingCopy[], prefs: ReleasePrefs, followed: Set<string> | null,
+): ListingCopy | null {
+  if (!book.source_id) return null;
+  const groupsOfCopy = (c: ListingCopy) => groupsOf({ groups: c.groups, scanlator: c.scanlator ?? undefined });
+  const mine = (all ?? []).filter((c) => c.source === book.source_id);
+  const exact = book.source_chapter_id ? mine.filter((c) => c.sourceId === book.source_chapter_id) : [];
+  const judged = exact.length ? exact : mine;
+  // ⚠️ Condition 1. Silence is not "no group": a source that does not list the number says nothing about the file.
+  // Reintroduce by dropping `!judged.length ||` or the `some`: "a file whose source names a group, or no longer lists
+  // it, is not touched" in preferredCopies.int.test.ts finds chapter 6 or chapter 2 replaced.
+  if (!judged.length || judged.some((c) => groupsOfCopy(c).length > 0)) return null;
+  const blocked = new Set(prefs.blocked.map(normGroup));
+  const priority = prefs.priority.map(normGroup).filter((k) => k && !blocked.has(k));
+  const rankOf = (groups: string[]) => Math.min(Infinity, ...groups.map((g) => priority.indexOf(normGroup(g))).filter((i) => i >= 0));
+  let best: ListingCopy | null = null;
+  let bestRank = Infinity;
+  for (const c of open ?? []) {
+    if (c.source === book.source_id) continue; // condition 2
+    if (followed && !followed.has(c.source)) continue;
+    if (c.pages === 0) continue; // an external link cannot be downloaded
+    const keys = groupsOfCopy(c).map(normGroup);
+    if (!keys.length || keys.every((k) => blocked.has(k))) continue;
+    // Condition 3: an unranked group's rank is Infinity, which never beats the Infinity `bestRank` starts at.
+    const rank = rankOf(groupsOfCopy(c));
+    if (rank < bestRank) { best = c; bestRank = rank; }
+  }
+  return best;
+}
+
+/** The sources a series follows: its own, and every follower. */
+async function followedBy(seriesId: string): Promise<Set<string>> {
+  const primary = await one<{ source_id: string | null }>('SELECT source_id FROM lib_series WHERE id = $1', [seriesId]).catch(() => null);
+  const followed = new Set<string>(
+    (await q<{ source_id: string }>('SELECT source_id FROM series_sources WHERE series_id = $1', [seriesId]).catch(() => [])).map((x) => x.source_id),
+  );
+  if (primary?.source_id) followed.add(primary.source_id);
+  return followed;
+}
+
+/** What a press would do, before it is pressed: GET /api/admin/series/:id/preferred-copies. */
+export interface PreferredCopiesPlan {
+  /** Chapters a press would try, at most `max` of them per press. */
+  chapters: number;
+  /** Their numbers, ascending. */
+  numbers: number[];
+  /** Chapters that qualify but whose last attempt failed less than GROUP_RETRY_DAYS ago. */
+  waiting: number;
+  /** REPAIR_PREFERRED_MAX: how many one press takes. */
+  max: number;
+  /** The series' updates are paused: nothing is replaced in a series no longer updated (stepGroups' rule). */
+  paused: boolean;
+  /** Whether the series' preferences rank any group at all; without one there is nothing to prefer. */
+  ranked: boolean;
+}
+
+/**
+ * The dry run: the stored listing, the stored preferences, nothing asked of any source. The press refreshes the
+ * listing first and asks again of every chapter, so its count can only be this or smaller.
+ */
+export async function preferredCopiesPlan(seriesId: string): Promise<PreferredCopiesPlan> {
+  const own = await one<{ own: boolean }>('SELECT (scanlator_prefs IS NOT NULL) AS own FROM lib_series WHERE id = $1', [seriesId]).catch(() => null);
+  const prefs = await effectivePrefsFor(own?.own ? await readSeriesPrefs(seriesId) : null);
+  const blocked = new Set(prefs.blocked.map(normGroup));
+  const ranked = prefs.priority.some((g) => { const k = normGroup(g); return !!k && !blocked.has(k); });
+  const paused = !(await seriesIsMonitored(seriesId));
+  const plan: PreferredCopiesPlan = { chapters: 0, numbers: [], waiting: 0, max: REPAIR_PREFERRED_MAX, paused, ranked };
+  if (!ranked) return plan;
+  const followed = await followedBy(seriesId);
+  for (const b of await noGroupRows(seriesId)) {
+    if (b.file !== chapterFileRel(b.folder, Number(b.number))) continue;
+    const open = await automaticCopiesFor(seriesId, b.copies ?? []);
+    if (!preferredCopyFor(b, b.copies ?? [], open, prefs, followed)) continue;
+    if (b.waiting) plan.waiting++;
+    else plan.numbers.push(Number(b.number));
+  }
+  plan.chapters = plan.numbers.length;
+  return plan;
+}
+
+/**
+ * (f, on request) #530: "Replace with preferred copies" on a series page. Some sources never name a group, so every
+ * chapter fetched from them has none, and stepGroups -- rightly, for the nightly -- never looks at a file with no
+ * group. This is the same replacement, pressed by an admin for one series, for the files that are provably not a
+ * preferred copy already (preferredCopyFor's three conditions). Everything else is stepGroups' own, in its order:
+ *
+ *   - Owned files only (the download root and the downloader's file name), never a picked, deleted, page-missing or
+ *     hidden chapter, never in a series whose updates are paused.
+ *   - REPAIR_PREFERRED_MAX a press; a chapter whose attempt failed waits GROUP_RETRY_DAYS, and every attempt is
+ *     stamped (`upgrade_tried_at`) BEFORE it is made.
+ *   - The busy-folder hold, a listing refresh first (a series that does not answer is left as it is), and every
+ *     chapter judged again on the fresh listing and the preferences as they are now.
+ *   - The page count before the download: never a shorter copy, and silence is not a yes.
+ *   - replaceWithGroup to write, restamp and audit, which is the downloader's whole-or-nothing replace.
+ *
+ * It ignores the `group_upgrade` switch: that switch stops the SERVER from replacing files by itself, and this runs
+ * only because somebody pressed it, exactly as a pressed repair ignores `repair_enabled`.
+ */
+async function stepPreferredCopies(
+  r: RepairResult, opts: RepairOpts, seriesId: string, notes: Notes, log?: Log,
+): Promise<RepairResult['stopped']> {
+  if (!(await seriesIsMonitored(seriesId))) return undefined;
+  const own = await one<{ own: boolean }>('SELECT (scanlator_prefs IS NOT NULL) AS own FROM lib_series WHERE id = $1', [seriesId]).catch(() => null);
+  const prefsNow = async () => effectivePrefsFor(own?.own ? await readSeriesPrefs(seriesId) : null);
+  let prefs = await prefsNow();
+  const followed = await followedBy(seriesId);
+  // The candidates on the stored listing, as the dry run counts them, less the ones waiting out a failure.
+  const take: NoGroupBook[] = [];
+  for (const b of await noGroupRows(seriesId)) {
+    if (take.length >= REPAIR_PREFERRED_MAX) break;
+    if (b.waiting || b.file !== chapterFileRel(b.folder, Number(b.number))) continue;
+    const open = await automaticCopiesFor(seriesId, b.copies ?? []);
+    if (preferredCopyFor(b, b.copies ?? [], open, prefs, followed)) take.push(b);
+  }
+  planned('groups', take.length);
+  if (!take.length) return undefined;
+  const { folder, title } = take[0];
+  if (folderBusy(folder)) {
+    skip(r, { step: 'groups', target: { seriesId, title }, why: 'folder_busy' });
+    r.groups.left += take.length;
+    return undefined;
+  }
+  const allowed = await sweepAllowedFor(await seriesIsAdult(seriesId).catch(() => false));
+  let stopped: RepairResult['stopped'];
+  busyFolders.add(folder);
+  try {
+    // ⚠️ A fresh listing, or nothing: a stale one is how a copy a site has since taken down would be "the preferred
+    // group's version" (stepGroups). Reintroduce by dropping the outcome test: a series whose sources are down is
+    // judged on yesterday's copies.
+    here({ kind: 'series', seriesId, title, phase: 'listing', done: 0, of: take.length });
+    const refreshed = await withTimeout(updateSeries(seriesId, 0, { unattended: true, folderHeld: true }), LISTING_REFRESH_MS).catch(() => null);
+    if (!refreshed || refreshed.outcome !== 'ok') {
+      if (refreshed?.outcome !== 'paused') r.groups.left += take.length;
+      return undefined;
+    }
+    for (const [i, book] of take.entries()) {
+      { const h = halted(); if (h) { stopped = h; break; } }
+      if (!(await seriesIsMonitored(seriesId))) break;
+      const at = (phase: RepairPhase) => here({ kind: 'chapter', seriesId, bookId: book.id, title, number: Number(book.number), phase, done: i, of: take.length });
+      at('asking');
+      r.groups.looked++;
+      await q('UPDATE lib_books SET upgrade_tried_at = now() WHERE id = $1', [book.id]).catch(() => {});
+      // The row as it is now, too: a pick or a group stamped since the plan takes the chapter out of it.
+      const still = await one<{ ok: boolean; source_chapter_id: string | null }>(
+        `SELECT (picked_at IS NULL AND pruned_at IS NULL AND missing_pages IS NULL AND btrim(COALESCE(scanlator, '')) = ''
+                 AND source_id IS NOT DISTINCT FROM $2) AS ok, source_chapter_id
+           FROM lib_books WHERE id = $1`, [book.id, book.source_id],
+      ).catch(() => null);
+      if (!still?.ok) { r.groups.left++; continue; }
+      const listing = await one<{ title: string | null; copies: ListingCopy[] }>(
+        'SELECT title, copies FROM series_listing WHERE series_id = $1 AND number = $2::real', [seriesId, book.number],
+      ).catch(() => null);
+      prefs = await prefsNow();
+      const open = listing ? await automaticCopiesFor(seriesId, listing.copies) : [];
+      const copy = listing && preferredCopyFor({ ...book, source_chapter_id: still.source_chapter_id }, listing.copies, open, prefs, followed);
+      if (!copy) { r.groups.left++; continue; }
+      const chapter = copyToChapter(copy, { number: book.number, title: listing!.title });
+      const count = await pageCount(chapter, (s) => s === copy.source || allowed(s), seriesId, copy.source);
+      // ⚠️ Decided BEFORE the download, as stepGroups decides it: never a shorter copy, and silence is not a yes.
+      // Reintroduce by dropping the page test: "a shorter copy is never taken" in preferredCopies.int.test.ts finds
+      // the one-page copy written over the chapter.
+      if (count === null || count < book.pages) {
+        r.groups.left++;
+        if (count !== null) log?.info(`repair: "${book.title}" ch ${book.number}: ${copy.scanlator ?? copy.source} has ${count} page(s) to our ${book.pages}; kept`);
+        continue;
+      }
+      at('downloading');
+      const done = await replaceWithGroup(book, chapter, copy, opts, notes, log);
+      if (done === 'paused') break;
+      if (done === 'disk') { stopped = 'disk'; break; }
+      if (done) r.groups.replaced++;
+      else r.groups.left++;
+      if (activeCard) activeCard.fetched = r.groups.replaced;
+    }
+  } finally {
+    busyFolders.delete(folder);
+  }
+  return stopped;
 }
 
 /** Current unattended authority for one repair copy, evaluated inside the downloader's source gate. */
@@ -1612,7 +1857,25 @@ async function stepDirections(r: RepairResult, log?: Log): Promise<void> {
  * stops between series for a Cancel or a shutdown.
  */
 async function stepDetails(r: RepairResult, log?: Log): Promise<RepairResult['stopped']> {
+  // ComicVine's look (#508, lib/comicvineDetails.ts) runs whatever Fill in missing details says: choosing ComicVine for
+  // a library is the opt-in, as AniList's art lookups need no switch beyond the library's. It links series to their
+  // volumes (and fills an empty automatic cover); only the description waits for the switch, below. Without a key, or
+  // with no library that chose ComicVine, it sends nothing and is not counted here.
+  try {
+    const c = await comicVineLookups({ log });
+    if (c.asked) log?.info(`repair: ComicVine looked up ${c.asked} series, ${c.linked} linked${c.stopped ? ` (stopped: ${c.stopped})` : ''}`);
+  } catch (e) {
+    log?.warn(`repair: ComicVine: ${(e as Error)?.message || e}`);
+  }
   if (!(await fillDetailsOn())) { r.details.off = true; return undefined; }
+  try {
+    const c = await fillDetailsFromComicVine();
+    r.details.asked += c.asked;
+    r.details.filled += c.filled;
+    if (c.filled) log?.info(`repair: details from ComicVine for ${c.filled} of ${c.asked} series`);
+  } catch (e) {
+    log?.warn(`repair: details from ComicVine: ${(e as Error)?.message || e}`);
+  }
   try {
     const a = await fillDetailsFromAniList();
     r.details.asked += a.asked;
@@ -2054,6 +2317,7 @@ export async function repairLibrary(log?: Log, opts: RepairOpts = {}): Promise<R
       ...(opts.bookId ? { bookId: opts.bookId } : {}),
       ...(opts.sourceId ? { sourceId: opts.sourceId } : {}),
       ...(opts.now ? { now: true } : {}),
+      ...(opts.preferredCopies ? { preferredCopies: true } : {}),
       summary: summaryOf(out),
       ...(stopped ? { stopped } : {}),
       // Capped lists, not counts: enough to answer "which chapters did it touch last night" from the audit

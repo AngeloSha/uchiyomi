@@ -2284,6 +2284,45 @@ ${DISCOVERY_HUB_DDL}
 ALTER TABLE import_batches    ADD COLUMN IF NOT EXISTS mark_read    boolean NOT NULL DEFAULT false;
 ALTER TABLE import_candidates ADD COLUMN IF NOT EXISTS read_numbers real[]  NOT NULL DEFAULT '{}';
 ALTER TABLE import_candidates ADD COLUMN IF NOT EXISTS marked_read  int     NOT NULL DEFAULT 0;
+
+-- #535: per-library rules in the 18+ filter (lib/visibility.ts browsable). Both surfacing only, like adult_genres: an
+-- account's age limit never reads them.
+--   adult_libraries     library ids whose every series the Show 18+ switch treats as 18+.
+--   adult_genre_scopes  {"genre": ["library id", ...]}: an adult_genres entry counts only in those libraries. A genre with
+--                       no entry counts in every library, which is what every stored genre meant before, so an existing
+--                       list behaves identically after upgrade.
+-- Additive, empty by default: the release before boots on this schema and never names them.
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS adult_libraries    jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS adult_genre_scopes jsonb NOT NULL DEFAULT '{}'::jsonb;
+-- #508: ComicVine as a library's automatic metadata provider, beside AniList (lib/comicvine.ts, lib/comicvineDetails.ts).
+-- A library's choice is the pair (anilist_lookup, comicvine_lookup): AniList (true, false), ComicVine (false, true) or
+-- none (false, false). anilist_lookup keeps every meaning it had -- some thirty queries read it as "may AniList be asked
+-- about this library" -- so ComicVine is a second switch, never a rename. The default false maps every existing row to
+-- exactly the choice it has now (AniList where anilist_lookup is on, none where it is off), and the routes never set
+-- both (routes/admin.ts libraryProviders). Additive: the release before boots on this schema and never reads it.
+ALTER TABLE libraries ADD COLUMN IF NOT EXISTS comicvine_lookup boolean NOT NULL DEFAULT false;
+-- The admin's ComicVine API key (Admin -> Settings). Read only by lib/comicvine.ts comicVineKey; the settings route
+-- answers whether one is set, never the key. NULL: none here, COMICVINE_API_KEY may still give one.
+ALTER TABLE server_settings ADD COLUMN IF NOT EXISTS comicvine_api_key text;
+-- The ComicVine volume a series is, and what ComicVine said about it when it was linked (lib/comicvineDetails.ts):
+-- the nightly fills a description from here without asking again. volume_id NULL is a look that found nothing, asked
+-- again after a month. linked_by: the admin who chose it (or chose "none") in Edit details, which the automatic look
+-- then leaves alone; NULL is the automatic look's own.
+CREATE TABLE IF NOT EXISTS series_comicvine (
+  series_id   text PRIMARY KEY REFERENCES lib_series(id) ON DELETE CASCADE,
+  volume_id   text,
+  name        text,
+  start_year  int,
+  publisher   text,
+  issue_count int,
+  site_url    text,
+  cover       text,
+  description text,
+  linked_by   uuid REFERENCES users(id) ON DELETE SET NULL,
+  looked_at   timestamptz NOT NULL DEFAULT now()
+);
+-- When Fill in missing details last took a description from the series' ComicVine volume, as anilist_at is AniList's.
+ALTER TABLE series_auto_details ADD COLUMN IF NOT EXISTS comicvine_at timestamptz;
 `;
 
 // Serialises migrate() across processes. CREATE TABLE IF NOT EXISTS is not safe to run concurrently:
