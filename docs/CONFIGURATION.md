@@ -8,6 +8,8 @@ ever disagree, `.env.example` is right and this page is stale.
 The ones worth knowing:
 
 - `LIBRARY_BACKEND`: `owned` (read your CBZ library, default) or `komga` (read from a Komga server).
+- `PRIVATE_LIBRARIES`: leave unset to allow private copies (the default). `off` hides every private-library choice and
+  refuses new private copies; existing copies stay readable and manageable.
 - `LIBRARY_PATH`: host path to your CBZ library (mounted at `/library`).
 - `PUID` / `PGID`: run as the user that owns your library, so file operations work. Unset means the app runs
   as its own uid and treats your library as read-only.

@@ -3823,7 +3823,8 @@ account for 15 minutes. Every sign-in is recorded in the admin audit feed.
 The shared/private choice also appears when adding a series, uploading a new series or starting an import.
 Private copies use their own files and identities, so adding privately does not take over a shared copy.
 Accounts' age limits and download/upload permissions still apply. Private additions require the built-in library
-backend; delegated Komga storage does not support them.
+backend; delegated Komga storage does not support them. The server operator can also set `PRIVATE_LIBRARIES=off`,
+which hides the choice and refuses new private copies while existing ones stay.
 
 Only the owner can browse a private copy through the app, images, OPDS or content APIs. An admin's normal content
 requests follow the same rule. **My private copies → Manage** lets the owner pause updates, remove a copy while
