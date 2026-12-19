@@ -120,7 +120,7 @@ const SURFACES = [
   'components/HeroCarousel.tsx',
   'components/MosaicArt.tsx',
   'components/CheckForNew.tsx',
-  // UI refresh, phase 2: Offline downloads (its keys and covers), Lists' cards and History's rows.
+  // UI refresh, phase 2: Offline downloads (its keys, the covers, the storage bar), Lists' cards and History's rows.
   'app/downloads/page.tsx',
   'components/OfflineCover.tsx',
   'app/collections/page.tsx',

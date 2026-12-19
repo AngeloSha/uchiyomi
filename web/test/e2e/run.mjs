@@ -210,10 +210,12 @@ try {
     // The Offline summary covers saved copies on this device, even when the server is online.
     if (name === 'downloads') {
       const dl = await page.evaluate(() => ({
-        server: !!document.querySelector('[data-downloads-view], [data-downloads-empty], p a[href*="view=downloads"]'),
+        server: !!document.querySelector('[data-downloads-view], [data-downloads-empty]'),
+        pointer: !!document.querySelector('[data-server-downloads-pointer] a[href*="view=downloads"]'),
         summary: document.querySelector('[data-offline-summary]')?.textContent,
       }));
       if (dl.server || /On the server|Downloading now/.test(text)) bad('the Offline tab shows server downloads');
+      else if (!dl.pointer) bad('the Offline tab does not point to Library -> Downloads');
       else if (!dl.summary) bad('the Offline tab has no saved chapter count');
       else ok('the Offline tab summarizes this device’s copies');
     }
@@ -664,11 +666,13 @@ try {
         signedOut: !!document.querySelector('input[type=password]'),
         path: location.pathname,
         readerLinks: document.querySelectorAll('[data-offline-series] ul a[href*="/reader"]').length,
-        server: !!document.querySelector('[data-downloads-view], [data-downloads-empty], p a[href*="view=downloads"]'),
+        server: !!document.querySelector('[data-downloads-view], [data-downloads-empty]'),
+        pointer: !!document.querySelector('[data-server-downloads-pointer]'),
       }));
       page.off('request', countJobs);
       jobsAsked ? bad(`offline, the app asked the server what it is fetching ${jobsAsked} time(s)`) : ok('offline, nothing asks the server what it is fetching');
       if (home.server) bad('offline, the Offline tab shows server downloads');
+      if (home.pointer) bad('offline, the Offline tab points to Library -> Downloads, which needs the server');
       await shot('26-coldboot-downloads');
       if (home.signedOut) bad('a cold boot with no network showed the sign-in page');
       else if (!/\/downloads/.test(home.path)) bad(`a cold boot with no network landed on ${home.path}, not the downloads`);
