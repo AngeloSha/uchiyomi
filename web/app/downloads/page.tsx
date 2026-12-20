@@ -182,8 +182,9 @@ function DeviceDownloads({ user, status }: Pick<ReturnType<typeof useAuth>, 'use
             <IcRefresh width={15} height={15} className={syncing ? 'animate-spin text-accent' : ''} /> {syncing ? tr('Syncing…') : tr('Sync now')}
           </button>
         </div>
-        {/* Reserve the Delete all button’s height while selecting or saving the first chapter. */}
-        <div className="mt-1 flex min-h-8 items-center gap-2 text-xs text-fog-500">
+        {/* Reserve the Delete all button's height while a save is queued, so the first chapter landing does not push
+            the page down. Only then: an Offline page with nothing saved or queued keeps its old, shorter header. */}
+        <div className={`mt-1 flex items-center gap-2 text-xs text-fog-500${jobs.length > 0 ? ' min-h-8' : ''}`}>
           <span data-offline-summary>{items.length === 1 ? tr('1 chapter') : tr('{n} chapters', { n: items.length })}
             {items.length > 0 && totalBytes != null && <> · {bytes(totalBytes)}</>}</span>
           {!online && <span className="inline-flex items-center gap-1 text-accent"><IcWifiOff width={13} height={13} /> {tr('offline')}</span>}

@@ -79,7 +79,7 @@ import { NumberingSheet } from '@/components/NumberingSheet';
 import type { PlanMode } from '@/lib/numbering';
 import { AddSeriesDialog } from '@/components/AddSeriesDialog';
 import { editionChipLabels } from '@/lib/editions';
-import { continueChoice, continueText, readCountText } from '@/lib/continueLabel';
+import { continueChoice, continueText, inReadingOrder, readCountText } from '@/lib/continueLabel';
 import { radarText } from '@/lib/radar';
 import { catchUpText } from '@/lib/readingTime';
 import { offlineKeyShown, seriesActionGroups, type SeriesActionId } from '@/lib/seriesActions';
@@ -1370,6 +1370,16 @@ function SeriesInner() {
   };
 
   const openOfflinePicker = () => setChoosingOffline(true);
+  // ⚠️ The Offline key's tap is still "Save all offline", as it was before the chapter picker: one tap saves every
+  // chapter this device lacks. The picker is an addition, under More → Chapters → Choose chapters to save offline.
+  // Making the key open the picker would turn a one-tap save into a dialog for everyone who already uses it.
+  // A pruned chapter has no pages left on the server, so it is skipped silently, as it always was.
+  const saveAllOffline = async () => {
+    if (!books || !savedBookIds) return;
+    const todo = inReadingOrder(books.content).filter(b => !b.pruned && !downloaded.has(b.id) && !queuedBookIds.has(b.id));
+    if (!todo.length) { toast(tr('Everything is already saved offline'), 'success'); return; }
+    await saveOffline(todo.map(b => b.id));
+  };
 
   // ---- select mode -------------------------------------------------------------------------------
   const togglePickBook = (bookId: string) =>
@@ -1818,7 +1828,8 @@ function SeriesInner() {
     isAdmin, mayDownload: canDownload(user), mayUpload: isAdmin || user?.perms?.canUploadManually === true, booksCount: series?.booksCount ?? 0, mayArchive,
     autoHero: !!series?.autoHero, hasFolder: !!series?.folder, offline: authStatus === 'offline', notes: notesCounts,
     hiddenChapters: series?.hiddenChapters ?? 0,
-    busy: { checkNew: checking, archive: acting, newBanner: busyAdmin },
+    mayChooseOffline: offlineKeyShown({ nothingYet, desktop: isDesktop() }),
+    busy: { checkNew: checking, archive: acting, newBanner: busyAdmin, chooseOffline: !books || !savedBookIds },
   });
   const runAction = (a: SeriesActionId) => {
     switch (a) {
@@ -1827,6 +1838,7 @@ function SeriesInner() {
       case 'markAllUnread': void markAllUnread(); break;
       case 'translateAhead': setTranslatingNext(true); break;
       case 'upload': router.push(`/upload/?seriesId=${encodeURIComponent(id)}`); break;
+      case 'chooseOffline': openOfflinePicker(); break;
       case 'findMissing': setFindingMissing(true); break;
       case 'hidden': setShowHidden(true); break;
       case 'archive': void archiveSlowly(); break;
@@ -1882,7 +1894,9 @@ function SeriesInner() {
       {/* Four keys, or three where there is nothing to save offline. Equal widths, whatever their number. */}
       <div data-series-keys className="mt-0.5 grid auto-cols-fr grid-flow-col gap-1.5">
         <FavouriteKey on={fav} pops={favPops} onToggle={toggleFav} />
-        {/* Show progress while saving. Idle opens the chapter picker for this device. */}
+        {/* "Save all offline", not "Download all": this copies to THIS DEVICE; the server side is Fetch (☁). Never on
+            Uchiyomi Desktop, where this device IS the server (lib/desktop.ts). The key's word is "Offline", its name the
+            whole action. While a save for this series is queued it shows the count and opens the Offline page. */}
         {offlineKeyShown({ nothingYet, desktop: isDesktop() }) && (
           <SeriesKey icon={offlineTotal > 0
             ? <span aria-hidden className="flex h-6 max-w-full flex-col items-center justify-center tabular-nums">
@@ -1893,10 +1907,8 @@ function SeriesInner() {
               </span>
             : <IcDownload width={20} height={20} aria-hidden />}
             label={tr('Offline')}
-            name={offlineTotal > 0 ? [tr('View offline downloads'), offlineSavedCount(offlineSaved, offlineTotal), pageProgress].filter(Boolean).join(' ') : tr('Choose chapters to save offline')}
-            attrs={offlineTotal > 0 ? undefined : { 'aria-haspopup': 'dialog' }}
-            disabled={offlineTotal === 0 && (!books || !savedBookIds)}
-            onClick={offlineTotal > 0 ? showOfflineDownloads : openOfflinePicker} />
+            name={offlineTotal > 0 ? [tr('View offline downloads'), offlineSavedCount(offlineSaved, offlineTotal), pageProgress].filter(Boolean).join(' ') : tr('Save all offline')}
+            onClick={offlineTotal > 0 ? showOfflineDownloads : () => void saveAllOffline()} />
         )}
         <SeriesKey icon={<IcListAdd />} label={tr('List')} title={tr('Add to list')} onClick={() => setCollecting(true)}
           attrs={{ 'aria-haspopup': 'dialog' }} />

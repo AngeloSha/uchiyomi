@@ -19,6 +19,7 @@ import puppeteer from 'puppeteer';
 import { mkdirSync, writeFileSync } from 'fs';
 import { networkCuts } from './networkCut.mjs';
 import { sheetNavigationWalk } from './sheetNavigationWalk.mjs';
+import { pressSeriesMoreItem } from './seriesMore.mjs';
 import { collectionMembershipWalk, pagedFitWalk, manualUploadWalk } from './reviewFrontendWalk.mjs';
 
 const BASE = process.env.BASE || 'http://127.0.0.1:18140';
@@ -472,14 +473,15 @@ try {
       await tapVisible(libraryLink.asElement());
       await page.waitForSelector('[data-chapter-rows] [id^="ch-"]');
       phase = 'queuing the series';
-      const saveButton = await page.waitForSelector('::-p-aria(Choose chapters to save offline)');
+      // The Offline key is the one-tap Save all offline; the picker is under More (hook choose-offline).
+      const saveButton = await page.waitForSelector('button[data-series-more]');
       // A moving route makes the fixed sheet relative to the series page until PageTransition
       // removes its transform. Measure changes from switching presets once the route has settled.
       await page.waitForFunction(el => {
         const route = el.closest('main > div');
         return !route || getComputedStyle(route).transform === 'none';
       }, {}, saveButton);
-      await tapVisible(saveButton);
+      if (!await pressSeriesMoreItem(page, 'choose-offline')) throw new Error('More does not offer Choose chapters to save offline');
       const preset = range => page.waitForSelector('input[name="offline-range"][value="' + range + '"]');
       const rowTops = () => page.$$eval('input[name="offline-range"]', rows => rows.map(row => row.getBoundingClientRect().top));
       await page.waitForSelector('input[name="offline-range"]:checked');

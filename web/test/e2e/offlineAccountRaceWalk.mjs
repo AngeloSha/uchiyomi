@@ -89,9 +89,7 @@ try{
   await login(owner);await page.evaluate(async()=>{await navigator.serviceWorker.ready;});await page.reload({waitUntil:'networkidle2'});
   check('real service worker controls the initial app',await page.evaluate(()=>!!navigator.serviceWorker.controller));
   const first=await upload(1,1);seriesId=first.seriesId;completedBookId=first.bookId;
-  await page.goto(`${base}/series/?id=${seriesId}`,{waitUntil:'networkidle2'});await page.locator('::-p-aria(Choose chapters to save offline)').click();
-  await page.locator('input[name="offline-range"][value="all"]').click();
-  await page.locator('[data-offline-save-confirm]').click();await waitStored(completedBookId);
+  await page.goto(`${base}/series/?id=${seriesId}`,{waitUntil:'networkidle2'});await page.locator('::-p-aria(Save all offline)').click();await waitStored(completedBookId);
   const before=await records();check('first real private chapter is fully saved under A',before.chapters.some(row=>row.key===`${owner.id}:${completedBookId}`)&&before.pages.some(row=>row.key===`${owner.id}:${completedBookId}:1`));
   const second=await upload(2,2);pendingBookId=second.bookId;
   await page.reload({waitUntil:'networkidle2'});await page.waitForSelector('[data-topbar]');
@@ -104,9 +102,7 @@ try{
     void cdp.send('Fetch.continueRequest',{requestId:event.requestId}).catch(()=>{});
   });
   await cdp.send('Fetch.enable',{patterns:[{urlPattern:`${base}/img/books/${pendingBookId}/page/2*`,requestStage:'Response'}]});
-  await page.locator('::-p-aria(Choose chapters to save offline)').click();
-  await page.locator('input[name="offline-range"][value="all"]').click();
-  await page.locator('[data-offline-save-confirm]').click();
+  await page.locator('::-p-aria(Save all offline)').click();
   for(let n=0;n<300&&!held;n++)await sleep(100);assert.ok(held,'an actual second-page response must be paused');assert.equal(held.responseStatusCode,200,'the real server authorized A before the switch');
   const during=await records();check('race holds a real authorized private response',race.heldResponse.status===200&&race.heldResponse.privateHeader==='1');
   check('first page is staged under A while the chapter remains unpublished',during.pages.some(row=>row.key.startsWith(`${owner.id}:${pendingBookId}:pending:`))&&!during.chapters.some(row=>row.bookId===pendingBookId));await shot('a-download-paused');

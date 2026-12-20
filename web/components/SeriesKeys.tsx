@@ -11,7 +11,7 @@ import { t as tr } from '@/lib/i18n';
 import type { SeriesActionGroup, SeriesActionId } from '@/lib/seriesActions';
 import type { MenuItem } from './ContextMenu';
 import { Sheet } from './ui';
-import { IcUpload, IcCheck, IcHeart, IcHourglass, IcMoments, IcMore, IcPencil, IcRefresh, IcTrash } from './icons';
+import { IcUpload, IcCheck, IcDownload, IcHeart, IcHourglass, IcMoments, IcMore, IcPencil, IcRefresh, IcTrash } from './icons';
 
 type Glyph = { size?: number; className?: string };
 /** The icons' own stroke style (components/icons.tsx `base`), for the few glyphs only this page draws. */
@@ -41,6 +41,7 @@ export function ActionIcon({ id, size = 16 }: { id: SeriesActionId; size?: numbe
     case 'markAllRead': return <IcCheck {...p} />;
     case 'markAllUnread': return <IcUnread size={size} />;
     case 'upload': return <IcUpload {...p} />;
+    case 'chooseOffline': return <IcDownload {...p} />;
     case 'findMissing': return <IcFindMissing size={size} />;
     case 'archive': return <IcHourglass {...p} />;
     case 'checkNew': return <IcRefresh {...p} />;
@@ -69,7 +70,7 @@ export interface SeriesKeyProps {
   /** The word under the icon. */
   label: string;
   /**
-   * What a screen reader says, when it is more than the word: the Offline key is "Choose chapters to save offline". It contains the
+   * What a screen reader says, when it is more than the word: the Offline key is "Save all offline". It contains the
    * word, so a voice command naming what is on screen still finds the key.
    */
   name?: string;

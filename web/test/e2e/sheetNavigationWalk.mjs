@@ -1,4 +1,4 @@
-import { openSeriesMore } from './seriesMore.mjs';
+import { openSeriesMore, pressSeriesMoreItem } from './seriesMore.mjs';
 
 // Part of run.mjs: use its signed-in, seeded app, error collection and screenshots.
 // Cover both sides of sm/lg, an unfolded screen, landscape, and nonzero safe areas.
@@ -23,10 +23,11 @@ export async function sheetNavigationWalk({ page, base, seriesHref, ok, bad, sho
         .every((y) => el.contains(document.elementFromPoint(x, y)));
   });
   try {
-    // Start on the desktop series page. Leave its chapters unsaved for the mobile download walk.
-    const offline = await page.waitForSelector('::-p-aria(Choose chapters to save offline[role="button"])');
-    await offline.focus();
-    await page.keyboard.press('Enter');
+    // Start on the desktop series page. Leave its chapters unsaved for the mobile download walk. The Offline key is
+    // still the one-tap Save all offline; the picker is More → Choose chapters to save offline, and the menu hands
+    // focus back to the More key before the picker opens, so that is where Escape returns it.
+    const offline = await page.waitForSelector('button[data-series-more]');
+    if (!await pressSeriesMoreItem(page, 'choose-offline')) bad('More does not offer Choose chapters to save offline');
     await page.waitForSelector('input[name="offline-range"]:checked:focus');
     await page.keyboard.press('Tab');
     await page.waitForSelector('#offline-count:focus');
@@ -57,7 +58,7 @@ export async function sheetNavigationWalk({ page, base, seriesHref, ok, bad, sho
     await page.keyboard.press('Escape');
     await page.waitForSelector('[data-shell-sheet]', { hidden: true });
     await page.waitForFunction(el => el === document.activeElement, {}, offline);
-    ok('Escape returns focus to Offline on the desktop series page');
+    ok('Escape returns focus to More on the desktop series page');
 
     for (const [width, height, bottom] of layouts) {
       const label = `${width}x${height}-safe${bottom}`;
