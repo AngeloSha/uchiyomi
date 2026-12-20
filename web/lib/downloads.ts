@@ -373,55 +373,122 @@ export async function getPageBlob(bookId: string, n: number,expectedOwnerId?:str
   } catch { return undefined; }
 }
 
-const activeDownloads=new Map<string,Promise<OfflineChapter>>();
-export async function downloadChapter(
-  bookId: string,
-  onProgress?: (done: number, total: number) => void,
-  expectedOwnerId?:string|null,
-): Promise<OfflineChapter> {
-  const actor=actorOf(expectedOwnerId);assertActor(actor);
-  const key=chapterKey(bookId,actor),existing=activeDownloads.get(key);if(existing)return existing;
-  const pending=saveChapter(bookId,actor,onProgress).finally(()=>{if(activeDownloads.get(key)===pending)activeDownloads.delete(key);});
-  activeDownloads.set(key,pending);return pending;
+// Page counts advance after local writes. Byte counts include the current in-flight page.
+type PageProgress = (done: number, total: number, received: number, expected?: number) => void;
+interface SaveOptions { ifMissing?: boolean; signal?: AbortSignal; attempt?: string }
+const activeDownloads = new Map<string, { pending: Promise<OfflineChapter>; listeners: Set<PageProgress> }>();
+
+// Local HTTP servers lack randomUUID. These are storage keys, not credentials.
+export function offlineAttemptId() {
+  return crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
 }
-async function saveChapter(bookId:string,actor:string,onProgress?: (done:number,total:number)=>void):Promise<OfflineChapter>{
-  const d=await db();assertActor(actor);
+
+function stagedPages(key: string, attempt: string) {
+  const prefix = key + ':pending:' + attempt + ':';
+  return IDBKeyRange.bound(prefix + '0', prefix + '9\uffff');
+}
+
+// The published copy never uses staging keys. A restarted worker can safely reclaim
+// the abandoned pages for this account and attempt without touching completed pages.
+export async function clearOfflineAttempt(bookId: string, owner: string, attempt: string) {
+  const d = await db();
+  assertActor(owner);
+  await d.delete('pages', stagedPages(chapterKey(bookId, owner), attempt));
+}
+
+export async function downloadChapter(
+  bookId: string, onProgress?: PageProgress, expectedOwnerId?: string | null, options: SaveOptions = {},
+): Promise<OfflineChapter> {
+  const owner = actorOf(expectedOwnerId);
+  assertActor(owner);
+  const key = chapterKey(bookId, owner);
+  let active = activeDownloads.get(key);
+  if (active && options.signal) {
+    // A manual batch can stop waiting for a Smart Offline save while the
+    // original transfer continues. Each caller owns its progress listener.
+    const { signal } = options;
+    signal.throwIfAborted();
+    const progress: PageProgress = (...args) => onProgress?.(...args);
+    active.listeners.add(progress);
+    let abort!: () => void;
+    const stopped = new Promise<never>((_, reject) => { abort = () => reject(signal.reason); });
+    signal.addEventListener('abort', abort, { once: true });
+    try { return await Promise.race([active.pending, stopped]); }
+    finally {
+      signal.removeEventListener('abort', abort);
+      active.listeners.delete(progress);
+    }
+  }
+  if (!active) {
+    const listeners = new Set<PageProgress>();
+    const progress: PageProgress = (...args) => listeners.forEach(fn => fn(...args));
+    const save = (attempt: string) => saveChapter(bookId, owner, progress, attempt, options);
+    // Queue attempts are scoped to a job lock or a single fallback lease. A
+    // direct download without Web Locks needs its own staging area too.
+    const pending = (globalThis.navigator?.locks
+      ? navigator.locks.request('uchiyomi-offline-chapter-' + key, { signal: options.signal }, () => save(options.attempt ?? 'direct'))
+      : save(options.attempt ?? offlineAttemptId())).finally(() => activeDownloads.delete(key));
+    active = { pending, listeners };
+    activeDownloads.set(key, active);
+  }
+  if (onProgress) active.listeners.add(onProgress);
+  return active.pending;
+}
+
+async function saveChapter(bookId: string, actor: string, onProgress: PageProgress, attempt: string, { signal, ifMissing }: SaveOptions): Promise<OfflineChapter> {
+  const d = await db();
+  const key = chapterKey(bookId, actor);
+  const staged = (number: number) => key + ':pending:' + attempt + ':' + number;
+  const cleanup = () => d.delete('pages', stagedPages(key, attempt));
+  assertActor(actor);
+  await cleanup();
+  assertActor(actor);
+  signal?.throwIfAborted();
+  // A different tab or Smart Offline may already have published this chapter while
+  // we waited for the lock, or the last tab closed just before updating the job.
+  if (ifMissing) {
+    const copy = await getOfflineChapter(bookId, actor);
+    assertActor(actor);
+    if (copy) {
+      invalidateDownloadedSeries();
+      return copy;
+    }
+  }
   const requestedAt = Date.now();
-  const manifest = await api<DownloadManifest>(`/api/books/${bookId}/download-manifest`,{expectedOwnerId:actor});
+  const manifest = await api<DownloadManifest>(`/api/books/${bookId}/download-manifest`, { expectedOwnerId: actor, signal });
   assertActor(actor);
   const dev = deviceId();
   await api('/api/downloads', {
-    expectedOwnerId:actor,
+    expectedOwnerId: actor, signal,
     json: { bookId, seriesId: manifest.seriesId, deviceId: dev, status: 'downloading', pageCount: manifest.pageCount, bytes: manifest.totalBytes },
   }).catch(() => {});
 
-  assertActor(actor);
-  let done = 0;
-  let received = 0;
-  const attempt=crypto.randomUUID();
-  const staged=(number:number)=>`${actor}:${bookId}:pending:${attempt}:${number}`;
-  const cleanup=async()=>{for(let n=0;n<done;n++)await d.delete('pages',staged(manifest.pages[n].number)).catch(()=>{});};
+  // The server sum skips pages of unknown size. Show a total only when every
+  // length is present, and stop trusting it if the actual image differs.
+  let expected = manifest.pages.every(p => p.bytes != null && p.bytes > 0) ? manifest.totalBytes : undefined;
+  let done = 0, received = 0;
   try {
+    assertActor(actor);
+    signal?.throwIfAborted();
+    onProgress(0, manifest.pages.length, 0, expected);
     for (const p of manifest.pages) {
       assertActor(actor);
-      const res = await apiResponse(p.url,{expectedOwnerId:actor});
-      const blob = await res.blob();
+      signal?.throwIfAborted();
+      const blob = await readNetworkPage(p.url, actor, size => {
+        onProgress(done, manifest.pages.length, received + size, expected);
+      }, signal);
       assertActor(actor);
+      signal?.throwIfAborted();
       await d.put('pages', blob, staged(p.number));
+      if (blob.size !== p.bytes) expected = undefined;
       received += blob.size;
       done++;
       assertActor(actor);
-      onProgress?.(done, manifest.pages.length);
+      onProgress(done, manifest.pages.length, received, expected);
     }
-  } catch (e) {
-    // Take the half-download with us. The `chapters` record below is the ONLY index of what is stored, and it
-    // is written last, so a failure at page 30 of 50 used to strand 29 full-size blobs that no UI path could
-    // ever reach: deleteDownload reads the meta first and skips the pages when it is missing, and
-    // clearAllDownloads iterates listDownloads(), which reads only `chapters`. Smart-offline re-runs on every
-    // visibilitychange and every `online` event, so on a phone with poor signal this accumulated daily until
-    // the quota filled -- at which point "free up space" moved nothing, because nothing knew they were there.
-    await cleanup();
-    throw e;
+  } catch (error) {
+    await cleanup().catch(() => {});
+    throw error;
   }
 
   const meta: OfflineChapter = {
@@ -451,17 +518,26 @@ async function saveChapter(bookId:string,actor:string,onProgress?: (done:number,
     assertActor(actor);
     const tx=d.transaction(['pages','chapters'],'readwrite');
     try{
-      for(const p of manifest.pages){
-        const blob=await tx.objectStore('pages').get(staged(p.number));assertActor(actor);
-        if(!blob)throw new Error('offline staged page missing');
-        await tx.objectStore('pages').put(blob,pageKey(bookId,p.number,actor));
-        await tx.objectStore('pages').delete(staged(p.number));
-      }
       // Check the previous copy inside the publish transaction. It may have been read while the
       // transfer was in flight. Downloading a chapter must never count as reading it again.
       const chapters = tx.objectStore('chapters');
       const current: OfflineChapter | undefined = await chapters.get(meta.key);
       assertActor(actor);
+      if (ifMissing && current) {
+        // Browsers without Web Locks may have raced another tab. Keep its committed copy.
+        await tx.objectStore('pages').delete(stagedPages(key, attempt));
+        await tx.done;
+        assertActor(actor);
+        invalidateDownloadedSeries();
+        return current;
+      }
+      for(const p of manifest.pages){
+        signal?.throwIfAborted();
+        const blob=await tx.objectStore('pages').get(staged(p.number));assertActor(actor);
+        if(!blob)throw new Error('offline staged page missing');
+        await tx.objectStore('pages').put(blob,pageKey(bookId,p.number,actor));
+        await tx.objectStore('pages').delete(staged(p.number));
+      }
       const progress = manifest.readProgress;
       // Even with a fast server clock, imported progress always predates this save.
       // A chapter already read elsewhere must never qualify for cleanup just by downloading it.
@@ -475,19 +551,41 @@ async function saveChapter(bookId:string,actor:string,onProgress?: (done:number,
         meta.lastPageAt = current.lastPageAt;
         meta.lastCompleted = current.lastCompleted;
       }
+      signal?.throwIfAborted();
       await chapters.put(meta);
       assertActor(actor);
+      signal?.throwIfAborted();
       await tx.done;
     }catch(error){try{tx.abort();}catch{}await tx.done.catch(()=>{});throw error;}
-  }catch(error){await cleanup();throw error;}
+  }catch(error){await cleanup().catch(() => {});throw error;}
   invalidateDownloadedSeries();
   assertActor(actor);
   await api('/api/downloads', {
-    expectedOwnerId:actor,
+    expectedOwnerId: actor, signal,
     json: { bookId, seriesId: manifest.seriesId, deviceId: dev, status: 'complete', pageCount: manifest.pageCount, bytes: meta.totalBytes },
   }).catch(() => {});
   assertActor(actor);
   return meta;
+}
+
+async function readNetworkPage(url: string, owner: string, onBytes: (received: number) => void, signal?: AbortSignal) {
+  const response = await apiResponse(url, { expectedOwnerId: owner, signal });
+  if (!response.body || typeof TransformStream === 'undefined') return response.blob();
+  let received = 0;
+  let lastUpdate = performance.now();
+  const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      assertActor(owner);
+      received += chunk.byteLength;
+      const now = performance.now();
+      if (now - lastUpdate >= 250) {
+        onBytes(received);
+        lastUpdate = now;
+      }
+      controller.enqueue(chunk);
+    },
+  }), { signal });
+  return new Response(body, { headers: response.headers }).blob();
 }
 
 export async function deleteDownload(bookId: string, expectedOwnerId?: string | null): Promise<void> {

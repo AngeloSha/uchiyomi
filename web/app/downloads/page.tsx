@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { getCurrentUser } from '@/lib/api';
 import { useLayer, useLayers } from '@/lib/layers';
+import { controlOfflineJob, dismissOfflineJob, retryOfflineJob, useOfflineJobs } from '@/lib/offlineJobs';
+import { OfflineJobProgress } from '@/components/OfflineJobProgress';
 import { chapterOrderAsc } from '@/lib/chapterOrder';
 import { offlineContinue, offlineProgress, orderOfflineChapters } from '@/lib/offlineReading';
 import { readerHref } from '@/lib/healthLinks';
@@ -63,6 +65,7 @@ function DeviceDownloads({ user, status }: Pick<ReturnType<typeof useAuth>, 'use
   const desktop = isDesktop();
   useEffect(() => { if (desktop) router.replace('/library/?view=downloads'); }, [desktop, router]);
 
+  const jobs = useOfflineJobs(desktop ? null : ownerId);
   useEffect(() => {
     if (desktop || !ownerId) return;
     const controller = new AbortController();
@@ -98,6 +101,18 @@ function DeviceDownloads({ user, status }: Pick<ReturnType<typeof useAuth>, 'use
   }, []);
 
   if (desktop) return null;
+
+  const changeJob = async (id: string, action: 'retry' | 'dismiss' | 'pause' | 'resume' | 'cancel') => {
+    if (!ownerId || getCurrentUser() !== ownerId) return;
+    try {
+      if (action === 'retry') await retryOfflineJob(ownerId, id);
+      else if (action === 'dismiss') await dismissOfflineJob(ownerId, id);
+      else await controlOfflineJob(ownerId, id, action);
+    } catch {
+      if (getCurrentUser() === ownerId)
+        toast(tr('Could not update this download'), 'error');
+    }
+  };
 
   const toggleSeries = (id: string) => {
     setExpandedSeries(previous => {
@@ -167,7 +182,9 @@ function DeviceDownloads({ user, status }: Pick<ReturnType<typeof useAuth>, 'use
             <IcRefresh width={15} height={15} className={syncing ? 'animate-spin text-accent' : ''} /> {syncing ? tr('Syncing…') : tr('Sync now')}
           </button>
         </div>
-        <div className="mt-1 flex items-center gap-2 text-xs text-fog-500">
+        {/* Reserve the Delete all button's height while a save is queued, so the first chapter landing does not push
+            the page down. Only then: an Offline page with nothing saved or queued keeps its old, shorter header. */}
+        <div className={`mt-1 flex items-center gap-2 text-xs text-fog-500${jobs.length > 0 ? ' min-h-8' : ''}`}>
           <span data-offline-summary>{items.length === 1 ? tr('1 chapter') : tr('{n} chapters', { n: items.length })}
             {items.length > 0 && totalBytes != null && <> · {bytes(totalBytes)}</>}</span>
           {!online && <span className="inline-flex items-center gap-1 text-accent"><IcWifiOff width={13} height={13} /> {tr('offline')}</span>}
@@ -198,6 +215,15 @@ function DeviceDownloads({ user, status }: Pick<ReturnType<typeof useAuth>, 'use
         </p>
       )}
 
+      {jobs.length > 0 && (
+        <section id="offline-jobs" aria-labelledby="offline-jobs-heading" className="space-y-2 px-5 pt-4 lg:px-0">
+          <h2 id="offline-jobs-heading" className="font-display text-lg font-semibold">{tr('Offline downloads')}</h2>
+          {jobs.map(job => <OfflineJobProgress key={job.id} job={job}
+            onControl={action => void changeJob(job.id, action)}
+            onRetry={() => void changeJob(job.id, 'retry')} onDismiss={() => void changeJob(job.id, 'dismiss')} />)}
+        </section>
+      )}
+
       {items.length > 0 && (
         <div className="flex items-center justify-between gap-2 px-5 pt-4 lg:px-0">
           <label className="flex min-w-0 items-center gap-2 text-xs text-fog-400">
@@ -217,7 +243,7 @@ function DeviceDownloads({ user, status }: Pick<ReturnType<typeof useAuth>, 'use
         </div>
       )}
 
-      {loaded && items.length === 0 ? (
+      {loaded && items.length === 0 && jobs.length === 0 ? (
         <EmptyState art={ART.emptyDownloads} title={tr('No downloads yet')}
           sub={online
             ? tr('Tap the download icon on any chapter — or turn on Keep favorites offline under Profile → Settings → Downloads — to read offline. Perfect for flights and commutes.')
