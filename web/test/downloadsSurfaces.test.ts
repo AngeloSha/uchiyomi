@@ -45,6 +45,8 @@ test('the floating pill is gone, and the Offline tab is this device only', () =>
 });
 
 test('pending or failed device saves take precedence over the empty Offline screen', () => {
+  // Reintroduce by dropping `&& jobs.length === 0` from the empty state: an Offline page with a queued save says "No
+  // downloads yet" under its own progress card.
   const page = code(read('app/downloads/page.tsx'));
   assert.match(page, /jobs\.length > 0 && \([\s\S]*?jobs\.map\(job => <OfflineJobProgress/, 'every pending or failed group has its own progress and actions');
   assert.match(page, /loaded && items\.length === 0 && jobs\.length === 0 \? \(\s*<EmptyState/, 'an unfinished group must not say there are no downloads');
