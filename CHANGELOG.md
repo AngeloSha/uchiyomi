@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.114.0 — 2026-12-20
+
+**Choose which chapters to save offline, and follow their progress on the Offline page.**
+
+### Offline
+
+- **Choose chapters to save offline** (a series' More → Chapters) saves the next few chapters, from the beginning, every unread chapter, the whole series, or chapters you search and pick ([#536](https://github.com/AngeloSha/uchiyomi/pull/536), **nVitius**). Next and From the beginning remember their own counts. The Offline key on a series still saves everything this device lacks in one tap, as before.
+- While a save runs, the series' Offline key shows how far it got and opens the Offline page, which lists each save with its chapters, pages, size and speed, and can pause, resume, cancel or retry it. Cancel keeps the chapters already saved.
+- Saves wait in a per-account queue that survives a reload and works across tabs, alongside Smart Offline. Opened with no connection, the app keeps them queued and carries on once it is back online. Saves run while the web app is open.
+
+### Upgrading
+
+- Nothing to do: pull and restart.
+
 ## v0.113.0 — 2026-12-19
 
 **ComicVine for comics, translate ahead from the series page, per-library 18+ rules, and series hidden inside mixed folders are found.**
