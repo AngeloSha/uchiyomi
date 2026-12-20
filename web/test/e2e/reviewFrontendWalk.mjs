@@ -159,7 +159,15 @@ export async function pagedFitWalk({ page, base, token, seriesHref, bookId, ok, 
       await page.keyboard.press('z');
       await page.waitForFunction(() => document.querySelectorAll('[data-paged-scroll="0"] img').length === 1);
       const focusedPage = await page.$eval('[data-paged-scroll="0"] img', el => el.alt);
-      await page.keyboard.press('PageDown'); await sleep(250);
+      // A smooth PageDown can still be moving after 250 ms. Wait for the reader's
+      // 88% step (or the foot of the page) before forcing the pane to the bottom.
+      await page.keyboard.press('PageDown');
+      await page.waitForFunction(() => {
+        const pane = document.querySelector('[data-paged-scroll="0"]');
+        if (!pane || pane.scrollTop <= 0) return false;
+        const target = Math.min(pane.scrollHeight - pane.clientHeight, pane.clientHeight * 0.88);
+        return Math.abs(pane.scrollTop - target) <= 0.5;
+      });
       const reading = await page.$eval('[data-paged-scroll="0"]', pane => ({ top: pane.scrollTop,
         slide: Math.round(Math.abs(pane.parentElement.scrollLeft) / pane.parentElement.clientWidth),
         label: pane.querySelector('img')?.alt }));

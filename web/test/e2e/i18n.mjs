@@ -5,6 +5,7 @@
 // which technically "works" and looks broken to anyone who reads it.
 import puppeteer from 'puppeteer';
 import assert from 'node:assert/strict';
+import { LOGIN_FORM, openControlledReader, submitPasswordForm } from './browserSignIn.mjs';
 import { waitForLoginCooldown } from './loginCooldown.mjs';
 import { readdirSync, readFileSync, mkdirSync } from 'fs';
 
@@ -13,7 +14,6 @@ const OUT = process.env.OUT || 'test/e2e/shots-i18n';
 mkdirSync(OUT, { recursive: true });
 
 const LOCALES = ['en', 'es', 'fr', 'de', 'pt-BR', 'ru', 'ja', 'zh', 'ar'];
-const LOGIN_FORM = 'form:has(input[autocomplete="username"]):has(input[autocomplete="current-password"])';
 const fails = [];
 const b = await puppeteer.launch({ headless: 'new', args: ['--no-sandbox', '--disable-dev-shm-usage'] });
 const p = await b.newPage();
@@ -26,17 +26,7 @@ async function signIn() {
   // The preceding browser walks share the server's ten-sign-ins/five-minutes address budget.
   // Respect one advertised cooldown; never bypass the limit or treat a refusal as signed in.
   for (let attempt = 0; attempt < 2; attempt++) {
-    // As in run.mjs, fill the real form like a password manager. Locator.fill waits for stable
-    // geometry on the animated sign-in screen, even though these fields need no pointer input.
-    const submit = await p.waitForSelector(`${LOGIN_FORM} button[type="submit"]:enabled`, { visible: true, timeout: 30000 });
-    const [result] = await Promise.all([
-      p.waitForResponse((r) => new URL(r.url()).pathname === '/auth/login' && r.request().method() === 'POST', { timeout: 30000 }),
-      submit.evaluate((button, username, password) => {
-        button.form.querySelector('input[autocomplete="username"]').value = username;
-        button.form.querySelector('input[autocomplete="current-password"]').value = password;
-        button.click();
-      }, process.env.E2E_USER || 'e2e', process.env.E2E_PASS || 'e2e-passw0rd-123'),
-    ]);
+    const result = await submitPasswordForm(p, process.env.E2E_USER || 'e2e', process.env.E2E_PASS || 'e2e-passw0rd-123');
     if (result.status() === 429 && attempt === 0) {
       await waitForLoginCooldown(result.headers()['retry-after']);
       continue;
@@ -63,7 +53,7 @@ async function readyLibrary() {
   await p.waitForSelector('aside', { visible: true, timeout: 30000 });
 }
 
-await p.goto(BASE, { waitUntil: 'networkidle2', timeout: 60000 });
+await openControlledReader(p, BASE);
 await readyAuthenticated();
 
 // `?sort=updated`: since v0.60.0 the order is one key in the toolbar saying the order in force, and this check reads its

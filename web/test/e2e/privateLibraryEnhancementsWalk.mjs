@@ -1,6 +1,7 @@
 // Real server/browser acceptance. Creates only uniquely named fixture accounts/content and removes them.
 // No response interception: service workers, image upload, permissions and offline IndexedDB are real.
 import puppeteer from 'puppeteer';
+import { LOGIN_FORM, openControlledReader, submitPasswordForm } from './browserSignIn.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
@@ -17,8 +18,6 @@ const nativeProbeCache='uchi-private-native-cache-'+nonce;
 const title=`Private browser fixture ${nonce}`,password=`Fixture-${randomBytes(24).toString('base64url')}-A9`;
 const accounts=[],checks=[],failures=[],consoleErrors=[],serverErrors=[],expectedNetworkResponses=[],authResponses=[],connectivityTransitions=[],expectedErrors=new Set();
 let browser,page,adminToken,ownerToken,otherToken,owner,other,seriesId,bookId,loginAttempt=-1,offline=false,connectivity='online',step=0,authTransition=true,nativeOwnerProbe,nativeOtherProbe,offlineEvidence;
-// Account's Change password form also contains password inputs. It is never a sign-in screen.
-const LOGIN_FORM='form:has(input[type=text]):has(input[type=password])';
 const check=(name,condition,detail='')=>{checks.push({name,pass:!!condition,...(!condition?{detail}:{} )});console.log(`[${condition?'PASS':'FAIL'}] ${name}${!condition?' '+detail:''}`);if(!condition)failures.push(name);};
 const shot=async name=>page.screenshot({path:`${out}/${String(++step).padStart(2,'0')}-${name}.png`,waitForFonts:false});
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -45,13 +44,11 @@ async function clickText(text,scope='button'){
 }
 async function signIn(account){
   authTransition=true;
-  await page.goto(base,{waitUntil:'networkidle2'});await page.waitForSelector(LOGIN_FORM,{visible:true});
+  await openControlledReader(page,base);await page.waitForSelector(LOGIN_FORM,{visible:true});
   let token;
   for(let attempt=0;attempt<2;attempt++){
     loginAttempt=attempt;
-    await page.locator(`${LOGIN_FORM} input[type=text]`).fill(account.username);await page.locator(`${LOGIN_FORM} input[type=password]`).fill(password);
-    const pending=page.waitForResponse(r=>new URL(r.url()).pathname==='/auth/login'&&r.request().method()==='POST');
-    await page.locator(`${LOGIN_FORM} button[type=submit]`).click();const response=await pending;
+    const response=await submitPasswordForm(page,account.username,password);
     if(response.status()===429&&attempt===0){await waitForLoginCooldown(response.headers()['retry-after']);continue;}
     assert.equal(response.status(),200,'fixture browser login');const result=await response.json();assert.equal(result.user.id,account.id,'server-confirmed browser identity');token=result.accessToken;break;
   }
