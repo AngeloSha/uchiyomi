@@ -8,10 +8,6 @@ enum NativeAppAction: String, Decodable {
     var isAvailability: Bool { self == .controlsReady || self == .controlsUnavailable }
 }
 
-enum NativeNavigationLayout: String {
-    case side, bottom
-}
-
 /// Optional device controls for Profile. It never accepts an address, script or arbitrary native command.
 @MainActor
 final class NativeAppActionsBridge: NSObject, WKScriptMessageHandler {
@@ -25,8 +21,6 @@ final class NativeAppActionsBridge: NSObject, WKScriptMessageHandler {
     private weak var webView: WKWebView?
     private var epoch = UUID()
     private var pending = UUID()
-    private var layoutUpdate = UUID()
-    private var navigationLayout: NativeNavigationLayout?
     private var pendingControlsReady: Message?
 
     init(origin: URL, perform: @escaping (NativeAppAction) -> Void) {
@@ -35,42 +29,15 @@ final class NativeAppActionsBridge: NSObject, WKScriptMessageHandler {
     }
 
     func attach(_ view: WKWebView) { webView = view }
-    func reset() { epoch = UUID(); pending = UUID(); layoutUpdate = UUID(); pendingControlsReady = nil }
+    func reset() { epoch = UUID(); pending = UUID(); pendingControlsReady = nil }
     func retire() { reset(); webView = nil }
-
-    func setNavigationLayout(_ layout: NativeNavigationLayout?) {
-        guard navigationLayout != layout else { return }
-        navigationLayout = layout
-        publishNavigationLayout()
-    }
 
     // The caller can await validation of a queued acknowledgement before moving on.
     @discardableResult
     func documentDidFinish() -> Task<Void, Never>? {
-        publishNavigationLayout()
         guard let ready = pendingControlsReady, let webView, !webView.isLoading else { return nil }
         pendingControlsReady = nil
         return receive(ready, from: webView)
-    }
-
-    private func publishNavigationLayout() {
-        guard let webView else { return }
-        let epoch = self.epoch, update = UUID(), layout = navigationLayout?.rawValue
-        layoutUpdate = update
-        Task { [weak self, weak webView] in
-            guard let self, let webView, self.isLocal(webView.url), !webView.isLoading else { return }
-            let document = try? await webView.callAsyncJavaScript(
-                "return window.uchiyomiNative?.appActions?.documentID", arguments: [:], in: nil, contentWorld: .page)
-            guard let documentID = document as? String, UUID(uuidString: documentID) != nil,
-                  self.epoch == epoch, self.layoutUpdate == update, self.webView === webView else { return }
-            // Validate again in the same JavaScript turn as the DOM write, including after a reload.
-            _ = try? await webView.callAsyncJavaScript("""
-                if (window.uchiyomiNative?.appActions?.documentID !== documentID || !document.documentElement) return false;
-                if (layout === null) document.documentElement.removeAttribute('data-native-navigation-layout');
-                else document.documentElement.setAttribute('data-native-navigation-layout', layout);
-                return true;
-                """, arguments: ["documentID": documentID, "layout": layout as Any? ?? NSNull()], in: nil, contentWorld: .page)
-        }
     }
 
     // Each main document owns a fresh immutable identity, including after a same-origin reload.

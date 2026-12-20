@@ -86,10 +86,6 @@ final class NativeAppActionsTests: XCTestCase {
                 guard !web.isLoading else { return false }
                 return (try? await web.evaluateJavaScript("document.readyState === 'complete' && !!uchiyomiNative.appActions")) as? Bool == true
             }
-            bridge.setNavigationLayout(.side)
-            try await waitFor { (try? await web.evaluateJavaScript("document.documentElement.getAttribute('data-native-navigation-layout')")) as? String == "side" }
-            bridge.setNavigationLayout(.bottom)
-            try await waitFor { (try? await web.evaluateJavaScript("document.documentElement.getAttribute('data-native-navigation-layout')")) as? String == "bottom" }
             _ = try await web.evaluateJavaScript("uchiyomiNative.appActions.request('servers'); true")
             try await waitFor { actions == [.servers] }
             XCTAssertFalse(ready, "Opening app controls must not acknowledge cache startup")
@@ -118,9 +114,6 @@ final class NativeAppActionsTests: XCTestCase {
                 return current != oldDocument
             }
             bridge.documentDidFinish()
-            try await waitFor { (try? await web.evaluateJavaScript("document.documentElement.getAttribute('data-native-navigation-layout')")) as? String == "bottom" }
-            bridge.setNavigationLayout(nil)
-            try await waitFor { (try? await web.evaluateJavaScript("document.documentElement.hasAttribute('data-native-navigation-layout')")) as? Bool == false }
             _ = try await web.callAsyncJavaScript("window.webkit.messageHandlers.appActions.postMessage(retired); return true", arguments: ["retired": retired!], in: nil, contentWorld: .page)
             try await Task.sleep(nanoseconds: 100_000_000)
             XCTAssertEqual(actions, [.servers], "A message from a replaced document must not affect the current server")

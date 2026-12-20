@@ -34,8 +34,11 @@ final class CachedWebViewTests: XCTestCase {
         _ = try await web.callAsyncJavaScript(Self.seed, arguments: [:], in: nil, contentWorld: .page)
         try await reloadAndWait(web, "document.body.innerText.includes('Offline fixture') && !!document.documentElement.getAttribute('data-native-navigation-layout')")
         let layout = try await web.evaluateJavaScript("document.documentElement.getAttribute('data-native-navigation-layout')") as? String
-        if layout != "side" {
-            // No native takeover on a regular iPhone: the existing floating web bar remains.
+        if #available(iOS 27.1, *), window.traitCollection.verticalBarEdge != .unspecified {
+            XCTAssertEqual(layout, "side", "A system rail must also be advertised to the current web document")
+        }
+        if layout == "bottom" {
+            // Ordinary phones and the inner display in portrait keep the web bar.
             try await waitFor(web, "!!document.querySelector('nav.fixed.bottom-0 a[href^=\"/downloads\"]')")
             XCTAssertNil(model.navigation)
             let native = try await web.evaluateJavaScript("document.documentElement.hasAttribute('data-host-navigation')") as? Bool
@@ -75,6 +78,12 @@ final class CachedWebViewTests: XCTestCase {
         screenshot.name = "Duo purple navigation"; screenshot.lifetime = .keepAlways; add(screenshot)
         model.navigationBridge?.reset()
         try await waitFor(web, "!document.documentElement.hasAttribute('data-host-navigation') && !!document.querySelector('nav')")
+        // A quick rotation can invalidate the native session before WebKit observes
+        // the intermediate bottom layout. The final placement must reclaim the rail.
+        model.navigationBridge?.setLayout(.bottom)
+        model.navigationBridge?.setLayout(.side)
+        try await waitFor(web, "document.documentElement.hasAttribute('data-host-navigation') && !document.querySelector('nav.fixed.bottom-0')")
+        XCTAssertEqual(model.navigation?.selected, state.selected)
         await model.addServer()
     }
 
