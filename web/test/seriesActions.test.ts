@@ -195,8 +195,9 @@ test('single, selected, and all offline saves use the persistent queue and refre
   assert.match(page, /saveOffline\(\[bookId\]\)/);
   assert.match(page, /saveOffline\(saveable\.map\(/);
   assert.match(page, /if \(!todo\.length\) \{ toast\(tr\('Everything is already saved offline'\), 'success'\); return; \}\s*await saveOffline\(todo\.map\(b => b\.id\)\);/);
-  assert.match(page, /const todo = inReadingOrder\(books\.content\)\.filter\(b => !b\.pruned && !downloaded\.has\(b\.id\) && !queuedBookIds\.has\(b\.id\)\);/, 'Save all offline queues pruned or already saved chapters');
-  assert.match(page, /<OfflineSelectionSheet[\s\S]*?ascending=\{asc\} onSave=\{saveOffline\}/);
+  // Using the filtered rows here would offer only the chapters this device already has.
+  assert.match(page, /const todo = inReadingOrder\(catalog\.content\)\.filter\(b => !b\.pruned && !downloaded\.has\(b\.id\) && !queuedBookIds\.has\(b\.id\)\);/, 'Save all offline must queue missing chapters from the full catalog');
+  assert.match(page, /<OfflineSelectionSheet[^>]*books=\{catalog\.content\} reading=\{pickerReading\}[\s\S]*?ascending=\{asc\} onSave=\{saveOffline\}/);
   assert.match(code(read('components/OfflineSelectionSheet.tsx')), /onSave\(todo\.map\(book => book\.id\)\)/);
   assert.doesNotMatch(page, /\bdownloadChapter\(/);
   assert.match(page, /window\.addEventListener\('uchiyomi-offline-chapters-changed', committed\)/);
@@ -218,7 +219,7 @@ test('Choose chapters to save offline: under Chapters, only where the Offline ke
   assert.deepEqual([item?.hook, item?.disabled, item?.label], ['choose-offline', undefined, 'Choose chapters to save offline']);
   const page = code(read('app/series/page.tsx'));
   assert.match(page, /mayChooseOffline: offlineKeyShown\(\{ nothingYet, desktop: isDesktop\(\) \}\)/);
-  assert.match(page, /chooseOffline: !books \|\| !savedBookIds/, 'the picker opens before the saved chapters are known');
+  assert.match(page, /chooseOffline: !catalog \|\| !savedChapters/, 'the picker opens before the saved chapters are known');
 });
 
 test('Show hidden chapters: an admin\'s, under Chapters, only while a number is hidden (#240)', () => {

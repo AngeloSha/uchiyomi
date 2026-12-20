@@ -56,6 +56,7 @@ test('it listens for clicks, before the link navigates, wherever someone is sign
   assert.match(lib, /document\.addEventListener\('click', on, true\);/);
   assert.doesNotMatch(lib, /addEventListener\('(pointerdown|mousedown|touchstart)'/);
   assert.match(lib, /document\.removeEventListener\('click', on, true\);/);
+  assert.match(lib, /if \(!id \|\| !serverReachableHint\(\)\) return;/, 'clicks during disconnect should skip server prefetch');
   const shell = read('components/AppShell.tsx');
   const hook = shell.indexOf("usePrefetchSeriesOnClick(status === 'authed');");
   assert.ok(hook > 0, 'AppShell no longer turns the prefetch on');

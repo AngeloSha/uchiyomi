@@ -1,6 +1,7 @@
 // Real loopback regression for a private download interrupted by an actual account switch.
 // CDP pauses one ALREADY AUTHORIZED image response; no API/image response bodies are fabricated.
 import puppeteer from 'puppeteer';
+import { LOGIN_FORM, openControlledReader, submitPasswordForm } from './browserSignIn.mjs';
 import assert from 'node:assert/strict';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -31,15 +32,14 @@ async function clickText(text,selector='button'){
   throw new Error('No visible button '+text);
 }
 async function login(account){
-  await page.goto(base,{waitUntil:'networkidle2'});await page.waitForSelector('form input[type=password]',{visible:true});
+  await openControlledReader(page,base);await page.waitForSelector(LOGIN_FORM,{visible:true});
   for(let attempt=0;attempt<2;attempt++){
-    loginAttempt=attempt;await page.locator('form input[type=text]').fill(account.username);await page.locator('form input[type=password]').fill(password);
-    const pending=page.waitForResponse(response=>new URL(response.url()).pathname==='/auth/login'&&response.request().method()==='POST');
-    await page.locator('form button[type=submit]').click();const response=await pending;
+    loginAttempt=attempt;
+    const response=await submitPasswordForm(page,account.username,password);
     if(response.status()===429&&attempt===0){await waitForLoginCooldown(response.headers()['retry-after']);continue;}
     assert.equal(response.status(),200,'fixture browser sign-in');const session=await response.json();assert.equal(session.user.id,account.id);ownerToken=session.accessToken;break;
   }
-  loginAttempt=-1;await page.waitForSelector('[data-topbar]',{visible:true});await page.waitForSelector('form input[type=password]',{hidden:true});
+  loginAttempt=-1;await page.waitForSelector('[data-topbar]',{visible:true});await page.waitForSelector(LOGIN_FORM,{hidden:true});
 }
 function png(seed=0){
   const crc=buffer=>{let value=0xffffffff;for(const byte of buffer){value^=byte;for(let i=0;i<8;i++)value=(value>>>1)^((value&1)?0xedb88320:0);}return(value^0xffffffff)>>>0;};
@@ -127,7 +127,7 @@ try{
   check('any interrupted staging blobs remain immutable A-owned',after.pages.filter(row=>row.key.includes(':pending:')).every(row=>row.key.startsWith(owner.id+':')));
   await page.goto(base+'/library/?view=downloads',{waitUntil:'networkidle2'});check('B offline library does not display A private title',!(await page.$eval('body',node=>node.innerText)).includes(title));await shot('b-downloads-isolated');
   await page.evaluate(async()=>{await navigator.serviceWorker.ready;});await page.reload({waitUntil:'networkidle2'});check('real service worker is restored after the pause test',await page.evaluate(()=>!!navigator.serviceWorker.controller));
-  offline=true;await page.setOfflineMode(true);await page.reload({waitUntil:'domcontentloaded'});await page.waitForSelector('[data-topbar]');
+  offline=true;await page.setOfflineMode(true);await page.reload({waitUntil:'domcontentloaded'});await page.waitForSelector('[data-device-library]');
   check('offline cold boot restores B own identity',await page.evaluate(id=>JSON.parse(localStorage.getItem('uchiyomi.offlineUser')||'null')?.id===id,other.id));
   check('B offline cold boot does not inherit A private title',!(await page.$eval('body',node=>node.innerText)).includes(title));await shot('b-offline-isolated');
 }catch(error){failures.push(error.stack||error.message);console.error(error.stack||error.message);if(page&&!page.isClosed()){await shot('failure').catch(()=>{});writeFileSync(`${out}/failure-page.txt`,page.url()+'\n'+await page.$eval('body',node=>node.innerText).catch(()=>''));}}

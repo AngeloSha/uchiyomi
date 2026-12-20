@@ -3,7 +3,7 @@ import { openDB, IDBPDatabase } from 'idb';
 import { usesNativeCache } from './native';
 import { api, apiResponse, ApiError, getCurrentUser } from './api';
 import { orderOfflineChapters } from './offlineReading';
-import { DownloadManifest } from './types';
+import type { DownloadManifest, OfflineSeriesMetadata } from './types';
 import { deviceId } from './device';
 
 const DB_NAME = 'yomi-offline';
@@ -23,6 +23,15 @@ const DB_NAME = 'yomi-offline';
 const VERSION = 2;
 
 export interface OfflineChapter {
+  /** Optional on pre-existing copies and downloads from older servers. */
+  seriesMetadata?: OfflineSeriesMetadata;
+  scanlator?: string;
+  releaseDate?: string;
+  chapterTitle?: string;
+  /** Optional device Library thumbnail, shared by the saved chapters of the series. */
+  cover?: Blob;
+  /** Relative thumbnail URL, including the revision of any custom artwork. */
+  coverSource?: string;
   /** `${userId}:${bookId}` — the primary key, and the whole point of v2. */
   key: string;
   /** Who downloaded it. Indexed, so listing is a lookup rather than a filter over everyone's records. */
@@ -294,6 +303,55 @@ async function updateChapter(owner: string, bookId: string, change: (current: Of
   }
 }
 
+/** Keep metadata on each copy so deleting any one chapter still leaves the series usable.
+ * Only touch changed records, in short transactions that leave room for progress and saves. */
+export async function rememberSeriesMetadata(
+  owner: string, updates: readonly { chapter: OfflineChapter; metadata: OfflineSeriesMetadata }[], signal: AbortSignal,
+): Promise<boolean> {
+  if (!updates.length || signal.aborted || !sameActor(owner)) return false;
+  const d = await db();
+  let changed = false;
+  for (let start = 0; start < updates.length; start += 64) {
+    assertActor(owner);
+    signal.throwIfAborted();
+    const tx = d.transaction('chapters', 'readwrite');
+    try {
+      for (const { chapter, metadata } of updates.slice(start, start + 64)) {
+        const current: OfflineChapter | undefined = await tx.store.get(chapterKey(chapter.bookId, owner));
+        assertActor(owner);
+        signal.throwIfAborted();
+        // An old reply must never recreate a removed copy, overwrite another refresh or undo a page turn.
+        if (!current || chapter.userId !== owner || current.userId !== owner || current.seriesId !== chapter.seriesId ||
+            current.savedAt !== chapter.savedAt || JSON.stringify(current.seriesMetadata) !== JSON.stringify(chapter.seriesMetadata)) continue;
+        await tx.store.put({ ...current, seriesMetadata: metadata });
+        changed = true;
+      }
+      assertActor(owner);
+      signal.throwIfAborted();
+      await tx.done;
+    } catch (error) {
+      try { tx.abort(); } catch { /* already finished */ }
+      await tx.done.catch(() => {});
+      throw error;
+    }
+  }
+  return changed;
+}
+
+/**
+ * Keep one thumbnail alongside a saved chapter while browsing this device online. Removing the
+ * chapter frees the image too. Never recreate a deleted copy or overwrite more recent progress.
+ */
+export async function rememberOfflineCover(chapter: OfflineChapter, source: string, cover: Blob): Promise<void> {
+  const { userId, seriesId, bookId, savedAt } = chapter;
+  if (!sameActor(userId) || !cover.size || cover.size > 2 * 1024 * 1024 || !cover.type.startsWith('image/')) return;
+  await updateChapter(userId, bookId, current => {
+    if (current.savedAt !== savedAt || current.seriesId !== seriesId || current.coverSource !== chapter.coverSource) return;
+    if (current.cover && current.coverSource === source) return;
+    return { ...current, cover, coverSource: source };
+  });
+}
+
 /**
  * Remember where the reader is in a downloaded chapter.
  *
@@ -497,6 +555,10 @@ async function saveChapter(bookId: string, actor: string, onProgress: PageProgre
     bookId,
     seriesId: manifest.seriesId,
     seriesTitle: manifest.seriesTitle,
+    seriesMetadata: manifest.seriesMetadata,
+    scanlator: manifest.scanlator,
+    releaseDate: manifest.releaseDate,
+    chapterTitle: manifest.chapterTitle,
     title: manifest.title,
     number: manifest.number,
     numberSort: manifest.numberSort,
@@ -530,6 +592,15 @@ async function saveChapter(bookId: string, actor: string, onProgress: PageProgre
         assertActor(actor);
         invalidateDownloadedSeries();
         return current;
+      }
+      // Refreshing the chapter should keep its local thumbnail and previously synced details
+      // if the series lookup was unavailable while the server prepared the manifest.
+      if (current?.userId === actor && current.seriesId === meta.seriesId) {
+        meta.seriesMetadata ??= current.seriesMetadata;
+        if (current.cover) {
+          meta.cover = current.cover;
+          meta.coverSource = current.coverSource;
+        }
       }
       for(const p of manifest.pages){
         signal?.throwIfAborted();

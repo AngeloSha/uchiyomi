@@ -42,6 +42,19 @@ final class IntegrationTests {
         if let directory { try? FileManager.default.removeItem(at: directory) }
     }
 
+    @Test func testProxyPassesThroughOnlyCacheableSeriesCovers() async throws {
+        let client = try RemoteClient(origin: origin, vault: MemoryVault())
+        defer { client.cancel() }
+        for id in ["ordinary", "private", "cookie"] {
+            let request = HTTPRequest(method: "GET", target: "/img/series/\(id)/thumb?v=2", headers: [:], body: Data())
+            let reply = await client.proxy(request)
+            let expected = id == "ordinary" ? "private, max-age=60" : "no-store"
+            #expect(String(decoding: reply.encodedHeaders(), as: UTF8.self).contains("Cache-Control: \(expected)\r\n"))
+            let body = try await reply.collected().body
+            #expect(body == Data("fixture".utf8))
+        }
+    }
+
     @Test func testFileBackedUploadLargerThanOldLimitKeepsItsBytes() async throws {
         let client = try RemoteClient(origin: origin, vault: MemoryVault())
         defer { client.cancel() }

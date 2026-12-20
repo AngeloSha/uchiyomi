@@ -279,6 +279,28 @@ try {
     : bad(`only ${shown.length}/${SEEDED.length} seeded series listed — this is the regression that shipped in v0.8.0`);
   await shot('library-content');
 
+  // Filtering in place should leave the reader's search field, toolbar and grid mounted.
+  {
+    await page.waitForSelector('[data-library-grid] a[href^="/series/"]');
+    await page.waitForSelector('[data-device-filter][aria-pressed="false"]');
+    const nodes = await page.evaluateHandle(() =>
+      ['[data-library-toolbar]', '[data-library-search]', '[data-device-filter]', '[data-library-grid]', '[data-library-filters]', 'main aside[aria-label]']
+        .map(selector => document.querySelector(selector)));
+    await page.click('[data-library-toolbar] [data-device-filter]');
+    await page.waitForSelector('[data-device-filter][aria-pressed="true"]');
+    const stable = active => page.evaluate((before, filtered) => {
+      const [filters, sidebar] = before.slice(-2);
+      return before.every(node => node?.isConnected) && filters.disabled === filtered && sidebar.inert === filtered;
+    }, nodes, active);
+    const retained = await stable(true);
+    await page.click('[data-library-toolbar] [data-device-filter]');
+    await page.waitForSelector('[data-device-filter][aria-pressed="false"]');
+    const restored = await stable(false);
+    await nodes.dispose();
+    if (retained && restored) ok('device filter keeps the grid and toolbar mounted and disables server filters');
+    else bad('device filter replaced the Library or failed to restore its controls');
+  }
+
   // ---------------------------------------------------------------- read something
   console.log('\n  series and reader');
   let seriesHref = null;
@@ -626,6 +648,12 @@ try {
         await page.waitForFunction(count =>
           document.querySelectorAll('[data-chapter-rows] button[aria-label="Remove from this device"]').length === count,
         { timeout: 60000 }, expected.length);
+        await page.goto(`${BASE}/library/?device=1`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+        await page.waitForFunction(seriesId => {
+          const image = document.querySelector(`[data-device-series="${CSS.escape(seriesId)}"] img`);
+          return image?.naturalWidth > 0 && new URL(image.src).pathname === '/img/series/' + encodeURIComponent(seriesId) + '/thumb';
+        }, { timeout: 60000 }, id);
+        ok('the connected device shelf decodes the Library thumbnail for the queued series');
         let cutApi = true;
         // ⚠️ Past the service worker, or the cut is not a cut: request interception sees only what the PAGE sends to the
         // network, and a page the worker controls hands its /api calls to the worker, whose own fetches go out untouched
@@ -762,8 +790,8 @@ try {
   //
   // Reintroduce by removing BOTH identity restores -- the module-load seed in lib/api.ts AND the
   // `setCurrentUser(saved.id)` calls in lib/auth.tsx. ⚠️ They are redundant, so either ALONE still passes
-  // here; that was measured, not assumed. With both gone this block fails on "the offline downloads screen
-  // listed no chapters", which is the assertion that separates "the sign-in screen is gone" from "the app
+  // here; that was measured, not assumed. With both gone this block fails on "the device Library listed
+  // no series", which is the assertion that separates "the sign-in screen is gone" from "the app
   // actually found your downloads".
   //
   // The other two ways to break the feature are pinned in web/test/offlineIdentity.test.ts, which is cheaper
@@ -788,24 +816,34 @@ try {
       const home = await page.evaluate(() => ({
         signedOut: !!document.querySelector('input[type=password]'),
         path: location.pathname,
+        localHome: !!document.querySelector('[data-offline-home]'),
+        downloads: !!document.querySelector('[data-offline-home] a[href="/downloads/"]'),
+        readerLinks: document.querySelectorAll('[data-offline-home] a[href*="/reader"]').length,
+        pointer: !!document.querySelector('[data-offline-home] a[href*="view=downloads"]'),
+      }));
+      if (home.pointer) bad('offline Home links to server downloads');
+      await shot('26-coldboot-home');
+      if (home.signedOut) bad('a cold boot with no network showed the sign-in page');
+      else if (home.path !== '/' || !home.localHome || !home.downloads) bad(`a cold boot with no network did not render offline Home and its downloads link at ${home.path}`);
+      // The one that catches "past the login screen but the identity was never restored": the screen
+      // renders, and lists nothing, because every offline key missed.
+      else if (!home.readerLinks) bad('offline Home listed no chapters — the identity was not restored');
+      else ok(`a cold boot with no network opens offline Home (${home.readerLinks} chapter(s) listed)`);
+
+      // Keep the existing offline management checks, now reached through Home.
+      await page.goto(BASE + '/downloads/', { waitUntil: 'domcontentloaded', timeout: 60000 });
+      await page.waitForSelector('[data-offline-series] ul a[href*="/reader"]');
+      const downloads = await page.evaluate(() => ({
         readerLinks: document.querySelectorAll('[data-offline-series] ul a[href*="/reader"]').length,
         server: !!document.querySelector('[data-downloads-view], [data-downloads-empty]'),
         pointer: !!document.querySelector('[data-server-downloads-pointer]'),
       }));
-      page.off('request', countJobs);
-      jobsAsked ? bad(`offline, the app asked the server what it is fetching ${jobsAsked} time(s)`) : ok('offline, nothing asks the server what it is fetching');
-      if (home.server) bad('offline, the Offline tab shows server downloads');
-      if (home.pointer) bad('offline, the Offline tab points to Library -> Downloads, which needs the server');
+      if (downloads.server) bad('offline, the Offline tab shows server downloads');
+      if (downloads.pointer) bad('offline, the Offline tab points to Library -> Downloads, which needs the server');
       await shot('26-coldboot-downloads');
-      if (home.signedOut) bad('a cold boot with no network showed the sign-in page');
-      else if (!/\/downloads/.test(home.path)) bad(`a cold boot with no network landed on ${home.path}, not the downloads`);
-      // The one that catches "past the login screen but the identity was never restored": the screen
-      // renders, and lists nothing, because every offline key missed.
-      else if (!home.readerLinks) bad('the offline downloads screen listed no chapters — the identity was not restored');
-      else ok(`a cold boot with no network opens the downloads (${home.readerLinks} chapter(s) listed)`);
 
       // Confirm a single removal over the phone's floating navigation. Leave the rest for the reader check.
-      if (home.readerLinks >= 2) {
+      if (downloads.readerLinks >= 2) {
         const viewport = page.viewport();
         try {
           await setViewportSettled(page, { ...viewport, width: 390, height: 844 });
@@ -827,9 +865,43 @@ try {
         }
       }
 
-      // 2. Cold boot straight into the reader, which is what a shared link or a resumed tab does.
-      const href = await page.evaluate(() =>
-        (document.querySelector('a[href*="/reader"]') || {}).getAttribute?.('href') || null);
+      await page.goto(BASE + '/library/?device=1', { waitUntil: 'domcontentloaded', timeout: 60000 });
+      await page.waitForSelector('[data-device-series]');
+      const library = await page.evaluate(() => ({
+        device: location.pathname === '/library/' && new URLSearchParams(location.search).get('device') === '1'
+          && !!document.querySelector('[data-device-filter][aria-pressed="true"][disabled]'),
+        series: document.querySelectorAll('[data-device-series]').length,
+        manage: !!document.querySelector('[data-device-library] a[href="/downloads/"]'),
+        pointer: !!document.querySelector('[data-view-tab=downloads]'),
+      }));
+      page.off('request', countJobs);
+      jobsAsked ? bad('the offline Library asked the server what it is fetching') : ok('offline, nothing asks the server what it is fetching');
+      if (library.pointer) bad('the offline Library points to server downloads');
+      await shot('26-coldboot-library');
+      if (!library.device) bad('the offline Library did not enable the filter');
+      else if (!library.manage) bad('the device Library has no Manage downloads link');
+      else if (!library.series) bad('the device Library listed no series — the identity was not restored');
+      else ok('the offline Library opens saved series');
+
+      // 2. Inspect the local chapter list before cold-booting the exported reader route.
+      const card = await page.$('[data-device-series] a[href^="/series/"]');
+      if (card) {
+        await page.waitForFunction(() => {
+          const image = document.querySelector('[data-device-series] img');
+          return image?.naturalWidth > 0 && image.src.startsWith('blob:');
+        });
+        ok('the device shelf decodes a local preview with the network cut');
+        await card.click();
+        await page.waitForSelector('[data-device-detail] [data-chapter-rows] a[href*="/reader/"]');
+      }
+      const local = await page.evaluate(() => ({
+        page: location.pathname === '/series/' && !!document.querySelector('[data-device-detail] [data-series-hero]'),
+        read: !!document.querySelector('[data-device-detail] [data-continue]:enabled'),
+        locked: !!document.querySelector('[data-device-detail] [data-device-filter][disabled]'),
+      }));
+      if (!local.page || !local.read || !local.locked) bad('the offline series lost its hero, reading button or saved-only filter');
+      const href = await page.evaluate(() => document.querySelector('[data-device-detail] [data-chapter-rows] a[href*="/reader/"]')?.getAttribute('href'));
+      if (!href) bad('the device series has no link to a downloaded chapter');
       if (href) {
         // Resolved against BASE rather than concatenated: `getAttribute('href')` can be root-relative or
         // absolute, and the old `href.replace(/^\//, '/')` replaced a slash with a slash (CodeQL

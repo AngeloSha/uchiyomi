@@ -1,6 +1,7 @@
 // Real loopback app regression: account-owned locale, auth lifetime and delayed dictionary completion.
 // Core APIs are never mocked. The race step holds and then forwards a real static dictionary request.
 import puppeteer from 'puppeteer';
+import { LOGIN_FORM, openControlledReader, submitPasswordForm } from './browserSignIn.mjs';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID}from'node:crypto';
 import {mkdirSync,writeFileSync}from'node:fs';
@@ -33,15 +34,14 @@ async function locale(lang,dir=lang==='ar'?'rtl':'ltr'){
   await page.waitForFunction((lang,dir)=>document.documentElement.lang===lang&&document.documentElement.dir===dir,{timeout:30000},lang,dir);
 }
 async function login(account){
-  await page.waitForSelector('form input[type=password]',{visible:true});
+  await page.waitForSelector(LOGIN_FORM,{visible:true});
   for(let attempt=0;attempt<2;attempt++){
-    loginAttempt=attempt;await page.locator('form input[type=text]').fill(account.username);await page.locator('form input[type=password]').fill(password);
-    const pending=page.waitForResponse(response=>new URL(response.url()).pathname==='/auth/login'&&response.request().method()==='POST');
-    await page.locator('form button[type=submit]').click();const response=await pending;
+    loginAttempt=attempt;
+    const response=await submitPasswordForm(page,account.username,password);
     if(response.status()===429&&attempt===0){await waitForLoginCooldown(response.headers()['retry-after']);continue;}
     assert.equal(response.status(),200,'fixture browser sign-in');assert.equal((await response.json()).user.id,account.id);break;
   }
-  loginAttempt=-1;await page.waitForSelector('[data-topbar]',{visible:true});await page.waitForSelector('form input[type=password]',{hidden:true});
+  loginAttempt=-1;await page.waitForSelector('[data-topbar]',{visible:true});await page.waitForSelector(LOGIN_FORM,{hidden:true});
 }
 function subject(request){
   const value=request.headers().authorization||'';
@@ -76,7 +76,7 @@ try{
       settingsRequests.push({method:request.method(),subject:subject(request),lang:body?.lang??null,offline});
     }
   });
-  await page.goto(base,{waitUntil:'networkidle2'});await page.waitForSelector('form input[type=password]',{visible:true});
+  await openControlledReader(page,base);await page.waitForSelector(LOGIN_FORM,{visible:true});
   await page.evaluate(()=>localStorage.setItem('uchiyomi.lang','fr'));await page.reload({waitUntil:'networkidle2'});await locale('fr');
   check('anonymous device locale renders without account settings traffic',settingsRequests.length===0);
   check('anonymous locale choice never writes server preferences',settingsRequests.every(request=>request.method!=='PUT'));
@@ -139,8 +139,8 @@ try{
   await page.goto(base+'/profile/?tab=settings',{waitUntil:'networkidle2'});await locale('de');await page.waitForSelector('#language select');await page.evaluate(async()=>{await navigator.serviceWorker.ready;});
   const beforeOffline=settingsRequests.filter(request=>request.method==='PUT').length;
   offline=true;await page.setOfflineMode(true);await page.reload({waitUntil:'domcontentloaded'});await page.waitForSelector('[data-topbar]');await locale('de');
-  // Offline accounts intentionally enter Downloads; Settings is not an offline editing surface.
-  check('offline cold boot retains B saved locale on the supported Downloads surface',new URL(page.url()).pathname==='/downloads/'&&await page.evaluate(id=>JSON.parse(localStorage.getItem('uchiyomi.offlineUser')||'null')?.id===id,second.id));
+  // Offline accounts intentionally enter Home; Settings is not an offline editing surface.
+  check('offline cold boot retains B saved locale on the local Home surface',new URL(page.url()).pathname==='/'&&await page.evaluate(id=>JSON.parse(localStorage.getItem('uchiyomi.offlineUser')||'null')?.id===id,second.id));
   check('offline boot never submits a preference change',settingsRequests.filter(request=>request.method==='PUT').length===beforeOffline);
   await shot('offline-owned-language');
   // Online only once a fresh server answer proves it (plannedOfflineEvidence.mjs): a queued online event can arrive before

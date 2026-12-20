@@ -30,7 +30,7 @@ export async function createManifest(root, { version = packageVersion } = {}) {
     }
   }
   await walk();
-  for (const path of ['/index.html', '/downloads/index.html', '/reader/index.html', '/index.txt', '/downloads/index.txt', '/reader/index.txt']) {
+  for (const path of ['/index.html', '/library/index.html', '/series/index.html', '/downloads/index.html', '/reader/index.html', '/index.txt', '/library/index.txt', '/series/index.txt', '/downloads/index.txt', '/reader/index.txt']) {
     if (!files.some(file => file.path === path)) throw new Error(`Missing offline route: ${path}`);
   }
   const body = { schemaVersion: 1, protocolVersion: 2, offlineSchemaVersion: 2, startupCheckVersion: 1, version, files };
