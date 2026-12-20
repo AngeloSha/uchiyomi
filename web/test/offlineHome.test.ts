@@ -48,6 +48,19 @@ test('saved sort keys can put a special between two numbered chapters', () => {
     chapter('A', '3'),
   ], 'reader');
   assert.equal(reading[0].book.metadata.number, 'Extra');
+  assert.equal(reading[0].book.metadata.numberSort, 2.5);
+});
+
+test('legacy specials follow numbered chapters when starting, advancing and rereading on Home', () => {
+  const saved = [chapter('A', 'Special 10'), chapter('A', '2'), chapter('A', '1')];
+  const fresh = offlineHomeRails(saved, 'reader');
+  assert.equal(fresh.added[0].book.id, 'A1');
+
+  const afterTwo = offlineHomeRails(saved.map(c => ({ ...c, lastCompleted: c.number === '2' })), 'reader');
+  assert.equal(afterTwo.reading[0].book.metadata.number, 'Special 10');
+
+  const finished = offlineHomeRails(saved.map(c => ({ ...c, lastCompleted: true })), 'reader');
+  assert.equal(finished.added[0].book.id, 'A1');
 });
 
 test('the local preview bounds how many chapter images are needed on startup', () => {

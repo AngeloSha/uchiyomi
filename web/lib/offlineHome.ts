@@ -1,6 +1,7 @@
-import { continueChoice } from './continueLabel';
 import { savedSeriesMetadata, savedSeriesVisible } from './deviceLibrary';
 import type { OfflineChapter } from './downloads';
+import { offlineContinueChoice } from './offlineReading';
+import { savedChapterBook } from './savedChapterBook';
 import type { Book } from './types';
 
 export interface SavedCard {
@@ -21,18 +22,10 @@ export function offlineHomeRails(chapters: readonly OfflineChapter[], ownerId: s
   const added: (SavedCard & { at: number })[] = [];
   for (const group of groups.values()) {
     if (!savedSeriesVisible(savedSeriesMetadata(group), adultShown)) continue;
-    // Some older saves have a display number only. Keep ranges and decimals in the subtitle.
-    const books = group.map((c): Book => ({
-      id: c.bookId, seriesId: c.seriesId, seriesTitle: c.seriesTitle, name: c.title,
-      number: Number.parseFloat(c.number) || 0,
-      metadata: { number: c.number, numberSort: c.numberSort },
-      media: { pagesCount: c.pageCount },
-      readProgress: { page: c.lastPage ?? 0, completed: !!c.lastCompleted,
-        readDate: c.lastPageAt ? new Date(c.lastPageAt).toJSON() ?? undefined : undefined },
-    }));
-    const { book, kind } = continueChoice(books, () => true);
-    if (!book) continue;
-    const chapter = group.find(c => c.bookId === book.id)!;
+    const { book: selected, kind } = offlineContinueChoice(group);
+    if (!selected) continue;
+    const { chapter, readProgress } = selected;
+    const book = { ...savedChapterBook(chapter), readProgress };
     const firstPage = chapter.pages?.find(p => !p.junk && !p.missing && !p.removed)?.number;
     const continuing = kind === 'continue' || kind === 'next';
     const at = group.reduce((max, c) => Math.max(max, continuing ? c.lastPageAt ?? 0 : c.savedAt), 0);
