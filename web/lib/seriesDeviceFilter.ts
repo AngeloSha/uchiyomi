@@ -1,5 +1,6 @@
 import type { OfflineChapter } from './downloads';
 import type { Book, Page } from './types';
+import { continueChoice } from './continueLabel';
 
 type SavedProgress = Pick<OfflineChapter, 'bookId' | 'lastPage' | 'lastPageAt' | 'lastCompleted'>;
 
@@ -21,4 +22,11 @@ export function seriesDeviceFilter(catalog?: Page<Book>, saved?: readonly SavedP
   }
   if (content.length !== copies.size) return null;
   return { ...catalog, content, size: content.length, totalElements: content.length };
+}
+
+/** The picker can offer chapters beyond the last saved one. Keep any newer local
+ * progress from the filtered rows when finding where to start in the full series. */
+export function deviceDownloadChoice(catalog: readonly Book[], saved: readonly Book[]) {
+  const copies = new Map(saved.map(book => [book.id, book]));
+  return continueChoice(catalog.map(book => copies.get(book.id) ?? book), book => !book.pruned || copies.has(book.id));
 }

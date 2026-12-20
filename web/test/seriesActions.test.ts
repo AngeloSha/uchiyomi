@@ -155,7 +155,11 @@ test('the page: four keys under the button, More by width, the sheet closed befo
   const order = ['<FavouriteKey ', 'label={tr(\'Offline\')}', 'label={tr(\'List\')}', '<MoreKey '].map((k) => keys.indexOf(k));
   assert.ok(order.every((at, i) => at > 0 && (i === 0 || at > order[i - 1])), `the keys are not Favourite, Offline, List, More: ${order}`);
   assert.match(keys, /\{offlineKeyShown\(\{ nothingYet, desktop: isDesktop\(\) \}\) && \(/, 'the Offline key is not offlineKeyShown\'s');
-  assert.match(keys, /name=\{downloadingAll \? tr\('Saving…'\) : tr\('Save all offline'\)\} onClick=\{downloadAll\}/, 'the Offline key is not Save all offline');
+  // Reintroduce the picker on the key's tap (`openOfflinePicker` for `saveAllOffline`): "the Offline key is not Save
+  // all offline" fails -- one tap saved the whole series before the picker, and it still must.
+  assert.match(keys, /offlineSavedCount\(offlineSaved, offlineTotal\).*tr\('Save all offline'\)/, 'the Offline key is not Save all offline');
+  assert.match(keys, /onClick=\{offlineTotal > 0 \? showOfflineDownloads : \(\) => void saveAllOffline\(\)\}/, 'the Offline key is not Save all offline');
+  assert.doesNotMatch(keys, /openOfflinePicker|disabled=\{offlineTotal/, 'the Offline key opens a picker or greys out while the chapters load');
   assert.match(keys, /label=\{tr\('List'\)\} title=\{tr\('Add to list'\)\} onClick=\{\(\) => setCollecting\(true\)\}/, 'List does not open Add to list');
   // The old stack is gone from under the cover.
   for (const old of ["tr('Find missing chapters')", "tr('Edit details')", "tr('Remove from library')", "tr('Rename folder')", "tr('New banner')", 'data-archive-slowly'])
@@ -178,9 +182,44 @@ test('the page: four keys under the button, More by width, the sheet closed befo
   // Each item runs the page's own action.
   for (const [id, call] of [['remove', 'setDeleting(true)'], ['edit', "setEditing('details')"], ['rename', 'setRenaming(true)'], ['findMissing', 'setFindingMissing(true)'],
     ['archive', 'void archiveSlowly()'], ['newBanner', 'void newBanner()'], ['checkNew', 'void checkNow()'], ['markAllRead', 'void markAllRead()'],
-    ['cover', 'setCoverPicker(true)']] as const) {
+    ['cover', 'setCoverPicker(true)'], ['chooseOffline', 'openOfflinePicker()']] as const) {
     assert.ok(page.includes(`case '${id}': ${call}; break;`), `${id} does not run ${call}`);
   }
+});
+
+test('single, selected, and all offline saves use the persistent queue and refresh when chapters commit', () => {
+  // Reintroduce by calling `downloadChapter` from the page again: "doesNotMatch downloadChapter" fails, and a save
+  // started there is lost on reload and invisible to Pause, Cancel and the Offline page.
+  const page = code(read('app/series/page.tsx'));
+  assert.match(page, /queueOfflineChapters\(ownerId, id,/);
+  assert.match(page, /saveOffline\(\[bookId\]\)/);
+  assert.match(page, /saveOffline\(saveable\.map\(/);
+  assert.match(page, /if \(!todo\.length\) \{ toast\(tr\('Everything is already saved offline'\), 'success'\); return; \}\s*await saveOffline\(todo\.map\(b => b\.id\)\);/);
+  // Using the filtered rows here would offer only the chapters this device already has.
+  assert.match(page, /const todo = inReadingOrder\(catalog\.content\)\.filter\(b => !b\.pruned && !downloaded\.has\(b\.id\) && !queuedBookIds\.has\(b\.id\)\);/, 'Save all offline must queue missing chapters from the full catalog');
+  assert.match(page, /<OfflineSelectionSheet[^>]*books=\{catalog\.content\} reading=\{pickerReading\}[\s\S]*?ascending=\{asc\} onSave=\{saveOffline\}/);
+  assert.match(code(read('components/OfflineSelectionSheet.tsx')), /onSave\(todo\.map\(book => book\.id\)\)/);
+  assert.doesNotMatch(page, /\bdownloadChapter\(/);
+  assert.match(page, /window\.addEventListener\('uchiyomi-offline-chapters-changed', committed\)/);
+  assert.match(page, /listDownloads\(ownerId\)/);
+  assert.match(page, /const showOfflineDownloads = \(\) => router\.push\('\/downloads\/'\)/, 'the sticky header must not cover the group on mobile');
+  assert.match(page, /job\.state === 'saving' && job\.pagesTotal > 0/);
+  assert.match(page, /currentChapter \? tr\('\{done\}\/\{total\} pages'/);
+  assert.match(page, /currentChapter && <span title=\{pageProgress\}[^>]+>\s*\{tr\('p\.\{n\}'/);
+});
+
+test('Choose chapters to save offline: under Chapters, only where the Offline key is drawn, and never greyed offline', () => {
+  // Reintroduce by dropping `x.mayChooseOffline &&`: "the picker is offered on desktop" fails, where the chapters are
+  // already files on this computer; drop `some &&`: a "Nothing yet" series offers a picker with nothing in it.
+  assert.equal(shape(MEMBER).find((g) => g.startsWith('chapters')), undefined, 'the picker is offered on desktop');
+  assert.deepEqual(shape({ ...MEMBER, mayChooseOffline: true }).find((g) => g.startsWith('chapters')), 'chapters: chooseOffline');
+  assert.deepEqual(shape({ ...DOWNLOADER, mayChooseOffline: true }).find((g) => g.startsWith('chapters')), 'chapters: chooseOffline findMissing archive');
+  assert.equal(shape({ ...MEMBER, mayChooseOffline: true, booksCount: 0 }).find((g) => g.startsWith('chapters')), undefined);
+  const item = seriesActionGroups({ ...MEMBER, mayChooseOffline: true, offline: true }).find((g) => g.id === 'chapters')?.items[0];
+  assert.deepEqual([item?.hook, item?.disabled, item?.label], ['choose-offline', undefined, 'Choose chapters to save offline']);
+  const page = code(read('app/series/page.tsx'));
+  assert.match(page, /mayChooseOffline: offlineKeyShown\(\{ nothingYet, desktop: isDesktop\(\) \}\)/);
+  assert.match(page, /chooseOffline: !catalog \|\| !savedChapters/, 'the picker opens before the saved chapters are known');
 });
 
 test('Show hidden chapters: an admin\'s, under Chapters, only while a number is hidden (#240)', () => {

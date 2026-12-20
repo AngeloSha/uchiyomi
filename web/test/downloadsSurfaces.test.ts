@@ -44,6 +44,14 @@ test('the floating pill is gone, and the Offline tab is this device only', () =>
   assert.match(offline, /data-offline-summary>[\s\S]*?items\.length[\s\S]*?bytes\(totalBytes\)/, 'missing saved count and measured size');
 });
 
+test('pending or failed device saves take precedence over the empty Offline screen', () => {
+  // Reintroduce by dropping `&& jobs.length === 0` from the empty state: an Offline page with a queued save says "No
+  // downloads yet" under its own progress card.
+  const page = code(read('app/downloads/page.tsx'));
+  assert.match(page, /jobs\.length > 0 && \([\s\S]*?jobs\.map\(job => <OfflineJobProgress/, 'every pending or failed group has its own progress and actions');
+  assert.match(page, /loaded && items\.length === 0 && jobs\.length === 0 \? \(\s*<EmptyState/, 'an unfinished group must not say there are no downloads');
+});
+
 test('ONE poller: only AppShell polls the jobs, and only the two dialogs keep a poll of their own', () => {
   // In TanStack Query v5 every observer with a refetchInterval runs its own timer; BottomNav and TopNav are
   // both always mounted. Reintroduce Discover's `refetchInterval: (qy) => …` on ['source-jobs'], or the series
