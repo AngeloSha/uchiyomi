@@ -2,19 +2,20 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { nativeHost } from './native';
 
-export type NativeNavigationLayout = 'side' | 'bottom';
+export type NativeNavigationLayout = 'side' | 'bottom' | 'top';
 export const NATIVE_LAYOUT_ATTRIBUTE = 'data-native-navigation-layout';
+export const NATIVE_LAYOUT_REVISION_ATTRIBUTE = 'data-native-navigation-revision';
 export const NATIVE_SIDEBAR_ATTRIBUTE = 'data-uchiyomi-native-sidebar';
 
 /** A presentation hint, never a new navigation or authorization surface. */
 export function nativeNavigationLayout(): NativeNavigationLayout | null {
   if (!nativeHost() || typeof document === 'undefined') return null;
   const value = document.documentElement.getAttribute(NATIVE_LAYOUT_ATTRIBUTE);
-  return value === 'side' || value === 'bottom' ? value : null;
+  return value === 'side' || value === 'bottom' || value === 'top' ? value : null;
 }
 
 export function usesSideNavigation(wide: boolean, layout: NativeNavigationLayout | null): boolean {
-  // A bottom hint restores the ordinary phone layout; it never overrides the established desktop rail.
+  // Only a side placement asks the web fallback for a compact sidebar.
   return wide || layout === 'side';
 }
 

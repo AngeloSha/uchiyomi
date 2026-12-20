@@ -4239,7 +4239,7 @@ MangaUpdates only, never to Uchiyomi. Uchiyomi asks MangaUpdates at most once a 
 
 ## 11. Install as an app & offline
 
-In compatible [iOS wrappers](IOS.md), navigation uses the Duo's system side rail, including when folded, with Uchiyomi's own icons, rounded selection tiles and your chosen accent colour. Regular iPhones keep the web app's navigation. **More** opens the secondary destinations. Navigation disappears while reading; browser and Home Screen PWA navigation stay unchanged.
+In compatible [iOS wrappers](IOS.md), the Duo uses the system side rail when available, with Uchiyomi's icons and your chosen accent colour. On the folded cover in landscape, the icons move to the top toolbar if there is no side rail. **More** opens secondary destinations. Navigation disappears while reading. Regular iPhones, browsers and Home Screen PWAs keep the web app's navigation.
 
 Uchiyomi is a **PWA**. In your browser's menu choose **Install app** (or "Add to Home Screen" on mobile) to get a
 standalone, full-screen app icon; **Profile → Settings → This device → Install Uchiyomi** offers the same, with the

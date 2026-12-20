@@ -30,13 +30,13 @@ export function useHostNavigation(state: NavigationPresentation, options: {
     };
     let next: NavigationController | null = null;
     const updateAvailability = () => {
-      if (!transport.available()) {
-        next?.dispose(); next = null; controller.current = null;
-      } else if (!next) {
-        next = new NavigationController(transport, crypto.randomUUID(), current.current.state, onAction, setHostNavigationActive);
-        controller.current = next;
-        next.start();
-      }
+      next?.dispose();
+      next = null;
+      controller.current = null;
+      if (!transport.available()) return;
+      next = new NavigationController(transport, crypto.randomUUID(), current.current.state, onAction, setHostNavigationActive);
+      controller.current = next;
+      next.start();
     };
     const unobserve = transport.observeAvailability(updateAvailability);
     updateAvailability();

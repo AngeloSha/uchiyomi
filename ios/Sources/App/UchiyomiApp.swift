@@ -80,22 +80,20 @@ struct ReaderView: View {
     @ObservedObject var model: ReaderModel
     var body: some View {
         NavigationStack {
-            Group {
+            ReaderNavigationContainer(model: model) { layout in
                 if model.progress != nil {
                     ReaderLoadingView(model: model)
                 } else if let webView = model.webView {
                     ZStack {
-                        Group {
-                            if #available(iOS 27.1, *) {
-                                ReaderAdaptiveViewport(view: webView, model: model)
-                            } else {
-                                ReaderWebView(view: webView, model: model)
+                        ReaderWebView(view: webView, model: model)
+                            .onChange(of: layout, initial: true) { _, placement in
+                                guard model.webView === webView else { return }
+                                model.navigationBridge?.setLayout(placement)
                             }
-                        }
-                        .id(ObjectIdentifier(webView))
-                        .opacity(model.signInAvailability == nil ? 1 : 0)
-                        .accessibilityHidden(model.signInAvailability != nil)
-                        .allowsHitTesting(model.signInAvailability == nil)
+                            .id(ObjectIdentifier(webView))
+                            .opacity(model.signInAvailability == nil ? 1 : 0)
+                            .accessibilityHidden(model.signInAvailability != nil)
+                            .allowsHitTesting(model.signInAvailability == nil)
                         if let availability = model.signInAvailability {
                             ReaderSignInView(model: model, availability: availability)
                         }
@@ -105,7 +103,6 @@ struct ReaderView: View {
                 }
             }
             .navigationTitle("")
-            .modifier(ReaderNavigationToolbar(model: model))
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if model.webView != nil && (model.awaitingConfirmation || model.status != nil || model.error != nil) {
@@ -206,17 +203,6 @@ private struct ReaderSignInView: View {
             }
         }
         .padding(24).frame(maxWidth: 420)
-    }
-}
-
-/// The layout hint also supports cached frontends that predate native navigation.
-@available(iOS 27.1, *)
-private struct ReaderAdaptiveViewport: View {
-    let view: WKWebView
-    @ObservedObject var model: ReaderModel
-    @Environment(\.toolbarVerticalEdge) private var edge
-    var body: some View {
-        ReaderWebView(view: view, model: model, navigationLayout: edge == nil ? .bottom : .side)
     }
 }
 
@@ -381,26 +367,18 @@ private struct ServerConnectionView: View {
 private struct ReaderWebView: UIViewRepresentable {
     let view: WKWebView
     let model: ReaderModel
-    var navigationLayout: NativeNavigationLayout?
     func makeCoordinator() -> Coordinator { Coordinator(model: model) }
     func makeUIView(context: Context) -> WKWebView {
         view.navigationDelegate = context.coordinator
         view.uiDelegate = context.coordinator
-        if model.webView === view {
-            model.navigationBridge?.setAvailable(navigationLayout == .side)
-            model.appActions?.setNavigationLayout(navigationLayout)
-            if !view.isLoading {
-                model.appActions?.documentDidFinish(); model.navigationBridge?.documentDidFinish()
-                model.serverSignIn?.documentDidFinish()
-            }
+        if model.webView === view && !view.isLoading {
+            model.appActions?.documentDidFinish()
+            model.navigationBridge?.documentDidFinish()
+            model.serverSignIn?.documentDidFinish()
         }
         return view
     }
-    func updateUIView(_ view: WKWebView, context: Context) {
-        guard model.webView === view else { return }
-        model.navigationBridge?.setAvailable(navigationLayout == .side)
-        model.appActions?.setNavigationLayout(navigationLayout)
-    }
+    func updateUIView(_ view: WKWebView, context: Context) {}
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         let model: ReaderModel
         init(model: ReaderModel) { self.model = model }
