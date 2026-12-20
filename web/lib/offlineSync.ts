@@ -14,7 +14,10 @@ export async function runSmartOffline(perSeries: number, onProgress?: (done: num
   try {
     const plan = await api<{ content: { bookId: string; seriesId: string }[] }>('/api/offline/plan?perSeries=' + perSeries, { expectedOwnerId: actor });
     if (getCurrentUser() !== actor) return 0;
-    const reserved = await reservedOfflineBookIds(actor);
+    // The queue's own database failing (private browsing, a blocked upgrade) means nothing can be queued in it, so
+    // nothing is reserved; it must not stop the favourites' sync, which used to run without it.
+    const reservations = () => reservedOfflineBookIds(actor).catch((): ReadonlySet<string> => new Set());
+    const reserved = await reservations();
     const have = new Set((await listDownloads(actor)).map((c) => c.bookId));
     if (getCurrentUser() !== actor) return 0;
     const todo = plan.content.filter(p => !have.has(p.bookId) && !reserved.has(p.bookId));
@@ -22,7 +25,7 @@ export async function runSmartOffline(perSeries: number, onProgress?: (done: num
     for (const p of todo) {
       try {
         // A manual batch can start or finish while earlier chapters in the plan are saving.
-        if (await isDownloaded(p.bookId, actor) || (await reservedOfflineBookIds(actor)).has(p.bookId)) {
+        if (await isDownloaded(p.bookId, actor) || (await reservations()).has(p.bookId)) {
           total--;
         } else {
           await downloadChapter(p.bookId, undefined, actor, { ifMissing: true });

@@ -46,6 +46,9 @@ function manifest(book: string) {
 }
 
 test('repeated taps queue each chapter once; a restarted foreground worker retries only unfinished chapters', async t => {
+  // Reintroduce by dropping the `scheduled` filter in queueOfflineChapters: both taps queue 'first' and the sorted
+  // ids are no longer ['first', 'second']; drop `if (chapter.saved) continue` in advance and 'first' downloads again
+  // on retry.
   const pages: string[] = [];
   let interrupted = true;
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
@@ -86,6 +89,8 @@ test('repeated taps queue each chapter once; a restarted foreground worker retri
 });
 
 test('batch bytes include only known lengths and retain completed chapter bytes', () => {
+  // Reintroduce by summing `expected` when a chapter has none (treat it as 0) in batchBytes: the second assertion
+  // gets a total instead of null and the Offline card shows a size it cannot know.
   const finished = { saved: true, received: 200 };
   const loading = { saved: false, received: 75, expected: 400 };
   assert.deepEqual(batchBytes([finished, loading]), { received: 275, totalBytes: 600 });
@@ -94,6 +99,9 @@ test('batch bytes include only known lengths and retain completed chapter bytes'
 });
 
 test('batch speed counts overlapping and completed downloads in the same window and resets after suspension', () => {
+  // Reintroduce by dropping `rates.reset()`'s clearing of the readings: the first reading after suspension is not a
+  // baseline and recent(20000) is a rate; drop the apportioning in recent() and a long poll gap reads 400 B/s
+  // instead of 100.
   const rates = new DownloadRates();
   rates.observe('a', 1000, 0);
   rates.observe('b', 500, 0);
@@ -114,6 +122,8 @@ test('batch speed counts overlapping and completed downloads in the same window 
 });
 
 test('foreground bytes advance within a page; saved pages advance only after the write', { timeout: 5000 }, async t => {
+  // Reintroduce by reading pages with `response.blob()` only (no TransformStream in readNetworkPage): no progress
+  // arrives before the page ends and `partial` never resolves, so the test times out.
   const book = 'streamed-pages';
   const info = await manifest(book).json();
   const partial = Promise.withResolvers<void>();
@@ -159,6 +169,8 @@ test('foreground bytes advance within a page; saved pages advance only after the
 });
 
 test('a stalled foreground transfer shows zero speed before the current page completes', { timeout: 5000 }, async t => {
+  // Reintroduce by deleting the 1-second foregroundRateTimer in downloadForeground: no update is sent while the page
+  // stalls, `stalled` never resolves and the test times out.
   const book = 'stalled-page';
   const waiting = Promise.withResolvers<void>(), downloading = Promise.withResolvers<void>(), stalled = Promise.withResolvers<void>();
   const saved = Promise.withResolvers<void>();
@@ -212,6 +224,8 @@ function smartOfflinePlan(t: TestContext, ids: string[], beforePage?: (book: str
 }
 
 test('Smart Offline skips only the current account’s queued chapters', async t => {
+  // Reintroduce by dropping `!reserved.has(p.bookId)` in runSmartOffline: 'reserved' is downloaded too; read the
+  // reservations without the owner index and the other account's 'available' is skipped.
   await queueOfflineChapters(reader, series, 'Series', ['reserved']);
   setCurrentUser('another-reader');
   await queueOfflineChapters('another-reader', series, 'Series', ['available']);
@@ -226,6 +240,8 @@ test('Smart Offline skips only the current account’s queued chapters', async t
 });
 
 test('Smart Offline rechecks reservations before each chapter when a batch starts during the sync', async t => {
+  // Reintroduce by dropping the per-chapter `isDownloaded`/`reservations()` recheck in runSmartOffline:
+  // 'sync-queued' is downloaded behind the batch and the requests list gains it.
   const requests = smartOfflinePlan(t, ['sync-first', 'sync-queued', 'sync-finished', 'sync-last'], async book => {
     if (book !== 'sync-first') return;
     await queueOfflineChapters(reader, series, 'Series', ['sync-queued']);
@@ -240,6 +256,8 @@ test('Smart Offline rechecks reservations before each chapter when a batch start
 });
 
 test('pause aborts an active page, survives a restart, and resume keeps committed chapters', async t => {
+  // Reintroduce by not passing `signal` to downloadChapter in downloadForeground: the stalled page is never aborted
+  // and the job stays 'pausing'; drop the reserved check in runSmartOffline and the paused chapter is saved anyway.
   const pages: string[] = [];
   let paused = false;
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -278,6 +296,8 @@ test('pause aborts an active page, survives a restart, and resume keeps committe
 });
 
 test('cancelling a partial chapter leaves earlier saves in place and releases the remaining chapters', async t => {
+  // Reintroduce by skipping clearOfflineAttempt in settleControl, or deleting saved chapters on cancel: the staged
+  // page of 'partial' survives, or 'done' disappears.
   const stalled = Promise.withResolvers<void>();
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -312,6 +332,8 @@ test('cancelling a partial chapter leaves earlier saves in place and releases th
 
 for (const action of ['pause', 'cancel'] as const) {
   test(`${action} settles before the worker starts the next batch`, { timeout: 5000 }, async t => {
+    // Reintroduce by moving settleControl back out of the job's lock (only on a later pass): the first batch is
+    // still 'pausing'/'cancelling' when the second one starts.
     const pages: string[] = [];
     t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -335,6 +357,8 @@ for (const action of ['pause', 'cancel'] as const) {
 }
 
 test('a leased worker settles a pause discovered at checkpoint before starting another batch', async t => {
+  // Reintroduce by settling only when the abort signal fired (drop `batch.control ||` in process's finally): a pause
+  // found at checkpoint stays 'pausing' while the next batch downloads.
   const count = restore.length;
   browserValue(navigator, 'locks', undefined);
   t.after(() => { for (const reset of restore.splice(count)) reset(); });
@@ -357,6 +381,8 @@ test('a leased worker settles a pause discovered at checkpoint before starting a
 });
 
 test('a queued chapter and Smart Offline share an in-flight request', async t => {
+  // Reintroduce by deleting the activeDownloads join in downloadChapter: the chapter's manifest is requested twice
+  // and `requests` is ['shared', 'shared'].
   const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const requests = smartOfflinePlan(t, ['shared'], async () => {
     started.resolve();
@@ -374,6 +400,8 @@ test('a queued chapter and Smart Offline share an in-flight request', async t =>
 });
 
 test('aborting a joiner stops its progress callbacks while Smart Offline finishes once', { timeout: 5000 }, async t => {
+  // Reintroduce by deleting the `if (active && options.signal)` branch of downloadChapter: the joiner's promise
+  // waits for the stalled Smart Offline save and the test times out.
   const book = 'abort-joined';
   const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const requests = smartOfflinePlan(t, [book], async () => {
@@ -398,6 +426,8 @@ test('aborting a joiner stops its progress callbacks while Smart Offline finishe
 
 for (const locks of [true, false]) {
   test(`finding another tab’s copy ${locks ? 'after the chapter lock' : 'at publish'} refreshes local lists`, async t => {
+    // Reintroduce by returning the found copy without invalidateDownloadedSeries() (after the lock, or at publish):
+    // `changes` stays 0 and downloadedSeriesIds keeps its stale answer.
     const book = locks ? 'copy-under-lock' : 'copy-at-publish';
     assert.equal((await downloadedSeriesIds(reader)).has(book), false);
     const db = await openDB('yomi-offline');
@@ -430,6 +460,8 @@ for (const locks of [true, false]) {
 }
 
 test('a restart reclaims just the abandoned pages and skips an already published copy', async t => {
+  // Reintroduce by skipping the `cleanup()` at the start of saveChapter: the abandoned staged page stays; widen
+  // stagedPages beyond this account and attempt and the 'untouched' page is deleted.
   const book = 'saved-while-closed';
   const requests = smartOfflinePlan(t, []);
   await queueOfflineChapters(reader, series, 'Series', [book]);
@@ -450,6 +482,8 @@ test('a restart reclaims just the abandoned pages and skips an already published
 });
 
 test('only complete and accurate page sizes yield a byte total', async t => {
+  // Reintroduce by keeping `expected` when a page's real size differs (drop `if (blob.size !== p.bytes) expected =
+  // undefined`): 'overestimated' reports a total of 7.
   const bytes = [4, 7, null];
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -469,6 +503,8 @@ test('only complete and accurate page sizes yield a byte total', async t => {
 });
 
 test('a second tab can pause while its chapter is locked elsewhere', { timeout: 5000 }, async t => {
+  // Reintroduce by dropping `{ signal: options.signal }` from the chapter lock request: the waiting worker cannot be
+  // paused until the other tab lets go and the test times out.
   const book = 'chapter-lock';
   const requests = smartOfflinePlan(t, []);
   await queueOfflineChapters(reader, series, 'Series', [book]);
@@ -487,6 +523,8 @@ test('a second tab can pause while its chapter is locked elsewhere', { timeout: 
 });
 
 test('a local HTTP tab skips a busy batch and takes over once the previous claim expires', async t => {
+  // Reintroduce by claiming a lease without checking `expires`: 'busy' is downloaded at once next to the other tab;
+  // skip the old lease's clearOfflineAttempt and its staged page survives the takeover.
   const count = restore.length;
   browserValue(crypto, 'randomUUID', undefined);
   browserValue(navigator, 'locks', undefined);
@@ -512,4 +550,53 @@ test('a local HTTP tab skips a busy batch and takes over once the previous claim
   await t.waitFor(async () => assert.equal((await batches()).length, 0));
   assert.deepEqual(requests, ['free', 'busy']);
   assert.equal(await copies.get('pages', key), undefined);
+});
+
+test('opening the app offline leaves the queue waiting, and the connection coming back saves it', async t => {
+  // Reintroduce by dropping the `!serverReachableHint()` skip in Worker.process: the batch is marked failed with a
+  // network error the moment the app opens on a train, and "the queue is waiting" fails.
+  const count = restore.length;
+  browserValue(navigator, 'onLine', false);
+  // Newest first: the second browserValue below records `false` as its prior value.
+  t.after(() => { for (const reset of restore.splice(count).reverse()) reset(); });
+  const requests = smartOfflinePlan(t, []);
+  await queueOfflineChapters(reader, series, 'Series', ['while-offline']);
+  t.after(startOfflineWorker(reader));
+  await new Promise(resolve => setTimeout(resolve, 50));
+  const [waiting] = await batches();
+  assert.deepEqual([waiting?.error, waiting?.control, requests], [null, undefined, []], 'the queue is waiting');
+  browserValue(navigator, 'onLine', true);
+  browser.dispatchEvent(new Event('online'));
+  await t.waitFor(async () => assert.equal((await batches()).length, 0));
+  assert.deepEqual(requests, ['while-offline']);
+  assert.ok(await getOfflineChapter('while-offline', reader));
+});
+
+test('pausing a batch that joined a stalled Smart Offline save settles at once, and the shared save still lands', { timeout: 5000 }, async t => {
+  // Reintroduce by deleting the `if (active && options.signal)` branch of downloadChapter: the joining batch waits on
+  // the shared transfer, stays "pausing" for as long as it stalls, and "settles while the transfer stalls" fails.
+  const book = 'joined-stall';
+  const started = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const requests = smartOfflinePlan(t, [book], async () => {
+    started.resolve();
+    await release.promise;
+  });
+  const sync = runSmartOffline(1);
+  t.after(async () => { release.resolve(); await sync; });
+  await started.promise;
+  // Queued straight into the jobs database: queueOfflineChapters is the series page's path, Smart Offline's plan
+  // already holds the chapter, and the point is a batch that joins the transfer in flight.
+  const db = await openDB('uchiyomi-offline-jobs');
+  t.after(() => db.close());
+  await db.put('jobs', { id: 'joined-batch', ownerId: reader, seriesId: series, seriesTitle: 'Series',
+    chapters: [{ bookId: book, saved: false }], error: null });
+  t.after(startOfflineWorker(reader));
+  await t.waitFor(async () => assert.ok((await batches())[0]));
+  await new Promise(resolve => setTimeout(resolve, 20));
+  await controlOfflineJob(reader, 'joined-batch', 'pause');
+  await t.waitFor(async () => assert.equal((await batches())[0]?.control, 'paused', 'settles while the transfer stalls'));
+  release.resolve();
+  assert.equal(await sync, 1);
+  assert.deepEqual(requests, [book]);
+  assert.equal(await (await getPageBlob(book, 1, reader))?.text(), book);
 });

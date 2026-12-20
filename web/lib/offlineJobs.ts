@@ -292,7 +292,8 @@ class Worker {
       this.running = false;
       if (!this.active) return;
       if (this.again) { this.again = false; this.wake(); }
-      else if (!unavailable && view.some(job => !job.error && job.state !== 'paused')) {
+      // No poll while the device is offline: nothing can start, and the `online` listener wakes the worker.
+      else if (!unavailable && serverReachableHint() && view.some(job => !job.error && job.state !== 'paused')) {
         // Another tab may hold the lock and close without broadcasting completion.
         this.timer = setTimeout(this.wake, 1500);
       }
@@ -302,6 +303,10 @@ class Worker {
     for (const row of await this.refresh()) {
       if (!this.active) return;
       if (row.error || row.control === 'paused') continue;
+      // ⚠️ Opening the app with no connection must leave the queue waiting, not fail it: every batch would turn into
+      // "The connection to the server failed" with a toast each, and need Retry by hand once the network is back.
+      // A stop request still settles offline (it only touches this device), so only a download waits for `online`.
+      if (!row.control && !serverReachableHint()) continue;
       await exclusive(row, () => this.interrupt(row.id, false), async (db, batch) => {
         if (!this.active || batch.error || batch.ownerId !== this.owner || batch.control === 'paused') return;
         const controller = new AbortController();
