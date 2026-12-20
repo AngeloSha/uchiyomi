@@ -13,6 +13,7 @@ const OUT = process.env.OUT || 'test/e2e/shots-i18n';
 mkdirSync(OUT, { recursive: true });
 
 const LOCALES = ['en', 'es', 'fr', 'de', 'pt-BR', 'ru', 'ja', 'zh', 'ar'];
+const LOGIN_FORM = 'form:has(input[autocomplete="username"]):has(input[autocomplete="current-password"])';
 const fails = [];
 const b = await puppeteer.launch({ headless: 'new', args: ['--no-sandbox', '--disable-dev-shm-usage'] });
 const p = await b.newPage();
@@ -25,18 +26,24 @@ async function signIn() {
   // The preceding browser walks share the server's ten-sign-ins/five-minutes address budget.
   // Respect one advertised cooldown; never bypass the limit or treat a refusal as signed in.
   for (let attempt = 0; attempt < 2; attempt++) {
-    await p.locator('form input[type="text"]').fill(process.env.E2E_USER || 'e2e');
-    await p.locator('form input[type="password"]').fill(process.env.E2E_PASS || 'e2e-passw0rd-123');
-    const response = p.waitForResponse((r) => new URL(r.url()).pathname === '/auth/login' && r.request().method() === 'POST', { timeout: 30000 });
-    await p.locator('form button[type="submit"]').click();
-    const result = await response;
+    // As in run.mjs, fill the real form like a password manager. Locator.fill waits for stable
+    // geometry on the animated sign-in screen, even though these fields need no pointer input.
+    const submit = await p.waitForSelector(`${LOGIN_FORM} button[type="submit"]:enabled`, { visible: true, timeout: 30000 });
+    const [result] = await Promise.all([
+      p.waitForResponse((r) => new URL(r.url()).pathname === '/auth/login' && r.request().method() === 'POST', { timeout: 30000 }),
+      submit.evaluate((button, username, password) => {
+        button.form.querySelector('input[autocomplete="username"]').value = username;
+        button.form.querySelector('input[autocomplete="current-password"]').value = password;
+        button.click();
+      }, process.env.E2E_USER || 'e2e', process.env.E2E_PASS || 'e2e-passw0rd-123'),
+    ]);
     if (result.status() === 429 && attempt === 0) {
       await waitForLoginCooldown(result.headers()['retry-after']);
       continue;
     }
     assert.equal(result.status(), 200, 'the locale walk must sign in successfully');
     await p.waitForSelector('[data-topbar]', { visible: true, timeout: 30000 });
-    await p.waitForSelector('input[type="password"]', { hidden: true, timeout: 30000 });
+    await p.waitForSelector(LOGIN_FORM, { hidden: true, timeout: 30000 });
     return;
   }
 }
@@ -44,10 +51,10 @@ async function signIn() {
 async function readyAuthenticated() {
   // Refresh/hydration can reveal the password form after networkidle2. Observe both possible outcomes,
   // rather than probing once and swallowing the later missing-page timeout.
-  await p.waitForFunction(() => document.querySelector('[data-topbar]') || document.querySelector('form input[type="password"]'), { timeout: 30000 });
-  if (await p.$('form input[type="password"]')) await signIn();
+  await p.waitForSelector(`[data-topbar], ${LOGIN_FORM}`, { visible: true, timeout: 30000 });
+  if (await p.$(LOGIN_FORM)) await signIn();
   await p.waitForSelector('[data-topbar]', { visible: true, timeout: 30000 });
-  assert.equal(await p.$('form input[type="password"]'), null, 'translation checks require an authenticated page');
+  assert.equal(await p.$(LOGIN_FORM), null, 'translation checks require an authenticated page');
 }
 
 async function readyLibrary() {

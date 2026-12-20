@@ -46,7 +46,7 @@ let holding: Array<() => void> = [];
 let cfGet: (url: string) => Promise<string>;
 
 const asked: string[] = [];
-let inFlight = 0, mostAtOnce = 0;
+let holdSearch: (() => Promise<void>) | undefined;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const items = (id: string, page: number) => [1, 2, 3].map((n) => ({ sourceId: `${id}-p${page}-${n}`, source: id, title: `${id} page ${page} #${n}` }));
 
@@ -55,8 +55,7 @@ function fake(id: string, o: { cloudflare?: boolean; slowPages?: number[]; listM
     id, name: `Name ${id}`, lang: 'en', preferredOrder: ALL.indexOf(id), ...(o.cloudflare ? { requiresCloudflare: true } : {}),
     async search(term: string) {
       asked.push(`${id}:search`);
-      inFlight++; mostAtOnce = Math.max(mostAtOnce, inFlight);
-      try { await wait(60); } finally { inFlight--; }
+      await holdSearch?.();
       return [{ sourceId: `${id}-hit`, source: id, title: term }];
     },
     async getSeries(sid: string) { return { sourceId: sid, source: id, title: sid }; },
@@ -135,7 +134,6 @@ beforeEach(async () => {
   await q('DELETE FROM source_health WHERE source_id = ANY($1::text[])', [ALL]);
   clearLatestCache();
   asked.length = 0;
-  inFlight = 0; mostAtOnce = 0;
 });
 
 after(async () => {
@@ -228,9 +226,23 @@ test('a slow source is not quiet', { skip }, async () => {
   assert.equal(by[EMPTY]?.status, 'quiet', 'an empty listing is still quiet');
 });
 
-test("the add dialog's search asks a few sources at a time", { skip }, async () => {
+test("the add dialog's search asks a few sources at a time", { skip }, async (t) => {
   // Discover asks every source since v0.58.0, and the add dialog names them all: every search went on the wire at
   // the same moment, the solver's among them. Reintroduce Promise.all over every source: ten at once.
+  // Each worker checks Postgres before it searches. Give the first six time to arrive,
+  // then keep them busy briefly so extra workers would still raise the measured peak.
+  let inFlight = 0, mostAtOnce = 0;
+  let release!: () => void;
+  const firstBatch = new Promise<void>((resolve) => { release = resolve; });
+  holdSearch = async () => {
+    inFlight++;
+    mostAtOnce = Math.max(mostAtOnce, inFlight);
+    if (inFlight === 6) release();
+    try { await firstBatch; await wait(60); } finally { inFlight--; }
+  };
+  // A smaller pool must reach the assertion below instead of waiting forever for a sixth worker.
+  const deadline = setTimeout(release, 5000);
+  t.after(() => { clearTimeout(deadline); holdSearch = undefined; });
   const r = await get(`/api/sources/find?q=${encodeURIComponent('A Title')}&sources=${FIND.join(',')}`);
   assert.equal(r.statusCode, 200, r.body);
   assert.equal(asked.filter((a) => a.endsWith(':search')).length, FIND.length, 'every source named was asked');
