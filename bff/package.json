@@ -14,19 +14,19 @@
     "test:ci": "node test/run-shards.mjs"
   },
   "dependencies": {
-    "@fastify/compress": "^9.3.1",
-    "@fastify/cookie": "^11.1.5",
+    "@fastify/compress": "^9.4.2",
+    "@fastify/cookie": "^11.1.6",
     "@fastify/cors": "^11.4.3",
     "@fastify/helmet": "^13.2.1",
     "@fastify/jwt": "^10.2.9",
-    "@fastify/multipart": "^10.1.9",
+    "@fastify/multipart": "^10.1.10",
     "@fastify/rate-limit": "^11.3.0",
     "@fastify/static": "^11.0.0",
     "@fastify/swagger": "^9.10.0",
     "@fastify/swagger-ui": "^6.1.5",
     "@node-rs/argon2": "^2.2.2",
     "adm-zip": "^0.6.1",
-    "fastify": "^5.12.8",
+    "fastify": "^5.12.10",
     "mupdf": "^1.28.6",
     "node-stream-zip": "^1.17.0",
     "node-unrar-js": "^2.0.2",
@@ -46,8 +46,8 @@
     "@types/node": "^24.19.5",
     "@types/pg": "^8.11.10",
     "@types/qrcode": "^1.5.5",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
     "yaml": "^2.9.1"
   }
 }
