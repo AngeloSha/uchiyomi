@@ -138,6 +138,7 @@ import { titlesFromMangadexList, entriesFromMangadexList } from '../lib/mangadex
 import { MANGADEX_LANGS, canonLang, editionLang, mdLang, setUnstatedLang } from '../lib/lang';
 import { cleanMangadexLangs, mangadexLangs, setMangadexLangs, syncMangadexSources } from '../lib/sources/mangadexLangs';
 import { fetchAniListArt, fetchAniListCandidates, fetchAnimeBanner, type AniListArt } from '../lib/anilist';
+import aniListLinkRoutes from './anilistLink';
 import { namesMatch, nameKey } from '../lib/onlineMatch';
 import { READING_DIRECTIONS } from '../lib/komgaDto';
 import { learnDirection, directionFromAniListMatch } from '../lib/readingDirection';
@@ -552,15 +553,16 @@ export async function huntArt(t: { id: string; title: string }): Promise<'banner
   const names = await namesOf({ id: t.id });
   if (!names.length) names.push(t.title);
   const none: AniListArt = { banner: null, cover: null };
-  let art: AniListArt = await fetchAniListArt(t.title, names).catch(() => none);
+  const matching = await one('SELECT 1 FROM lib_series WHERE id = $1 AND NOT anilist_matching_disabled', [t.id]);
+  let art: AniListArt = matching ? await fetchAniListArt(t.title, names).catch(() => none) : { ...none };
   const harsh = t.title.replace(/\([^)]*\)/g, '').replace(/\s*[-–—:].*$/, '').trim();
-  if (!art.banner && harsh && harsh !== t.title) {
+  if (matching && !art.banner && harsh && harsh !== t.title) {
     const retry = await fetchAniListArt(harsh, names).catch(() => none);
     // The entry linked below is whichever answer was this series (both were held to its names): the retry's art used to
     // replace the first answer whole, and the link and the direction went with it.
     art = { ...(art.mediaId ? art : retry), banner: retry.banner ?? art.banner, cover: art.cover ?? retry.cover };
   }
-  if (!art.banner) art.banner = await fetchAnimeBanner(t.title, names).catch(() => null);
+  if (matching && !art.banner) art.banner = await fetchAnimeBanner(t.title, names).catch(() => null);
   if (!art.banner) art.banner = await fetchKitsuBanner(t.title, names);
   if (!art.banner && harsh && harsh !== t.title) art.banner = await fetchKitsuBanner(harsh, names);
   if (!art.cover) {
@@ -583,8 +585,7 @@ export async function huntArt(t: { id: string; title: string }): Promise<'banner
        checked_at = CASE WHEN EXCLUDED.banner IS NOT NULL AND EXCLUDED.cover IS NOT NULL THEN now() ELSE series_art.checked_at END`,
     [t.id, art.banner, art.cover],
   );
-  if (art.mediaId) {
-    await linkSeries(t.id, art.mediaId, art.mediaTitle ?? null);
+  if (art.mediaId && await linkSeries(t.id, art.mediaId, art.mediaTitle ?? null)) {
     await learnDirection({ id: t.id }, directionFromAniListMatch(names, art), 'anilist').catch(() => {});
     await learnTypeFromAniList({ id: t.id }, names, art);
   }
@@ -679,6 +680,7 @@ export default async function adminRoutes(app: FastifyInstance) {
   await app.register(rescanRoutes);
   await app.register(pageCleanupRoutes);
   await app.register(titleExtractionRoutes);
+  await app.register(aniListLinkRoutes);
 
   /** Synchronous two-sided hand-off between updateSeries and destructive route writers. */
   const claimSeriesWriter = (seriesIds: readonly string[], folders: readonly string[]) =>
@@ -4751,7 +4753,7 @@ export default async function adminRoutes(app: FastifyInstance) {
     const targets = await q<{ id: string; title: string }>(
       `SELECT s.id, s.title FROM lib_series s
          LEFT JOIN series_trackers t ON t.series_id = s.id AND t.provider = 'anilist'
-        WHERE ${visibleToAll('s')} AND t.series_id IS NULL ORDER BY s.books_count DESC`,
+        WHERE ${visibleToAll('s')} AND NOT s.anilist_matching_disabled AND t.series_id IS NULL ORDER BY s.books_count DESC`,
     );
     const job = { running: true, total: targets.length, done: 0, linked: 0, misses: 0 };
     relinkJob = job;
@@ -4763,8 +4765,7 @@ export default async function adminRoutes(app: FastifyInstance) {
           const names = await namesOf({ id: t.id });
           if (!names.length) names.push(t.title);
           const m = await fetchAniListArt(t.title, names);
-          if (m.mediaId) {
-            await linkSeries(t.id, m.mediaId, m.mediaTitle ?? null);
+          if (m.mediaId && await linkSeries(t.id, m.mediaId, m.mediaTitle ?? null)) {
             await learnDirection({ id: t.id }, directionFromAniListMatch(names, m), 'anilist').catch(() => {});
             await learnTypeFromAniList({ id: t.id }, names, m);
             job.linked++;

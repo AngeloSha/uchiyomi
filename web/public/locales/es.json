@@ -2,8 +2,16 @@
   "_meta": {
     "language": "es",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4954
+    "strings": 4962
   },
+  "AniList manga URL or ID": "URL o ID del manga en AniList",
+  "Could not load the AniList link.": "No se pudo cargar el enlace de AniList.",
+  "Linked manually": "Vinculado manualmente",
+  "Matched automatically": "Asociado automáticamente",
+  "No AniList link": "Sin enlace a AniList",
+  "Change link": "Cambiar enlace",
+  "Allow automatic AniList matching": "Permitir la asociación automática con AniList",
+  "Unlinking turns off automatic matching for this series.": "Al desvincular, se desactiva la asociación automática para esta serie.",
   "1 check found something": "1 comprobación encontró algo",
   "1 member": "1 miembro",
   "1 series": "1 serie",

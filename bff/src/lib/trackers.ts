@@ -19,7 +19,7 @@ import { ghostsEnabled, ghostNumbers } from './komgaGhosts';
 import { continuousRun, marksFor, mergeRun, realRows } from './listingProgress';
 import { noticeShown } from './noticeChapters';
 import { lastNumber } from './chapterRanges';
-import type { ScopedQuery } from './anilistPolicy';
+import { withAniListMutation, type ScopedQuery } from './anilistPolicy';
 import { incognitoOn } from './incognito';
 import { isRateLimit } from './anilistLimit';
 import { RATE_LIMITED, isRateLimitedError } from './trackerPace';
@@ -235,15 +235,18 @@ export async function linkSeriesWith(
   return rows.length > 0;
 }
 
-/** Unconditional/manual wrapper. Automatic callers use `linkSeriesWith` inside `withAniListMutation`. */
+/** Link from an admin operation, including bulk title matching that honors the series' opt-out. */
 export async function linkSeries(
   seriesId: string,
   externalId: string | number,
   title: string | null,
   linkedBy: string | null = null,
   provider: Provider = 'anilist',
-): Promise<void> {
-  await linkSeriesWith(q, seriesId, externalId, title, linkedBy, provider).catch(() => {});
+): Promise<boolean> {
+  const result = await withAniListMutation({ id: seriesId }, 'manual',
+    (qq) => linkSeriesWith(qq, seriesId, externalId, title, linkedBy, provider),
+    provider === 'anilist' && linkedBy === null).catch(() => null);
+  return result?.applied === true && result.value;
 }
 
 /**
@@ -515,6 +518,8 @@ async function pushOne(
       const state = await adapter.seriesState(token, link.external_id);
       const status = pushStatus(chapters, state, { lower });
       if (status) {
+        if (!(await one('SELECT 1 FROM series_trackers WHERE series_id = $1 AND provider = $2 AND external_id = $3',
+          [seriesId, conn.provider, link.external_id]))) return;
         await adapter.setProgress(token, link.external_id, chapters, status, state, protection.required ? {private:true} : undefined);
         if (protection.required) await markPrivateApplied(userId,conn.provider,link.external_id);
       }
@@ -523,13 +528,14 @@ async function pushOne(
       // The service is level or ahead and nothing was sent: no floor to raise, nothing this app said.
       if (!status) return;
       // raise the floor only after the tracker actually accepted it
-      await q(
+      await withAniListMutation({ id: seriesId }, 'manual', (qq) => qq(
         `INSERT INTO tracker_progress (user_id, series_id, provider, chapters, pushed_at)
-         VALUES ($1, $2, $3, $4, now())
+         SELECT $1, $2, $3, $4, now() FROM series_trackers
+          WHERE series_id = $2 AND provider = $3 AND external_id = $5
          ON CONFLICT (user_id, series_id, provider)
            DO UPDATE SET chapters = GREATEST(tracker_progress.chapters, EXCLUDED.chapters), pushed_at = now()`,
-        [userId, seriesId, conn.provider, chapters],
-      );
+        [userId, seriesId, conn.provider, chapters, link.external_id],
+      ));
     } catch (e) {
       await syncFailed(userId, conn.provider, e);
     }

@@ -2058,6 +2058,7 @@ GET    /api/admin/art/overview    GET    /api/admin/art/candidates/:id
 GET    /api/admin/comicvine/search
 GET    /api/admin/series/:id/comicvine PUT    /api/admin/series/:id/comicvine
 DELETE /api/admin/series/:id/comicvine
+GET    /api/admin/series/:id/anilist   PATCH  /api/admin/series/:id/anilist
 GET    /api/admin/series/:id/cover-candidates
 POST   /api/admin/art/backfill    GET    /api/admin/art/backfill/status
 POST   /api/admin/trackers/relink GET    /api/admin/trackers/relink/status

@@ -2323,6 +2323,7 @@ CREATE TABLE IF NOT EXISTS series_comicvine (
 );
 -- When Fill in missing details last took a description from the series' ComicVine volume, as anilist_at is AniList's.
 ALTER TABLE series_auto_details ADD COLUMN IF NOT EXISTS comicvine_at timestamptz;
+ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS anilist_matching_disabled boolean NOT NULL DEFAULT false;
 `;
 
 // Serialises migrate() across processes. CREATE TABLE IF NOT EXISTS is not safe to run concurrently:

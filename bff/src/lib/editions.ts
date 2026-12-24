@@ -68,6 +68,7 @@ export async function linkEdition(seriesId: string, opts: { of: string; lang: st
       await qq(
         `INSERT INTO series_trackers (series_id, provider, external_id, title, linked_by)
          SELECT $2, provider, external_id, title, linked_by FROM series_trackers WHERE series_id = $1
+           AND (provider <> 'anilist' OR NOT (SELECT anilist_matching_disabled FROM lib_series WHERE id = $2))
          ON CONFLICT (series_id, provider) DO NOTHING`,
         [opts.of, seriesId],
       );

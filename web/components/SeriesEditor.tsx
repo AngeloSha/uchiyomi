@@ -307,8 +307,77 @@ function DetailsPane({ id, meta, save, onSaved }: { id: string; meta: SeriesMeta
         onSave={(author) => save({ author })} />
       <StatusRow value={meta.status} onSave={(status) => save({ status })} />
       <GenresRow genres={meta.genres} onSave={(genres) => save({ genres })} />
+      <AniListRow id={id} onSaved={onSaved} />
       <ComicVineRow id={id} save={save} onSaved={onSaved} />
     </>
+  );
+}
+
+interface AniListLinkState {
+  automatic: boolean;
+  link: { id: string; title: string | null; manual: boolean } | null;
+}
+
+function AniListRow({ id, onSaved }: { id: string; onSaved: () => void }) {
+  const fieldId = useId();
+  const qc = useQueryClient();
+  const { run } = useAutosave();
+  const [entry, setEntry] = useState('');
+  const [busy, setBusy] = useState(false);
+  const path = `/api/admin/series/${id}/anilist`;
+  const queryKey = ['anilist-link', id];
+  const info = useQuery({ queryKey, queryFn: () => api<AniListLinkState>(path) });
+  const link = info.data?.link;
+
+  const change = async (json: { entry: string | null } | { automatic: boolean }) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await run(async () => {
+        const next = await api<AniListLinkState>(path, { method: 'PATCH', json });
+        await qc.cancelQueries({ queryKey });
+        qc.setQueryData(queryKey, next);
+        if ('entry' in json) setEntry('');
+        onSaved();
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const submit = () => { if (entry.trim()) void change({ entry }); };
+
+  return (
+    <Row label={tr('AniList manga URL or ID')} htmlFor={fieldId} stacked>
+      {info.isError && <p className="text-sm text-fog-400" role="alert">{tr('Could not load the AniList link.')}</p>}
+      {info.data && (
+        <div className="space-y-2" data-anilist-link>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            {link ? (
+              <>
+                <a className="text-accent" href={`https://anilist.co/manga/${encodeURIComponent(link.id)}`}
+                  target="_blank" rel="noreferrer noopener" dir="auto">{link.title || link.id}</a>
+                <span className="text-fog-400">{link.manual ? tr('Linked manually') : tr('Matched automatically')}</span>
+                <button type="button" className="btn-key" disabled={busy} onClick={() => void change({ entry: null })}>{tr('Unlink')}</button>
+              </>
+            ) : <span className="text-fog-400">{tr('No AniList link')}</span>}
+          </div>
+          <div className="flex gap-2">
+            <input id={fieldId} className="field min-w-0 flex-1" dir="ltr" value={entry} maxLength={512} disabled={busy}
+              onChange={(e) => setEntry(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }} />
+            <button type="button" className="btn-key" disabled={busy || !entry.trim()} onClick={submit}>
+              {link ? tr('Change link') : tr('Link')}
+            </button>
+          </div>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={info.data.automatic} disabled={busy}
+              onChange={(e) => void change({ automatic: e.target.checked })} />
+            {tr('Allow automatic AniList matching')}
+          </label>
+          <p className="text-xs text-fog-400">{tr('Unlinking turns off automatic matching for this series.')}</p>
+        </div>
+      )}
+    </Row>
   );
 }
 
