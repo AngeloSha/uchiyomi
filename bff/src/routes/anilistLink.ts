@@ -6,6 +6,7 @@ import { logAudit } from '../lib/audit';
 import { userIdOf } from '../lib/auth';
 import { q } from '../lib/db';
 import { linkSeriesWith } from '../lib/trackers';
+import { visibleToAll } from '../lib/visibility';
 
 const change = z.object({
   entry: z.string().trim().min(1).max(512).nullable().optional(),
@@ -26,7 +27,7 @@ async function linkState(qq: ScopedQuery, id: string) {
     `SELECT NOT s.anilist_matching_disabled AS automatic, t.external_id, t.title, t.linked_by IS NOT NULL AS manual
        FROM lib_series s
        LEFT JOIN series_trackers t ON t.series_id = s.id AND t.provider = 'anilist'
-      WHERE s.id = $1 AND s.deleted_at IS NULL AND s.merged_into IS NULL`,
+      WHERE s.id = $1 AND ${visibleToAll('s')}`,
     [id],
   );
   return row ? {
