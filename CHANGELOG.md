@@ -1,5 +1,37 @@
 # Changelog
 
+## v0.115.0 — 2026-12-27
+
+**Browse what you saved while offline, fix a wrong AniList match by hand, and unfavourite or list many series at once.**
+
+### Offline
+
+- **On this device**, a filter beside the Library's other controls, shows the series saved on this device with the same search, sorting and layouts, and opens each on its normal page with its saved cover and details ([#537](https://github.com/AngeloSha/uchiyomi/pull/537), **nVitius**).
+- With no connection, Home shows *Keep reading* and *Recently added* from your saved chapters, and Library and series pages show what is saved instead of an error. A short drop, like a phone moving from Wi-Fi to mobile data, leaves the page you are on as it is.
+- Series you saved before this version learn their details and 18+ rating the next time the app is open with a connection.
+
+### AniList
+
+- **Edit details → Details** has an AniList row for admins: link a series to the right manga by its AniList address or ID, change a wrong match, or unlink it ([#545](https://github.com/AngeloSha/uchiyomi/issues/545), [#548](https://github.com/AngeloSha/uchiyomi/pull/548), **Calvin-Davidson**). Unlinking also turns off automatic matching for that series, so the wrong match does not come back. *Allow automatic AniList matching* turns it on again.
+
+### Library
+
+- **Remove from favourites** and **Add to list** for everything you selected, under Select → More ([#546](https://github.com/AngeloSha/uchiyomi/issues/546)). Add to list takes any list you made, or a new one.
+- **Show 18+** now appears when only single series are rated 18+. Before, rating one series 18+ on a server with no 18+ library, genre or source hid it with no button to bring it back ([#542](https://github.com/AngeloSha/uchiyomi/discussions/542)).
+
+### Slow archive
+
+- An archive that is waiting because the series' auto-update is off now says so. It used to show a time to go and sit at 0 without a reason ([#370](https://github.com/AngeloSha/uchiyomi/discussions/370)). Turn on *Auto-update new chapters* under Edit details → New chapters and it carries on.
+
+### iPhone and iPad
+
+- The app added to an iPhone's Home Screen fills the screen to the bottom edge, where iOS left a black bar ([#544](https://github.com/AngeloSha/uchiyomi/issues/544), with **the-ice-1**'s fix).
+- iOS app: on a folding iPhone, navigation follows the side rail or the top toolbar as the phone is folded and turned ([#538](https://github.com/AngeloSha/uchiyomi/pull/538), **nVitius**).
+
+### Upgrading
+
+- Nothing to do: pull and restart. Dependencies are updated in the server, web and desktop apps.
+
 ## v0.114.0 — 2026-12-20
 
 **Choose which chapters to save offline, and follow their progress on the Offline page.**

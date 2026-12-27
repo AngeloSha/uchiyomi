@@ -1030,7 +1030,8 @@ Chapter downloads and page streaming work either way; the age cap is a permissio
 `GET /api/libraries` reports `adult: true` for such a library so a client can offer the reveal, and drops
 any library rated above the caller's own `max_age_rating` entirely.
 `GET /api/adult-filter` answers `{ configured: boolean }`: whether Admin → Settings → 18+ filter names any
-genre or source, so a client can offer the same reveal on an install with no 18+ library. Only the flag, never
+genre or source, or (since v0.115.0) a series the viewer may open is rated 18+ on its own, so a client can offer the same
+reveal on an install with no 18+ library. Only the flag, never
 the lists, and always `false` for an account capped below 18.
 
 The Komga-compatible API cannot pass the parameter either, so the same preference lives on the **API

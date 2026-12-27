@@ -557,6 +557,8 @@ says how many are in hand. The chips:
 
 - **Mark read** / **Mark unread** and **Favourite** — for everyone. Marking a backlog read deliberately does
   not count towards streaks or the household leaderboard, since you did not read it this week.
+- **Remove from favourites** and **Add to list** (since v0.115.0, under **More**) — for everyone. *Add to list* offers the
+  lists you made by hand, or a new one; series already in the list stay as they are.
 - **Fetch newest** — for anyone who may download (the same permission as the series page's *Fetch*). For each
   selected series it grabs the newest chapter its sources list, if that one is not on the shelf yet: one
   chapter per series, whatever the series' *latest N* floor says, and without moving that floor — nothing
@@ -1339,7 +1341,8 @@ not 18+, and never at all for a series with its own source order (*Preferring on
 order. Its estimate is shared among the sites it takes turns on, and it goes under *Needs attention* for refusals only
 when every one of them keeps refusing.
 
-**What it waits for.** Everything else goes first. It stands aside while the scheduled check, the library repair or
+**What it waits for.** A series whose **Auto-update new chapters** is off is not fetched at all: its archive stays queued,
+says so, and carries on when it is on again. Otherwise everything else goes first. It stands aside while the scheduled check, the library repair or
 the daily source check (or *Test all*) runs; while anyone else downloads from the same site or into the same
 series; while the site is cooling down, switched off or not installed; outside the hours it may run; and while the
 download disk has less free space than its floor. A site that refuses a chapter (403 or 429) is left alone for an
@@ -3441,7 +3444,7 @@ your collections, updates, history, bookmarks and the OPDS feeds, and its tab do
 page. (An OPDS reader has no button to press, so for it the choice sits on its own credential:
 **Profile → Connections → External readers → Include 18+ content in this reader**, off by default.) A **Show 18+** button sits beside the sorts on the Library page and brings it all back; the reveal
 lasts until you close the browser and then it hides itself again. The button only appears for accounts that
-actually have such a library, and never for one whose age limit is below 18. While the reveal is on, a line above
+actually have such a library, or a single series rated 18+ (since v0.115.0), and never for one whose age limit is below 18. While the reveal is on, a line above
 every page says *18+ titles are showing* with a **Hide 18+** key, as Incognito reading's does, so a series page or
 search you reached from the Library still says so and still has the way back (since v0.70.0, @Squeaks72's idea).
 
