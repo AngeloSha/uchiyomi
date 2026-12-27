@@ -7,6 +7,7 @@ from pathlib import Path, PurePosixPath
 import plistlib
 import struct
 import zipfile
+from release_lib import validate_extension_path, verify_download_widget
 
 def inspect(ipa):
     ipa = Path(ipa)
@@ -20,11 +21,13 @@ def inspect(ipa):
                 raise ValueError('Unsafe IPA path')
             if name != 'Payload/' and not name.startswith('Payload/Uchiyomi.app/'):
                 raise ValueError('Unexpected IPA payload')
-            if p.name == 'mobile-assets.json' or any(x.endswith(('.xctest', '.appex')) for x in p.parts):
+            validate_extension_path(p)
+            if p.name == 'mobile-assets.json':
                 raise ValueError('Unexpected bundled frontend, tests or extension')
             if p.name == 'embedded.mobileprovision':
                 raise ValueError('Personal signing profile in unsigned candidate')
         info = plistlib.loads(archive.read('Payload/Uchiyomi.app/Info.plist'))
+        verify_download_widget(archive, info)
         if info['CFBundleIdentifier'] != 'com.uchiyomi.reader' or info['CFBundleSupportedPlatforms'] != ['iPhoneOS']:
             raise ValueError('Not the expected physical-device application')
         if info['WKAppBoundDomains'] != ['localhost'] or info['NSAppTransportSecurity'] != {'NSAllowsLocalNetworking': True}:

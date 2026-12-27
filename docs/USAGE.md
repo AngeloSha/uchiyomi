@@ -4275,8 +4275,8 @@ keeps the chapters already saved.
 In a browser or Home Screen app, keep Uchiyomi open while downloading. If you close it, the queue
 resumes when you return to the same account on this device with a connection.
 
-In the [iPhone and iPad app](IOS.md#background-chapter-downloads), you can switch apps or lock
-the screen once your chapters are queued. Reopen Uchiyomi
+In the [iPhone and iPad app](IOS.md#lock-screen-download-progress), you can switch apps or lock
+the screen once your chapters are queued. Lock Screen progress counts transfers. Reopen Uchiyomi
 to finish saving the chapters, even if you're already offline. Check **Offline** for the saved
 count before you leave. Swiping Uchiyomi away in the app switcher stops unfinished transfers.
 

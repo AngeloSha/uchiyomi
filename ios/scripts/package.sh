@@ -24,10 +24,10 @@ if [[ -n "$version" ]]; then
   [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Use a numeric three-component UCHI_VERSION' >&2; exit 1; }
   settings+=("MARKETING_VERSION=$version")
 fi
-if [[ -n "${UCHI_BUNDLE_IDENTIFIER:-}" ]]; then settings+=("PRODUCT_BUNDLE_IDENTIFIER=$UCHI_BUNDLE_IDENTIFIER"); fi
+if [[ -n "${UCHI_BUNDLE_IDENTIFIER:-}" ]]; then settings+=("UCHI_APP_BUNDLE_IDENTIFIER=$UCHI_BUNDLE_IDENTIFIER"); fi
 if [[ "$mode" == altstore ]]; then
   bundle="${UCHI_BUNDLE_IDENTIFIER:-$(python3 -c 'import json; print(json.load(open("ios/distribution/listing.json"))["bundleIdentifier"])')}"
-  settings+=("PRODUCT_BUNDLE_IDENTIFIER=$bundle" "DEVELOPMENT_TEAM=" "CODE_SIGN_IDENTITY=" "CODE_SIGNING_ALLOWED=NO" "CODE_SIGNING_REQUIRED=NO")
+  settings+=("UCHI_APP_BUNDLE_IDENTIFIER=$bundle" "DEVELOPMENT_TEAM=" "CODE_SIGN_IDENTITY=" "CODE_SIGNING_ALLOWED=NO" "CODE_SIGNING_REQUIRED=NO")
 else
   settings+=(-allowProvisioningUpdates)
 fi
@@ -39,6 +39,7 @@ if [[ "$mode" == altstore ]]; then
   [[ ! -e "$app/embedded.mobileprovision" ]] || { echo 'Unexpected provisioning profile in AltStore build' >&2; exit 1; }
   python3 -c 'import plistlib,sys; plistlib.dump({},open(sys.argv[1],"wb"))' "$output/empty-entitlements.plist"
   # A local ad-hoc signature is inspectable without an Apple account/key. AltStore replaces it.
+  codesign --force --sign - --timestamp=none --entitlements "$output/empty-entitlements.plist" "$app/PlugIns/DownloadWidget.appex"
   codesign --force --sign - --timestamp=none --entitlements "$output/empty-entitlements.plist" "$app"
 fi
 codesign --verify --deep --strict "$app"

@@ -48,7 +48,7 @@ build_args=(-project ios/Uchiyomi.xcodeproj -scheme Uchiyomi -configuration Debu
   -derivedDataPath "$output/DerivedData"
   -test-timeouts-enabled YES -default-test-execution-time-allowance 300 -maximum-test-execution-time-allowance 600
   ONLY_ACTIVE_ARCH=YES
-  DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- PRODUCT_BUNDLE_IDENTIFIER=org.uchiyomi.ci
+  DEVELOPMENT_TEAM= CODE_SIGN_IDENTITY=- UCHI_APP_BUNDLE_IDENTIFIER=org.uchiyomi.ci
   UCHI_TEST_BUNDLE_IDENTIFIER=org.uchiyomi.ci.tests)
 # Hosted WebKit helpers can outlive a WKWebView and stall another fixture in the
 # same app process. Each test configuration launches a fresh app on this simulator.

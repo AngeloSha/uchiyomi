@@ -1,4 +1,5 @@
 // Override these in ios/Local.xcconfig (ignored) or in xcodebuild arguments.
+// Packaging may set UCHI_APP_BUNDLE_IDENTIFIER for both the app and its widget.
 PRODUCT_BUNDLE_IDENTIFIER = com.uchiyomi.reader
 UCHI_TEST_BUNDLE_IDENTIFIER = com.uchiyomi.reader.webview-tests
 CODE_SIGN_STYLE = Automatic

@@ -41,12 +41,16 @@ class XtoolTests(unittest.TestCase):
         self.assertEqual(info['MinimumOSVersion'], '17.0')
         self.assertNotIn('$(', repr(info))
         self.assertEqual(before, (ROOT / 'ios/Uchiyomi.xcodeproj/project.pbxproj').read_bytes())
-        for subtree in ['Core', 'App']:
+        for subtree in ['Core', 'App', 'DownloadActivityShared']:
             originals = list((ROOT / 'ios/Sources' / subtree).rglob('*.swift'))
             self.assertTrue(originals)
             for file in originals:
                 self.assertEqual(file.read_bytes(), (staged / 'Sources/Uchiyomi' / subtree / file.relative_to(ROOT / 'ios/Sources' / subtree)).read_bytes())
         self.assertTrue((staged / 'Sources/Uchiyomi/Resources/BrandMark.png').is_file())
+        self.assertEqual((staged / 'Sources/DownloadWidget/DownloadActivityAttributes.swift').read_bytes(),
+                         (ROOT / 'ios/Sources/DownloadActivityShared/DownloadActivityAttributes.swift').read_bytes())
+        self.assertIn('product: DownloadWidget', (staged / 'xtool.yml').read_text())
+        self.assertIn('@main', (staged / 'Sources/DownloadWidget/DownloadWidget.swift').read_text())
         self.assertIn('iconPath: AppIcon.png', (staged / 'xtool.yml').read_text())
         self.assertIn('.library(name: "Uchiyomi"', (staged / 'Package.swift').read_text())
         self.assertNotIn('.executableTarget', (staged / 'Package.swift').read_text())
@@ -88,6 +92,9 @@ class XtoolTests(unittest.TestCase):
             archive.writestr('Payload/Uchiyomi.app/Info.plist', plistlib.dumps(info))
             archive.writestr('Payload/Uchiyomi.app/Uchiyomi', macho)
             archive.writestr('Payload/Uchiyomi.app/AppIcon.png', b'test-only-icon')
+            widget = 'Payload/Uchiyomi.app/PlugIns/DownloadWidget.appex/'
+            archive.writestr(widget + 'Info.plist', (staged / 'DownloadWidget-Info.plist').read_bytes())
+            archive.writestr(widget + 'DownloadWidget', macho)
             if extra:
                 archive.writestr(*extra)
         return ipa

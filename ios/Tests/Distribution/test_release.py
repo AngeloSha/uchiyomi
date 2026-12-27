@@ -114,6 +114,21 @@ class ReleaseTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 inspect_payload(self.ipa)
 
+    def test_live_activity_build_requires_the_matching_widget_and_only_that_extension(self):
+        self.info['NSSupportsLiveActivities'] = True
+        widget = 'Payload/Uchiyomi.app/PlugIns/DownloadWidget.appex/'
+        info = {key: self.info[key] for key in ('CFBundleVersion', 'CFBundleShortVersionString', 'CFBundleSupportedPlatforms')}
+        info.update(CFBundleIdentifier=self.info['CFBundleIdentifier'] + '.DownloadWidget', CFBundleExecutable='DownloadWidget',
+                    CFBundlePackageType='XPC!', NSExtension={'NSExtensionPointIdentifier': 'com.apple.widgetkit-extension'})
+        files = {widget + 'Info.plist': plistlib.dumps(info), widget + 'DownloadWidget': b'fixture executable'}
+        self.write_ipa(files)
+        inspect_payload(self.ipa)
+        for additions in [{}, {**files, widget + 'Info.plist': plistlib.dumps(dict(info, CFBundleVersion='2'))},
+                          {**files, 'Payload/Uchiyomi.app/PlugIns/Other.appex/Info.plist': b'other'}]:
+            self.write_ipa(additions)
+            with self.assertRaises(ValueError):
+                inspect_payload(self.ipa)
+
     def test_feed_uses_numeric_versions_and_builds_not_dates_or_input_order(self):
         records = [self.record_for('0.9.0', 9), self.record_for('0.10.0', 10), self.record_for('0.10.0', 2)]
         records[0]['createdUTC'] = '2030-01-01T00:00:00Z'

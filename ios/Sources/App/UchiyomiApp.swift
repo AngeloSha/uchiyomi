@@ -6,6 +6,13 @@ struct UchiyomiApp: App {
     @UIApplicationDelegateAdaptor(OfflineTransferAppDelegate.self) private var appDelegate
     @StateObject private var model = ReaderModel()
     @Environment(\.scenePhase) private var scenePhase
+    init() {
+        if NSClassFromString("XCTestCase") == nil {
+            BackgroundTransfers.shared.observeDownloads { snapshot, canStart in
+                await DownloadLiveActivity.present(snapshot, canStart: canStart)
+            }
+        }
+    }
 
     var body: some Scene {
         WindowGroup {

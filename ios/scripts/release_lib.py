@@ -34,6 +34,33 @@ def repository_name(value):
     return value
 
 
+WIDGET = "Payload/Uchiyomi.app/PlugIns/DownloadWidget.appex"
+
+
+def validate_extension_path(path):
+    for index, part in enumerate(path.parts):
+        require(not part.endswith(".xctest"), "Unexpected test bundle")
+        if part.endswith(".appex"):
+            require("/".join(path.parts[:index + 1]) == WIDGET, "Unexpected app extension")
+
+
+def verify_download_widget(archive, info):
+    names = archive.namelist()
+    if not info.get("NSSupportsLiveActivities"):
+        require(not any(name.startswith(WIDGET + "/") for name in names), "Unexpected download widget")
+        return  # Historical packages preceded Live Activities.
+    require(WIDGET + "/Info.plist" in names, "Missing download widget")
+    widget = plistlib.loads(archive.read(WIDGET + "/Info.plist"))
+    require(widget.get("CFBundleIdentifier") == info["CFBundleIdentifier"] + ".DownloadWidget"
+            and widget.get("CFBundleExecutable") == "DownloadWidget"
+            and WIDGET + "/DownloadWidget" in names, "Invalid download widget identity")
+    require(widget.get("NSExtension") == {"NSExtensionPointIdentifier": "com.apple.widgetkit-extension"}
+            and widget.get("CFBundlePackageType") == "XPC!", "Invalid widget extension point")
+    for key in ("CFBundleVersion", "CFBundleShortVersionString", "CFBundleSupportedPlatforms"):
+        require(widget.get(key) == info[key], f"Download widget {key} mismatch")
+    require(not any(re.fullmatch(r"NS.+UsageDescription.*", key) for key in widget), "Unexpected widget privacy permission")
+
+
 def inspect_payload(ipa):
     with zipfile.ZipFile(ipa) as archive:
         names = archive.namelist()
@@ -43,9 +70,10 @@ def inspect_payload(ipa):
             path = PurePosixPath(name)
             require(not path.is_absolute() and ".." not in path.parts and "\\" not in name, "Unsafe IPA path")
             require(name == "Payload/" or name.startswith("Payload/Uchiyomi.app/"), "Unexpected app payload")
-            require(not any(part.endswith((".xctest", ".appex")) for part in path.parts), "Test bundle/extension requires a packaging review")
+            validate_extension_path(path)
             require(path.name != "mobile-assets.json", "Web UI must not be bundled")
         info = plistlib.loads(archive.read("Payload/Uchiyomi.app/Info.plist"))
+        verify_download_widget(archive, info)
         require(info["CFBundleSupportedPlatforms"] == ["iPhoneOS"], "Not a physical-device build")
         require(info["WKAppBoundDomains"] == ["localhost"], "Unexpected app-bound domains")
         require(info["NSAppTransportSecurity"] == {"NSAllowsLocalNetworking": True}, "Unexpected transport policy")

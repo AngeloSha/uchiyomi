@@ -32,11 +32,17 @@ def prepare(output, *, version='0.1.0', build=None, sdk_version='27.2'):
         (stage / MARKER).write_text('Generated staging files; canonical source is ios/Sources.\n')
         target = stage / 'Sources' / 'Uchiyomi'
         records = []
-        for subtree in ['App', 'Core']:
+        for subtree in ['App', 'Core', 'DownloadActivityShared', 'DownloadWidget']:
             for source in sorted((IOS / 'Sources' / subtree).rglob('*.swift')):
-                destination = target / subtree / source.relative_to(IOS / 'Sources' / subtree)
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(source, destination)
+                if subtree == 'DownloadWidget':
+                    destinations = [stage / 'Sources/DownloadWidget' / source.name]
+                else:
+                    destinations = [target / subtree / source.relative_to(IOS / 'Sources' / subtree)]
+                    if subtree == 'DownloadActivityShared':
+                        destinations.append(stage / 'Sources/DownloadWidget' / source.name)
+                for destination in destinations:
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(source, destination)
                 records.append({'path': str(source.relative_to(ROOT)), 'sha256': hashlib.sha256(source.read_bytes()).hexdigest()})
         resources = target / 'Resources'
         resources.mkdir()
@@ -53,15 +59,24 @@ def prepare(output, *, version='0.1.0', build=None, sdk_version='27.2'):
         if b'$(' in encoded:
             raise ValueError('Unresolved Xcode setting in staged Info.plist')
         (stage / 'Info.plist').write_bytes(encoded)
+        widget_source = IOS / 'Config/DownloadWidget-Info.plist'
+        widget = plistlib.loads(widget_source.read_bytes())
+        widget.update(CFBundleIdentifier=info['CFBundleIdentifier'] + '.DownloadWidget', CFBundleName='DownloadWidget',
+                      CFBundleExecutable='DownloadWidget', CFBundleShortVersionString=version, CFBundleVersion=build,
+                      MinimumOSVersion='17.0', CFBundleSupportedPlatforms=['iPhoneOS'], UIDeviceFamily=[1, 2])
+        (stage / 'DownloadWidget-Info.plist').write_bytes(plistlib.dumps(widget))
         package = '''// swift-tools-version: 5.9
 import PackageDescription
+let platformVersion: [LinkerSetting] = [.unsafeFlags(["-Xlinker", "-platform_version", "-Xlinker", "ios", "-Xlinker", "17.0", "-Xlinker", "__IOS_SDK_VERSION__"])]
 let package = Package(
     name: "Uchiyomi",
     platforms: [.iOS(.v17)],
-    products: [.library(name: "Uchiyomi", targets: ["Uchiyomi"])],
+    products: [.library(name: "Uchiyomi", targets: ["Uchiyomi"]),
+               .library(name: "DownloadWidget", targets: ["DownloadWidget"])],
     targets: [.target(name: "Uchiyomi", path: "Sources/Uchiyomi",
                                 resources: [.copy("Resources/BrandMark.png")],
-                                linkerSettings: [.unsafeFlags(["-Xlinker", "-platform_version", "-Xlinker", "ios", "-Xlinker", "17.0", "-Xlinker", "__IOS_SDK_VERSION__"])])]
+                                linkerSettings: platformVersion),
+              .target(name: "DownloadWidget", linkerSettings: platformVersion)]
 )
 '''
         (stage / 'Package.swift').write_text(package.replace('__IOS_SDK_VERSION__', sdk_version))
@@ -69,8 +84,12 @@ let package = Package(
 bundleID: com.uchiyomi.reader
 infoPath: Info.plist
 iconPath: AppIcon.png
+product: Uchiyomi
+extensions:
+  - product: DownloadWidget
+    infoPath: DownloadWidget-Info.plist
 ''')
-        for source in [brand, icon, info_source, Path(__file__).resolve(), IOS / "scripts/build_number.py", IOS / "scripts/build-number.py", IOS / "scripts/build-linux.sh", IOS / "scripts/inspect-linux-ipa.py"]:
+        for source in [brand, icon, info_source, widget_source, Path(__file__).resolve(), IOS / "scripts/build_number.py", IOS / "scripts/build-number.py", IOS / "scripts/build-linux.sh", IOS / "scripts/inspect-linux-ipa.py", IOS / "scripts/release_lib.py"]:
             records.append({'path': str(source.relative_to(ROOT)), 'sha256': hashlib.sha256(source.read_bytes()).hexdigest()})
         fingerprint = hashlib.sha256(json.dumps(records, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
         record = {'xtoolVersion': '1.24.0', 'iPhoneSDKVersion': sdk_version, 'nativeProtocolVersion': 2, 'offlineSchemaVersion': 2,
