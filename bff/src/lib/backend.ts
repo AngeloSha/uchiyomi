@@ -48,6 +48,14 @@ export interface ContentBackend {
    */
   genreOverview(ctx: ViewCtx, covers?: number): Promise<Array<{ key: string; label: string; series: number | null; covers: string[] }>>;
   series(ctx: ViewCtx, id: string): Promise<any>;
+  /** By-id resolution for saved copies. Keep the Library's surfacing decision separate from access. */
+  offlineSeries(ctx: ViewCtx, ids: string[]): Promise<Array<{
+    id: string; metadata: {
+      title?: string; readingDirection?: string; author?: string; status?: string; summary?: string;
+      genres?: string[]; publisher?: string; ageRating?: number | null;
+    };
+    adult: boolean; adultConfigured: boolean;
+  }>>;
   seriesNew(ctx: ViewCtx, page?: number, size?: number): Promise<any>;
   seriesUpdated(ctx: ViewCtx, page?: number, size?: number): Promise<any>;
   /** v0.58.0, Home's Most popular in your library: series with an outside popularity, most listed first. */
@@ -81,6 +89,17 @@ const komgaAdapter = (k: any): ContentBackend => ({
   // and no covers rather than with a fabricated zero.
   genreOverview: async (_c) => (await k.genres()).map((label: string) => ({ key: label.trim().toLowerCase(), label, series: null, covers: [] })),
   series: (_c, id) => k.series(id),
+  // Komga enforces its own visibility and does not use the owned Library's 18+ switch.
+  offlineSeries: async (_c, ids) => {
+    const result = [];
+    for (let i = 0; i < ids.length; i += 4) {
+      const rows = await Promise.all(ids.slice(i, i + 4).map(id => k.series(id).catch(() => null)));
+      for (const row of rows) {
+        if (row?.metadata) result.push({ id: row.id, metadata: row.metadata, adult: false, adultConfigured: false });
+      }
+    }
+    return result;
+  },
   seriesNew: (_c, p, s) => k.seriesNew(p, s),
   seriesUpdated: (_c, p, s) => k.seriesUpdated(p, s),
   // Komga's series carry no AniList link of ours (series_trackers is keyed by owned series ids): no rail.

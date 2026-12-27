@@ -5,6 +5,7 @@
 // which technically "works" and looks broken to anyone who reads it.
 import puppeteer from 'puppeteer';
 import assert from 'node:assert/strict';
+import { LOGIN_FORM, openControlledReader, submitPasswordForm } from './browserSignIn.mjs';
 import { waitForLoginCooldown } from './loginCooldown.mjs';
 import { readdirSync, readFileSync, mkdirSync } from 'fs';
 
@@ -25,18 +26,14 @@ async function signIn() {
   // The preceding browser walks share the server's ten-sign-ins/five-minutes address budget.
   // Respect one advertised cooldown; never bypass the limit or treat a refusal as signed in.
   for (let attempt = 0; attempt < 2; attempt++) {
-    await p.locator('form input[type="text"]').fill(process.env.E2E_USER || 'e2e');
-    await p.locator('form input[type="password"]').fill(process.env.E2E_PASS || 'e2e-passw0rd-123');
-    const response = p.waitForResponse((r) => new URL(r.url()).pathname === '/auth/login' && r.request().method() === 'POST', { timeout: 30000 });
-    await p.locator('form button[type="submit"]').click();
-    const result = await response;
+    const result = await submitPasswordForm(p, process.env.E2E_USER || 'e2e', process.env.E2E_PASS || 'e2e-passw0rd-123');
     if (result.status() === 429 && attempt === 0) {
       await waitForLoginCooldown(result.headers()['retry-after']);
       continue;
     }
     assert.equal(result.status(), 200, 'the locale walk must sign in successfully');
     await p.waitForSelector('[data-topbar]', { visible: true, timeout: 30000 });
-    await p.waitForSelector('input[type="password"]', { hidden: true, timeout: 30000 });
+    await p.waitForSelector(LOGIN_FORM, { hidden: true, timeout: 30000 });
     return;
   }
 }
@@ -44,10 +41,10 @@ async function signIn() {
 async function readyAuthenticated() {
   // Refresh/hydration can reveal the password form after networkidle2. Observe both possible outcomes,
   // rather than probing once and swallowing the later missing-page timeout.
-  await p.waitForFunction(() => document.querySelector('[data-topbar]') || document.querySelector('form input[type="password"]'), { timeout: 30000 });
-  if (await p.$('form input[type="password"]')) await signIn();
+  await p.waitForSelector(`[data-topbar], ${LOGIN_FORM}`, { visible: true, timeout: 30000 });
+  if (await p.$(LOGIN_FORM)) await signIn();
   await p.waitForSelector('[data-topbar]', { visible: true, timeout: 30000 });
-  assert.equal(await p.$('form input[type="password"]'), null, 'translation checks require an authenticated page');
+  assert.equal(await p.$(LOGIN_FORM), null, 'translation checks require an authenticated page');
 }
 
 async function readyLibrary() {
@@ -56,7 +53,7 @@ async function readyLibrary() {
   await p.waitForSelector('aside', { visible: true, timeout: 30000 });
 }
 
-await p.goto(BASE, { waitUntil: 'networkidle2', timeout: 60000 });
+await openControlledReader(p, BASE);
 await readyAuthenticated();
 
 // `?sort=updated`: since v0.60.0 the order is one key in the toolbar saying the order in force, and this check reads its

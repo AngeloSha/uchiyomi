@@ -280,7 +280,10 @@ test('Next’s per-route payload is cached, keyed by path and not by its query',
 });
 
 test('install precaches the surface a cold offline launch needs', async () => {
-  const { handlers, store } = loadSw();
+  const { handlers, store, ctx } = loadSw();
+  ctx.fetch = async (path: string) => new Response(path === '/library/'
+    ? '<link href="/_next/static/library.css"><script src="/_next/static/library.js"></script><img src="/img/private">'
+    : path === '/series/' ? '<script src="/_next/static/series.js"></script>' : path);
   assert.ok(handlers.install, 'the SW must handle install');
   const waits: Promise<any>[] = [];
   await handlers.install({ waitUntil: (p: any) => waits.push(p) });
@@ -291,7 +294,19 @@ test('install precaches the surface a cold offline launch needs', async () => {
   // ⚠️ SHELL is only ever written by a HARD navigation, and every route to the reader inside the app is a
   // <Link>. Without this precache, `/reader/` is in the cache only if someone happened to reload while in
   // it. Reintroduce by dropping the precache and a cold boot on a plane depends on luck.
-  for (const p of ['/', '/downloads/', '/reader/']) {
+  for (const p of ['/', '/library/', '/series/', '/downloads/', '/reader/']) {
     assert.ok(keys.includes(p), `${p} was not precached at install`);
   }
+  const stat = [...store.keys()].find((k) => k.startsWith('yomi-static-'))!;
+  const assets = store.get(stat)!;
+  assert.ok(assets.has('/library/index.txt'));
+  assert.ok(assets.has('/series/index.txt'));
+  assert.ok(assets.has('/_next/static/series.js'));
+  assert.ok(assets.has('/_next/static/library.js'));
+  assert.ok(assets.has('/_next/static/library.css'));
+  assert.ok(!assets.has('/img/private'));
+  await doNavigate(handlers, 'https://yomi.test/downloads/');
+  ctx.fetch = async () => { throw new TypeError('offline'); };
+  assert.equal(await (await doNavigate(handlers, 'https://yomi.test/')).text(), '/');
+  assert.match(await (await doNavigate(handlers, 'https://yomi.test/series/?id=unvisited&device=1')).text(), /series\.js/);
 });

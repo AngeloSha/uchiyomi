@@ -31,6 +31,8 @@ import { useListsAll } from '@/components/SaveListDialog';
 import { HOME_RAIL_KEYS, shownRails, type HomeRailKey } from '@/lib/homeRails';
 import { HomeCustomize } from '@/components/HomeCustomize';
 import { FavoritesManage } from '@/components/FavoritesSheet';
+import { OfflineHome } from '@/components/OfflineHome';
+import { useOfflineStatus } from '@/lib/useOfflineStatus';
 import { safeColor } from '@/lib/safeColor';
 
 type CollectionRow = ListRow;
@@ -94,6 +96,16 @@ function greeting(name?: string) {
 }
 
 export default function HomePage() {
+  const { user } = useAuth();
+  const offline = useOfflineStatus();
+  if (user && offline) {
+    return <OfflineHome key={user.id} ownerId={user.id} greeting={greeting(user.displayName !== 'me' ? user.displayName : undefined)} />;
+  }
+  return <OnlineHome />;
+}
+
+// Keep server queries out of the offline subtree, even on a cold launch.
+function OnlineHome() {
   const { user, status: authStatus } = useAuth();
   const [quickOpen, setQuickOpen] = useState(false);
   const qc = useQueryClient();

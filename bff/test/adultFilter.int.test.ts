@@ -139,6 +139,7 @@ test('the 18+ filter hides named genres and sources, and nothing else', { skip }
   const app = Fastify();
   await app.register(jwt, { secret: process.env.JWT_SECRET! });
   await app.register((await import('../src/routes/catalog')).default);
+  await app.register((await import('../src/routes/downloads')).default);
   await app.register((await import('../src/routes/sources')).default);
   await app.register((await import('../src/routes/admin')).default);
   await app.ready();
@@ -150,6 +151,11 @@ test('the 18+ filter hides named genres and sources, and nothing else', { skip }
       payload: { query: 'Zzz AF', size: 100 } });
     assert.equal(r.statusCode, 200, `the listing failed: ${r.body}`);
     return SERIES.filter((sid) => r.body.includes(sid)).sort();
+  };
+  const saved = async (id: string) => {
+    const r = await app.inject({ method: 'POST', url: '/api/downloads/series-metadata?adult=1', headers, payload: { seriesIds: [id] } });
+    assert.equal(r.statusCode, 200, r.body);
+    return r.json().series[0];
   };
   const patch = async (body: Record<string, unknown>) => {
     const r = await app.inject({ method: 'PATCH', url: '/api/admin/settings', headers, payload: body });
@@ -223,6 +229,9 @@ test('the 18+ filter hides named genres and sources, and nothing else', { skip }
       assert.ok((await listed()).includes(EXEMPT), 'a metadata save without adultExempt cleared the exemption');
       const s = await app.inject({ method: 'GET', url: `/api/series/${EXEMPT}`, headers });
       assert.equal(s.json().overrides?.adultExempt, true, 'the edit modal cannot seed its checkbox');
+      assert.equal((await saved(EXEMPT)).adult, false, 'offline Library ignores Always show');
+      assert.equal((await saved(RETAGGED)).adult, false, 'offline Library ignores the genre override');
+      assert.equal((await saved(TAGGED)).adult, true, 'revealing 18+ during refresh must not change the saved genre flag');
       assert.equal((await put({ title: TITLE(EXEMPT), adultExempt: false })).statusCode, 200);
       assert.ok(!(await listed()).includes(EXEMPT), 'the exemption could not be turned off');
     });
@@ -339,6 +348,8 @@ test('the 18+ filter hides named genres and sources, and nothing else', { skip }
       const row = await patch({ adultLibraries: [LIB_R18, LIB_R18, 'not a library id!'] });
       assert.deepEqual(row.adult_libraries, [LIB_R18], 'stored de-duplicated, and an id no library could have is dropped');
       assert.deepEqual(await listedPer(), [CLEAN_SCOPED], 'the tick did not hide exactly that library');
+      assert.equal((await saved(R18_PLAIN)).adult, true, 'offline Library ignores a ticked library');
+      assert.equal((await saved(CLEAN_SCOPED)).adult, false, 'offline Library applied the tick to another library');
       assert.deepEqual(await listed(), [...SERIES].sort(), 'the tick reached another library');
       assert.deepEqual(await listedPer(true), [...PER_LIB].sort(), 'the reveal did not bring them back');
       // The library list marks it 18+ for whoever may reveal it, so its tab hides with the rated ones'; and the reveal is
@@ -379,6 +390,8 @@ test('the 18+ filter hides named genres and sources, and nothing else', { skip }
       const row = await patch({ adultGenreLibraries: { ' zzzaf YURI': [LIB_R18], 'zzzaf unused': [] } });
       assert.deepEqual(row.adult_genre_scopes, { 'zzzaf YURI': [LIB_R18] }, 'stored trimmed, and an empty scope (every library) dropped');
       assert.deepEqual(await listedPer(), [CLEAN_SCOPED, R18_PLAIN].sort(), 'the scoped genre did not hide only in its library');
+      assert.equal((await saved(R18_SCOPED)).adult, true, 'offline Library ignores the scoped genre');
+      assert.equal((await saved(CLEAN_SCOPED)).adult, false, 'offline Library treated a scoped genre as global');
       assert.deepEqual(await listedPer(true), [...PER_LIB].sort(), 'the reveal did not bring it back');
       // Other genres on the list keep counting everywhere: TAGGED and EXEMPT carry Ecchi in the clean library.
       await patch({ adultGenres: ['ZzzAF Yuri', 'ZzzAF Ecchi'] });
@@ -425,6 +438,7 @@ test('the 18+ filter hides named genres and sources, and nothing else', { skip }
       await patch({ adultGenres: ['ZzzAF Ecchi'], adultSources: [NAMED_SRC], adultHiding: false });
       const settings = await app.inject({ method: 'GET', url: '/api/admin/settings', headers });
       assert.equal(settings.json().adult_hiding, false, 'the switch is stored and read back');
+      assert.equal((await saved(TAGGED)).adultHiding, false, 'offline Library ignored the server switch');
       assert.deepEqual(await listed(), [...SERIES].sort(), 'a series with a genre on the list is listed without adult=1');
       const ids = async (url: string, h: Record<string, string> = headers) =>
         ((await app.inject({ method: 'GET', url, headers: h })).json().content as Array<{ id: string }>).map((s) => s.id);

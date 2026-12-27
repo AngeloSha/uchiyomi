@@ -155,7 +155,7 @@ test('the Sort key says the order in force, and which way it runs when that is t
   // sheet opens inside the header" fails. The Order switch is its pinned footer: nine orders are taller than a phone.
   assert.doesNotMatch(src, /useState\(false\)|OnBody/, 'the sort sheet opens inside the header');
   const lib = page();
-  assert.match(lib, /\{sortSheet && \(\s*<LibrarySortSheet active=\{active\} dir=\{dir\} onSort=\{\(k\) => setParam\('sort', k\)\} onDir=\{\(d\) => setParam\('dir', d\)\} onClose=\{\(\) => setSortSheet\(false\)\} \/>/);
+  assert.match(lib, /\{sortSheet && \(\s*<LibrarySortSheet \{\.\.\.toolbarSort\} onClose=\{\(\) => setSortSheet\(false\)\} \/>/);
   assert.ok(lib.indexOf('<LibrarySortSheet') > lib.indexOf('</header>'), 'the sort sheet opens inside the header');
   assert.match(src, /<Sheet title=\{tr\('Sort by'\)\} onClose=\{onClose\} overBottomNav\s*footer=\{\s*<div data-library-sort-order[^>]*>\s*<p [^>]*>\{tr\('Order'\)\}<\/p>\s*<Segmented square label=\{tr\('Order'\)\} value=\{dir\} onChange=\{pickDir\}/,
     'the Order switch scrolls with the orders, or the sheet does not clear the nav');
@@ -179,7 +179,7 @@ test('the toolbar: a real search field, the phone\'s Filters key, Select and Sel
   assert.match(input, /value="blue"/, 'the field does not show the search in the URL');
   assert.match(idle, /aria-label="Clear search"/, 'a search cannot be emptied with one tap');
   // xl:hidden since the UI refresh: below 1280 the filter column folds into this key's sheet.
-  assert.match(idle, /<button type="button" aria-haspopup="dialog" class="btn-key h-9 xl:hidden btn-key-accent">[\s\S]*?Filters · 2<\/button>/,
+  assert.match(idle, /<button type="button" aria-haspopup="dialog" data-library-filters="true" class="btn-key h-9 xl:hidden btn-key-accent">[\s\S]*?Filters · 2<\/button>/,
     'the phone\'s Filters key does not count the filters, or shows beside the open sidebar');
   assert.match(idle, /<button type="button" class="btn-key h-9 ">Select<\/button>/, 'Select is not a key');
   assert.doesNotMatch(idle, />Select all</, 'Select all outside select mode');
@@ -188,6 +188,13 @@ test('the toolbar: a real search field, the phone\'s Filters key, Select and Sel
   assert.match(idle, /data-library-layout="compact"/);
   assert.match(idle, /role="radiogroup" aria-label="Layout"/);
   assert.match(idle, /<button type="button" role="radio" aria-checked="true"[^>]*title="Compact"/);
+  const local = renderToStaticMarkup(createElement(LibraryToolbar, {
+    ...base, selecting: false, device: { active: true, onToggle() {} }, adult: createElement('button', null, 'Show 18+'),
+  }));
+  assert.match(local, /<button [^>]*disabled="" data-library-filters="true"[^>]*>[\s\S]*?Filters · 2<\/button>/);
+  assert.match(local, /data-device-filter="true" aria-pressed="true"/);
+  assert.match(local, />Show 18\+<\/button>/);
+  assert.equal(/<input [^>]*data-library-search[^>]*\/>/.exec(local)?.[0], input, 'filtering replaces or disables search');
   const choosing = renderToStaticMarkup(createElement(LibraryToolbar, { ...base, selecting: true }));
   assert.match(choosing, /class="btn-key h-9">Select all<\/button>/);
   assert.match(choosing, /class="btn-key h-9 btn-key-accent">Done<\/button>/);
@@ -265,7 +272,7 @@ test('Comfortable is exactly the grid that shipped; Compact has more columns at 
   assert.match(gridClass('list'), /^grid grid-cols-1 /);
   const src = page();
   assert.match(src, /<div (?:ref=\{grid\} )?data-library-grid data-layout=\{layout\} aria-busy=\{refreshing \|\| undefined\} className=\{`relative isolate \$\{gridClass\(layout\)\}`\}>/);
-  assert.match(src, /\(layout === 'list'\s*\? <SeriesRow key=\{s\.id\} series=\{s\} eager=\{i < 12\} note=\{sortValue\(s, active\.key\)\}\s*selectable=\{selecting\} selected=\{picked\.has\(s\.id\)\} onToggle=\{\(e\) => togglePick\(s\.id, e\)\} \/>/,
+  assert.match(src, /\(layout === 'list'\s*\? <SeriesRow key=\{s\.id\} series=\{s\} eager=\{i < 12\} note=\{sortValue\(s, active\.key\)\}\s*selectable=\{selecting\} selected=\{picked\.has\(s\.id\)\} onToggle=\{\(e\) => togglePick\(s\.id, e\)\} coverRefresh=\{coverRefresh\} \/>/,
     'a list row is not the same link, select toggle and value line as a tile');
   assert.match(src, /compact=\{layout === 'compact'\}/);
 });

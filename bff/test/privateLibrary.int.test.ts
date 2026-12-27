@@ -95,6 +95,11 @@ test('two accounts cannot name private libraries or access titles, manifests, im
     assert.equal(allowed.headers['x-uchiyomi-private'],'1');assert.match(allowed.headers['cache-control'],/no-store/);
     assert.equal(allowed.headers.vary,'*','all private data rejects native Cache.put, including dormant older workers');
   }
+  const refresh=(id:string)=>app.inject({method:'POST',url:'/api/downloads/series-metadata',headers:as(id),payload:{seriesIds:[privateSeries]}});
+  assert.deepEqual((await refresh(b)).json(),{series:[]});
+  const mine=await refresh(a);
+  assert.equal(mine.json().series[0].seriesId,privateSeries);
+  assert.match(mine.headers['cache-control'],/no-store/);
   for(const url of [`/img/books/${privateBook}/page/1`,`/img/lib/books/${privateBook}/page/1`]){
     const denied=await app.inject({url,headers:cookie(b)});assert.equal(denied.statusCode,404,`${url}: ${denied.body}`);
     const allowed=await app.inject({url,headers:cookie(a)});assert.equal(allowed.statusCode,200,`${url}: ${allowed.body}`);

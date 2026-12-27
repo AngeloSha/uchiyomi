@@ -2,7 +2,7 @@
   "_meta": {
     "language": "de",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4962
+    "strings": 4963
   },
   "AniList manga URL or ID": "AniList-Manga-URL oder -ID",
   "Could not load the AniList link.": "Die AniList-Verknüpfung konnte nicht geladen werden.",
@@ -4965,5 +4965,6 @@
   "ComicVine has no volume by that name.": "ComicVine hat keinen Band mit diesem Namen.",
   "Linked": "Verknüpft",
   "Link": "Verknüpfen",
-  "Use description": "Beschreibung übernehmen"
+  "Use description": "Beschreibung übernehmen",
+  "Manage downloads": "Downloads verwalten"
 }

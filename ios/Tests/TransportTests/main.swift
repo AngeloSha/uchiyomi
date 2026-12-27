@@ -144,4 +144,35 @@ do {
     let shared = HTTPResponse(status: 200, headers: ["Cache-Control": "public, max-age=3600"])
     try check(String(data: shared.encoded(), encoding: .utf8)!.contains("Cache-Control: no-store\r\n"), "Native gateway enabled shared response caching")
 }
+do {
+    let url = "/img/series/s_123/thumb?v=2"
+    let policy = "private, max-age=86400, stale-while-revalidate=604800"
+    func cache(_ target: String, method: String = "GET", status: Int = 200,
+               request: [String: String] = [:], response: [String: String] = [:]) -> String {
+        let headers = ["Content-Type": "image/webp", "Cache-Control": policy].merging(response) { _, new in new }
+        var reply = HTTPResponse(status: status, headers: headers)
+        reply.applyCoverCachePolicy(for: HTTPRequest(method: method, target: target, headers: request, body: Data()))
+        let lines = String(decoding: reply.encodedHeaders(), as: UTF8.self).components(separatedBy: "\r\n")
+        let policies = lines.filter { $0.hasPrefix("Cache-Control: ") }
+        return policies.count == 1 ? String(policies[0].dropFirst("Cache-Control: ".count)) : ""
+    }
+    for suffix in ["", "&cb=987", "&av=1", "&av=1&cb=987"] {
+        try check(cache(url + suffix) == policy, "Lost the cover's cache policy: \(url + suffix)")
+    }
+    try check(cache(url, response: ["Cache-Control": "private, max-age=60"]) == "private, max-age=60", "Extended a short lifetime")
+    try check(cache(url, response: ["Cache-Control": "private, no-store"]) == "private, no-store", "Lost a cover's no-store directive")
+    for target in ["/img/books/b_123/thumb?v=2", "/img/books/b_123/page/1", "/api/series/search",
+                   url + "&w=800", url + "&v=2", url + "&token=xyz", url + "&cb=bad"] {
+        try check(cache(target) == "no-store", "Cached an ineligible URL: \(target)")
+    }
+    try check(cache(url, method: "HEAD") == "no-store" && cache(url, status: 403) == "no-store", "Cached a non-GET or failed request")
+    for extra in [["authorization": "Bearer token"], ["range": "bytes=0-1"], ["cache-control": "no-store"]] {
+        try check(cache(url, request: extra) == "no-store", "Cached a restricted request")
+    }
+    for extra in [["X-Uchiyomi-Private": "1"], ["Vary": "*"], ["Content-Type": "text/html"], ["Content-Range": "bytes 0-1/2"],
+                  ["Cache-Control": ""], ["Cache-Control": "private, no-cache"],
+                  ["Cache-Control": "public, max-age=86400"], ["Cache-Control": "private, max-age=60\r\nBad: header"]] {
+        try check(cache(url, response: extra) == "no-store", "Cached a restricted response")
+    }
+}
 print("PASS \(passed) portable production-HTTP assertions; native WebKit/signing/device checks remain separate")

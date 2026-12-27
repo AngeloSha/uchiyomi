@@ -1,7 +1,7 @@
 import { readTab } from './tabParam';
 
 /**
- * The Library page's two views (v0.49.0): the series grid, and Library -> Downloads, what the server is
+ * The Library page's two server views (v0.49.0): the series grid, and Library -> Downloads, what the server is
  * fetching. One page with a switch rather than a second route, because the owner asked for the switch on the
  * Library page -- and the view lives in the URL (`/library/?view=downloads`, with `&folder=` to point at one
  * series), so Back from a series opened in Downloads comes back to Downloads, and the add dialog, the series
@@ -9,6 +9,35 @@ import { readTab } from './tabParam';
  */
 export const LIBRARY_VIEWS = ['series', 'downloads'] as const;
 export type LibraryView = (typeof LIBRARY_VIEWS)[number];
+
+export const DEVICE_LIBRARY = '/library/?device=1';
+
+/** A local filter on Series. Older reader links used a third tab. */
+export function deviceOnly(params: Pick<URLSearchParams, 'get'>) {
+  return params.get('view') === 'device' || (params.get('view') !== 'downloads' && params.get('device') === '1');
+}
+
+/** Keep the search, order and server filters for the return trip. */
+export function deviceParams(current: string, search?: string) {
+  const params = new URLSearchParams(current);
+  params.delete('view');
+  params.delete('folder');
+  params.set('device', '1');
+  params.delete('series');
+  if (search !== undefined) {
+    if (search) params.set('q', search); else params.delete('q');
+  }
+  return params;
+}
+
+export function deviceLibraryHref(seriesId?: string, search?: string, current = ''): string {
+  const query = deviceParams(current, search);
+  if (!seriesId) return `/library/?${query}`;
+  // Only carry Library parameters, never a caller-supplied destination.
+  const detail = new URLSearchParams({ id: seriesId, device: '1' });
+  if (query.size > 1) detail.set('returnTo', query.toString());
+  return `/series/?${detail}`;
+}
 
 /**
  * The view a `?view=` value names. Downloads only for a viewer who may download: the route behind it refuses

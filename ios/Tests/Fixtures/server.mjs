@@ -27,6 +27,12 @@ const server = http.createServer(async (req, res) => {
     const timer = setTimeout(() => { res.setHeader('Content-Type', 'application/json'); res.end('{}'); }, 10000);
     res.on('close', () => { stats[key]--; clearTimeout(timer); }); return;
   }
+  if (req.url.startsWith('/img/series/')) {
+    if (req.url.includes('/cookie/')) res.setHeader('Set-Cookie', 'changed=test; Path=/');
+    if (req.url.includes('/private/')) res.setHeader('X-Uchiyomi-Private', '1');
+    res.writeHead(200, {'Content-Type': 'image/webp', 'Cache-Control': 'private, max-age=60'});
+    res.end('fixture'); return;
+  }
   if (req.url === '/api/private-response') {
     res.writeHead(200, {'Content-Type': 'application/octet-stream', 'Cache-Control': 'private, no-store', 'Vary': '*', 'X-Uchiyomi-Private': '1'});
     res.end(Buffer.from([0,255,9,128])); return;

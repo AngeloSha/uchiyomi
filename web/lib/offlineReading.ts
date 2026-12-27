@@ -26,10 +26,11 @@ export function offlineProgress(chapter: OfflineChapter): string {
   return tr('page {page} of {pages}', { page: chapter.lastPage, pages: chapter.pageCount });
 }
 
-export function offlineContinue(chapters: readonly OfflineChapter[]) {
+export function offlineContinueChoice(chapters: readonly OfflineChapter[]) {
   // Use the local sequence as the sort key, and keep the original display number
   // for the label. Only copies that can actually open offline enter this choice.
   const books = orderOfflineChapters(chapters).map((chapter, index) => ({
+    chapter,
     id: chapter.bookId,
     number: index,
     name: chapter.title,
@@ -41,7 +42,11 @@ export function offlineContinue(chapters: readonly OfflineChapter[]) {
       readDate: chapter.lastPageAt ? new Date(chapter.lastPageAt).toJSON() ?? undefined : undefined,
     },
   }));
-  const choice = continueChoice(books, () => true);
+  return continueChoice(books, () => true);
+}
+
+export function offlineContinue(chapters: readonly OfflineChapter[]) {
+  const choice = offlineContinueChoice(chapters);
   if (!choice.book) return null;
   return { bookId: choice.book.id, ...continueText(choice) };
 }

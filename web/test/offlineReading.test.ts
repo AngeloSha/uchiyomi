@@ -23,6 +23,13 @@ test('download completion time cannot reorder ranges, decimals, specials or dupl
   assert.deepEqual(orderOfflineChapters(duplicate).map(c => c.bookId), ['a', 'z']);
 });
 
+test('a saved catalog sort key puts named extras between chapters without changing display labels', () => {
+  const chapters = [chapter('2'), chapter('Prologue', { numberSort: 0 }), chapter('1', { lastCompleted: true }),
+    chapter('Bonus', { numberSort: 1.5 }), chapter('3', { numberSort: NaN })];
+  assert.deepEqual(orderOfflineChapters(chapters).map(c => c.number), ['Prologue', '1', 'Bonus', '2', '3']);
+  assert.equal(offlineContinue(chapters)?.bookId, 'Bonus');
+});
+
 test('the collapsed shortcut resumes the most recently read unfinished chapter even with newest listed first', () => {
   const earlier = chapter('10', { lastPage: 1, lastPageAt: 1 });
   const latest = chapter('2.5', { lastPage: 3, lastPageAt: 2 });

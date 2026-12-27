@@ -814,7 +814,25 @@ export interface HomePayload {
   keepReadingHidden?: number;
 }
 
+/** A saved series needs no server-side source configuration, paths or account details. */
+export interface OfflineSeriesMetadata {
+  author?: string;
+  status?: string;
+  summary?: string;
+  genres?: string[];
+  publisher?: string;
+  ageRating?: number | null;
+  /** The server's browsing decision, independent of this session's Show 18+ switch. */
+  adult?: boolean;
+  adultHiding?: boolean;
+  adultConfigured?: boolean;
+}
+
 export interface DownloadManifest {
+  seriesMetadata?: OfflineSeriesMetadata;
+  scanlator?: string;
+  releaseDate?: string;
+  chapterTitle?: string;
   bookId: string;
   numberSort?: number;
   readProgress?: ReadProgress;

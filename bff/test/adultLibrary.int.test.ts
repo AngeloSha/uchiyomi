@@ -358,6 +358,37 @@ test('an 18+ library stays off browsing surfaces until it is revealed', { skip }
       }
     });
 
+    await t.test('offline manifests and metadata refresh use the same Library visibility with or without the reveal', async () => {
+      const batch = (seriesIds: string[], suffix = '') => app.inject({
+        method: 'POST', url: '/api/downloads/series-metadata' + suffix, headers: auth, payload: { seriesIds },
+      });
+      const guest = await app.inject({ method: 'POST', url: '/api/downloads/series-metadata', payload: { seriesIds: [ADULT_SERIES] } });
+      assert.equal(guest.statusCode, 401);
+      assert.equal((await batch(Array(101).fill(ADULT_SERIES))).statusCode, 400);
+      assert.equal((await batch([])).statusCode, 400);
+      const ids = [ADULT_SERIES, CLEAN_SERIES, CLEAN_SERIES, 'not-found'];
+      for (const suffix of ['', '?adult=1']) {
+        const response = await batch(ids, suffix);
+        assert.equal(response.statusCode, 200, response.body);
+        const rows = response.json().series;
+        assert.equal(rows.length, 2);
+        assert.equal(rows.find((r: any) => r.seriesId === CLEAN_SERIES).adult, false);
+        const { seriesId, ...meta } = rows.find((r: any) => r.seriesId === ADULT_SERIES);
+        assert.ok(meta.adult && meta.adultHiding && meta.adultConfigured);
+        const manifest = await app.inject({ method: 'GET', url: '/api/books/' + ADULT_BOOK + '/download-manifest' + suffix, headers: auth });
+        assert.deepEqual(manifest.json().seriesMetadata, meta);
+        assert.equal(manifest.json().numberSort, 1);
+      }
+      await q('UPDATE users SET max_age_rating = 13 WHERE id = $1', [uid]);
+      try {
+        const { series } = (await batch(ids, '?adult=1')).json();
+        assert.deepEqual(series.map((r: any) => r.seriesId), [CLEAN_SERIES]);
+        assert.equal(series[0].adultConfigured, false);
+      } finally {
+        await q('UPDATE users SET max_age_rating = NULL WHERE id = $1', [uid]);
+      }
+    });
+
     await t.test('hiding is not an access control: reading keeps working', async () => {
       // Everything below runs WITHOUT ?adult=1, i.e. while the library is hidden. None of it can be gated
       // on a browser session: the service worker flushes progress with the app closed, an <img> carries no

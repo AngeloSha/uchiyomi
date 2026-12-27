@@ -92,6 +92,17 @@ test('a download imports the original reading time but a retry cannot rewind the
   assert.equal(await dl.getOfflineChapter('bonus', B), undefined);
 });
 
+test('a retry keeps saved series details and covers when the manifest omits them', async () => {
+  const original = await dl.downloadChapter('bonus');
+  const cover = new Blob(['thumbnail'], { type: 'image/jpeg' });
+  await dl.rememberOfflineCover(original, '/thumb', cover);
+  await withRawRecord('bonus', rec => ({ ...rec, seriesMetadata: { author: 'Taylor', adult: true } }));
+  const retry = await dl.downloadChapter('bonus');
+  assert.deepEqual(retry.seriesMetadata, { author: 'Taylor', adult: true });
+  assert.equal(await retry.cover?.text(), 'thumbnail');
+  assert.equal(retry.coverSource, '/thumb');
+});
+
 test('a fast server clock cannot turn a download into a new finish or block a reread', async () => {
   const saved = await dl.downloadChapter('skew');
   assert.equal(saved.lastCompleted, true);

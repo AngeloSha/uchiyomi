@@ -8,6 +8,8 @@ export type WebNavigationMessage = {
 
 /** Only the adapter knows how its host exchanges messages. Inbound data is untrusted. */
 export interface NavigationTransport {
+  readonly offlineLibrary?: boolean;
+  readonly offlineHome?: boolean;
   available(): boolean;
   /** Notify when the host gains, loses or replaces its toolbar, even between two native placements. */
   observeAvailability(changed: () => void): () => void;

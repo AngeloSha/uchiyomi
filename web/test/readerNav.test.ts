@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { ARM_MS, NEAR_END_PAGES, gapsBetween, pagesAfter, skipNeedsConfirm, stillArmed } from '../lib/readerNav';
+import { ARM_MS, NEAR_END_PAGES, gapsBetween, offlineTrackChange, pagesAfter, skipNeedsConfirm, stillArmed } from '../lib/readerNav';
 
 test('skipping ahead from mid-chapter asks twice; the last pages do not', () => {
   assert.equal(skipNeedsConfirm(30), true);
@@ -16,6 +16,23 @@ test('the arm lapses, and never arms itself', () => {
   assert.equal(stillArmed(null, 5000), false);
   assert.equal(stillArmed(1000, 1000 + ARM_MS), true);
   assert.equal(stillArmed(1000, 1000 + ARM_MS + 1), false);
+});
+
+test('a download can reopen the end of the device reader without reloading the reading position', () => {
+  const [one, two, three] = ['1', '2', '3'].map(id => ({ id, label: id }));
+  assert.deepEqual(offlineTrackChange([one], [one, two], [one], 0), { keep: 1, reopen: true });
+  assert.equal(offlineTrackChange([one, two], [one, two], [one], 0), null, 'unrelated download');
+  assert.equal(offlineTrackChange([one], [], [one], 0), null, 'failed list lookup');
+  assert.deepEqual(offlineTrackChange([two, three], [one, two, three], [two], 0), { keep: 1, reopen: false },
+    'a previous chapter updates the sheet without interrupting the append of chapter 3');
+});
+
+test('an out-of-order arrival invalidates the wrong append but preserves every chapter through the current one', () => {
+  const [one, two, three] = ['1', '2', '3'].map(id => ({ id, label: id }));
+  const before = [one, three], after = [one, two, three];
+  assert.deepEqual(offlineTrackChange(before, after, [one], 0), { keep: 1, reopen: true }, 'chapter 3 still loading');
+  assert.deepEqual(offlineTrackChange(before, after, [one, three], 0), { keep: 1, reopen: true }, 'chapter 3 prefetched');
+  assert.deepEqual(offlineTrackChange(before, after, [one, three], 1), { keep: 2, reopen: false }, 'already reading chapter 3');
 });
 
 test('pagesAfter counts only the current chapter', () => {

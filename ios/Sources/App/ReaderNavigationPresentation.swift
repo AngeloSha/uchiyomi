@@ -78,7 +78,9 @@ struct ReaderNavigationPresentation: Equatable, Codable {
         guard required.isSubset(of: Set(items.map(\.id))), items.contains(where: { $0.id.rawValue == selected.rawValue }),
               (items + secondary).allSatisfy({ appearance.icons[$0.id.rawValue] != nil }), appearance.icons["more"] != nil else { return false }
         if auth == .offline {
-            return items.allSatisfy { $0.enabled == ($0.id == .offline) } && secondary.allSatisfy { !$0.enabled }
+            // Older cached readers only offer the download manager offline.
+            return items.allSatisfy { $0.id == .home || $0.id == .library || $0.enabled == ($0.id == .offline) }
+                && secondary.allSatisfy { !$0.enabled }
         }
         return true
     }

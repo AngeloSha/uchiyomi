@@ -2,7 +2,7 @@
   "_meta": {
     "language": "zh",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4962
+    "strings": 4963
   },
   "AniList manga URL or ID": "AniList 漫画网址或 ID",
   "Could not load the AniList link.": "无法加载 AniList 链接。",
@@ -4965,5 +4965,6 @@
   "ComicVine has no volume by that name.": "ComicVine 上没有这个名称的卷。",
   "Linked": "已关联",
   "Link": "关联",
-  "Use description": "使用这段简介"
+  "Use description": "使用这段简介",
+  "Manage downloads": "管理下载"
 }

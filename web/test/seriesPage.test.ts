@@ -95,7 +95,7 @@ test('the band above the chapters shows this series\' server downloads, and re-r
   const page = code(read('app/series/page.tsx'));
   const chapters = page.slice(page.indexOf('const Chapters = ('));
   assert.ok(chapters.indexOf('<SeriesServerDownloads seriesId={id} folder={series?.folder} />') >= 0
-    && chapters.indexOf('<SeriesServerDownloads') < chapters.indexOf("{tr('Chapters')}"), 'the band is not above the chapter list');
+    && chapters.indexOf('<SeriesServerDownloads') < chapters.indexOf('<ChapterToolbar '), 'the band is not above the chapter list');
   assert.doesNotMatch(page, /\bpe-36\b/, 'the bar still makes room for the pill');
   const band = code(read('components/SeriesServerDownloads.tsx'));
   assert.match(band, /const landed = data \? landedFor\(data, seriesId, folder\) : null;/, 'the band does not re-read the chapter list');
@@ -299,7 +299,8 @@ test('the header counts chapters or volumes in the reader\'s words, one key to a
   assert.equal(bookCountText(1, true), '1 volume');
   assert.equal(bookCountText(7, true), '7 volumes');
   const page = code(read('app/series/page.tsx'));
-  assert.match(page, /series \? <>\{bookCountText\(series\.booksCount, mostlyVolumes\)\}<\/> : null,/, 'the header count is bare English again');
+  assert.match(page, /const headerCount = onDevice \? books\?\.content\.length : series\?\.booksCount;/, 'the device filter must count only saved chapters');
+  assert.match(page, /headerCount !== undefined \? <>\{bookCountText\(headerCount, mostlyVolumes\)\}<\/> : null,/, 'the header count is bare English again');
   assert.doesNotMatch(page, /mostlyVolumes \? 'volumes' : 'chapters'/, 'the header count is bare English again');
 });
 
