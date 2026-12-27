@@ -39,6 +39,7 @@ import { isDesktop } from '@/lib/desktop';
 import { DeviceCards, DeviceLibrary, useDeviceView, type DeviceView } from '@/components/DeviceLibrary';
 import { deviceParams, readView, type LibraryView } from '@/lib/libraryView';
 import { kickDownloads, useDownloadsRing } from '@/lib/useServerDownloads';
+import { useOfflineSeries } from '@/lib/useOfflineSeries';
 import { findRefusal } from '@/lib/useFindRun';
 import { FindStartDialog } from '@/components/FindSources';
 import { ProgressRing } from '@/components/ProgressRing';
@@ -142,6 +143,7 @@ function LibraryInner({ device }: { device: DeviceView | null }) {
   // v0.51.0: Find other sources asks first whether to follow automatically or review first.
   const [finding, setFinding] = useState(false);
   const [listing, setListing] = useState(false);
+  const savedHere = useOfflineSeries().size > 0;
   // The Fetch newest job as last polled, while it runs: what the bar's label counts up with.
   const [fetching, setFetching] = useState<{ done: number; total: number } | null>(null);
   // Set while a Fetch newest run is being followed: calling it stops the polling (the bar's Cancel chip).
@@ -673,7 +675,9 @@ function LibraryInner({ device }: { device: DeviceView | null }) {
           selecting={selecting} onSelecting={() => { setSelecting((v) => !v); setPicked(new Set()); anchor.current = null; }}
           onSelectAll={() => setPicked(new Set(items.map((s) => s.id)))}
           onSurprise={surprise}
-          device={isDesktop() ? undefined : { active: onDevice, onToggle: search => setParam('device', onDevice ? '' : '1', search) }}
+          // Only where this device holds something: with nothing saved it opened an empty shelf, and on a phone it pushed
+          // Select onto a row of its own.
+          device={isDesktop() || !(onDevice || savedHere) ? undefined : { active: onDevice, onToggle: search => setParam('device', onDevice ? '' : '1', search) }}
           adult={<AdultToggle alsoWhen={adultFilter || device?.canReveal} />}
           className="mt-3 lg:sticky lg:top-[var(--topbar-h)] lg:z-20 lg:mt-4 lg:border-b lg:border-ink-800/60 lg:bg-ink-950/80 lg:py-3 lg:backdrop-blur-xl"
         />

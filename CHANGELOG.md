@@ -6,7 +6,7 @@
 
 ### Offline
 
-- **On this device**, a filter beside the Library's other controls, shows the series saved on this device with the same search, sorting and layouts, and opens each on its normal page with its saved cover and details ([#537](https://github.com/AngeloSha/uchiyomi/pull/537), **nVitius**).
+- **On this device**, a filter beside the Library's other controls once something is saved, shows the series saved on this device with the same search, sorting and layouts, and opens each on its normal page with its saved cover and details ([#537](https://github.com/AngeloSha/uchiyomi/pull/537), **nVitius**).
 - With no connection, Home shows *Keep reading* and *Recently added* from your saved chapters, and Library and series pages show what is saved instead of an error. A short drop, like a phone moving from Wi-Fi to mobile data, leaves the page you are on as it is.
 - Series you saved before this version learn their details and 18+ rating the next time the app is open with a connection.
 
