@@ -1431,6 +1431,8 @@ interface SharedRow {
   note: (Partial<DoneNote> & QueuedNote & { pausedAt?: string }) | null;
   /** The numbers `left` counts: compose() takes a chapter waiting for its scan off `left` only while it is one of them. */
   leftNumbers: number[];
+  /** Its auto-update is on: off, the scheduler leaves its archive where it is. */
+  monitored: boolean;
 }
 let viewCache: { at: number; rows: SharedRow[]; pace: Map<string, PaceRow>; settings: ArchiveSettings } | null = null;
 export function invalidateArchiveView(): void { viewCache = null; }
@@ -1441,7 +1443,7 @@ async function sharedRows(): Promise<NonNullable<typeof viewCache>> {
   if (viewCache && now - viewCache.at < VIEW_TTL_MS) return viewCache;
   const rows = await q<any>(
     `SELECT a.series_id, s.title, s.folder, a.state, a.direction, a.done_count, a.failed_count, a.bytes, a.added_by, s.source_id,
-            a.created_at, a.started_at, a.finished_at, a.last_at, a.note,
+            a.created_at, a.started_at, a.finished_at, a.last_at, a.note, s.auto_update,
             CASE WHEN a.state = 'done' OR a.boundary IS NULL THEN NULL ELSE ARRAY(
               SELECT l.number FROM series_listing l WHERE l.series_id = a.series_id AND ${eligibleSql('l', 'a', '$1')}) END AS left_numbers
        FROM archive_queue a JOIN lib_series s ON s.id = a.series_id
@@ -1454,7 +1456,7 @@ async function sharedRows(): Promise<NonNullable<typeof viewCache>> {
     done: Number(r.done_count) || 0, failed: Number(r.failed_count) || 0, bytes: Number(r.bytes) || 0,
     left: r.left_numbers == null ? null : r.left_numbers.length, addedBy: r.added_by, primary: r.source_id,
     createdAt: ms(r.created_at) ?? now, startedAt: ms(r.started_at), finishedAt: ms(r.finished_at), lastAt: ms(r.last_at), note: r.note,
-    leftNumbers: r.left_numbers ?? [],
+    leftNumbers: r.left_numbers ?? [], monitored: r.auto_update === true,
   }));
   const pace = new Map((await q<PaceRow>('SELECT source_id, next_at, backoff_level, backoff_until, cycle_ms, last_at FROM archive_pace')
     .catch(() => [])).map((p) => [p.source_id, p]));
@@ -1493,7 +1495,11 @@ function compose(
   const keys = [...new Set(((r.state === 'queued' ? rotating.get(r.seriesId) : undefined) ?? (src ? [src] : [])).map(rateKeyOf))];
   const kps = keys.map((k) => keyPace.get(k));
   const flight = [...flights.values()].find((f) => f.seriesId === r.seriesId && f.number != null);
-  const w = r.state === 'queued' ? lastWaits.get(r.seriesId) : undefined;
+  // A series whose auto-update is off is not read by a look at all, so no look says why it waits: it sat at "0 of 120"
+  // with a time to go and nothing under Health for months (discussion #370). No estimate either: it is not coming.
+  // Reintroduce by reading lastWaits alone: "an unmonitored series says why it waits" in archive.int.test.ts.
+  const off = r.state === 'queued' && !r.monitored;
+  const w = off ? { wait: { why: 'unmonitored' as const } as SeriesWait, since: now } : r.state === 'queued' ? lastWaits.get(r.seriesId) : undefined;
   const pausedAt = r.note?.pausedAt ? Date.parse(r.note.pausedAt) : null;
   const note = r.state === 'done' && r.note ? { capped: r.note.capped ?? 0, held: r.note.held ?? 0, blocked: r.note.blocked ?? 0 } : undefined;
   const progressAt = r.state === 'queued' ? Date.parse(r.note?.progressAt ?? '') : NaN;
@@ -1530,8 +1536,8 @@ function compose(
     seriesId: r.seriesId, title: r.title, state: r.state, direction: r.direction,
     done: r.done, left, failed: r.failed, bytes: r.bytes, addedBy: r.addedBy,
     ...(flight ? { current: { number: flight.number!, startedAt: iso(flight.startedAt)! } } : {}),
-    ...(nextAtMs > now && !flight ? { nextAt: iso(nextAtMs) } : {}),
-    ...(r.state !== 'done' && left != null
+    ...(nextAtMs > now && !flight && !off ? { nextAt: iso(nextAtMs) } : {}),
+    ...(r.state !== 'done' && left != null && !off
       ? { etaMs: Math.round(etaMs({ left, sharing: (src && queuedOn.get(src)) || 1, cycleMs: cyc }) / Math.max(1, keys.length) / share) } : {}),
     ...(w ? { waiting: { why: w.wait.why, ...(w.wait.until ? { until: iso(w.wait.until) } : {}), ...(w.wait.source ? { source: w.wait.source } : {}) } } : {}),
     ...(attention ? { attention: { why: attention.why, since: iso(attention.since)! } } : {}),

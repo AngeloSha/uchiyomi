@@ -2,7 +2,7 @@
   "_meta": {
     "language": "zh",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4963
+    "strings": 4966
   },
   "AniList manga URL or ID": "AniList 漫画网址或 ID",
   "Could not load the AniList link.": "无法加载 AniList 链接。",
@@ -4966,5 +4966,8 @@
   "Linked": "已关联",
   "Link": "关联",
   "Use description": "使用这段简介",
-  "Manage downloads": "管理下载"
+  "Manage downloads": "管理下载",
+  "Auto-update is off for this series, so nothing is fetched until it is on": "此系列的自动更新已关闭，开启前不会获取任何内容",
+  "Could not remove the selected series from favourites.": "无法将所选系列从收藏中移除。",
+  "Could not add the selected series to the list.": "无法将所选系列添加到列表。"
 }

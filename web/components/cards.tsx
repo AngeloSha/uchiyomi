@@ -381,7 +381,7 @@ export function SeriesTile({ series, eager = false, selectable, selected, onTogg
   const body = (
     <TileFace series={series} title={title} note={note} savedOffline={savedOffline} selectable={selectable}
       selected={selected} compact={compact} tilt={tilt} cover={
-        <Img src={img.seriesThumb(series.id)} instantIfReady coverRefresh={coverRefresh} alt={title} eager={eager} className="h-full w-full transition-transform duration-500 group-hover:scale-[1.07]" />
+        <Img src={img.seriesThumb(series.id)} coverRefresh={coverRefresh} alt={title} eager={eager} className="h-full w-full transition-transform duration-500 group-hover:scale-[1.07]" />
       } />
   );
   if (selectable) {
@@ -481,7 +481,7 @@ export function SeriesRow({ series, eager = false, selectable, selected, onToggl
   const body = (
     <RowFace series={series} title={title} note={note} savedOffline={savedOffline} selectable={selectable}
       selected={selected} cover={
-        <Img src={img.seriesThumb(series.id)} instantIfReady coverRefresh={coverRefresh} alt="" eager={eager} className="h-full w-full" />
+        <Img src={img.seriesThumb(series.id)} coverRefresh={coverRefresh} alt="" eager={eager} className="h-full w-full" />
       } />
   );
   if (selectable) {

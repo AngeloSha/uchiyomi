@@ -612,6 +612,22 @@ export function adultFilterConfigured(ctx: ViewCtx): boolean {
 }
 
 /**
+ * Whether the switch hides a series from this viewer for its OWN 18+ rating (discussion #542). `browsable()` hides it
+ * wherever its library stands, but nothing above counts it: on a server with no 18+ library, genre or source, rating one
+ * series 18+ took it off every shelf and offered no Show 18+ to bring it back. A yes/no over series the viewer may open,
+ * so an account capped below 18 is told nothing.
+ */
+export async function adultSeriesRated(ctx: ViewCtx): Promise<boolean> {
+  if (ctx.maxAgeRating !== null && ctx.maxAgeRating < ADULT_RATING) return false;
+  const p = new Params();
+  const rows = await q<{ hit: number }>(
+    `SELECT 1 AS hit FROM lib_series s LEFT JOIN series_overrides o ON o.series_id = s.id
+      WHERE ${visible('s', ctx, p)} AND COALESCE(o.age_rating, s.age_rating, 0) >= ${ADULT_RATING}
+        AND NOT COALESCE(o.adult_exempt, false) LIMIT 1`, p.values);
+  return rows.length > 0;
+}
+
+/**
  * Whether a source belongs in a LISTING for this viewer: Discover's source list, the latest and popular
  * rails, and the cross-source search fan-out.
  *

@@ -56,11 +56,14 @@ function fixture() {
   };
 }
 
-test('Library tiles and list rows opt into instant covers without forcing lazy images to load', () => {
+test('Library covers keep their sharpen-in; only saved covers may appear at once, and lazy images stay lazy', () => {
+  // The sharpen-in is the default look (effects.test.ts). Reintroduce `instantIfReady` on a tile: on a fast network every
+  // cover in the Library lands without it.
   const cards = read('cards.tsx');
   for (const component of ['SeriesTile', 'SeriesRow']) {
     const body = cards.split('export function ' + component + '(')[1].split('export function ')[0];
-    assert.match(body, /<Img src=\{img.seriesThumb\(series.id\)\} instantIfReady coverRefresh=\{coverRefresh\} .*eager=\{eager\}/);
+    assert.match(body, /<Img src=\{img.seriesThumb\(series.id\)\} coverRefresh=\{coverRefresh\} .*eager=\{eager\}/);
+    assert.doesNotMatch(body, /instantIfReady/);
   }
   const render = fixture();
   const { image } = render(0);

@@ -31,6 +31,7 @@ test('the page follows the URL on every render and switches through its one setP
   assert.match(src, /const view: LibraryView = readView\(params\.get\('view'\), mayDownload\);/, 'the view is not read from the URL on every render');
   assert.match(src, /const mayDownload = authStatus === 'authed' && canDownload\(user\);/, 'the switch is not gated on the download permission');
   assert.match(src, /<ViewSwitch view=\{view\} onView=\{\(v\) => setParam\('view', v === 'series' \? '' : v\)\} \/>/, 'the switch writes through setParam');
+  assert.match(src, /\{mayDownload && <ViewSwitch /, 'the switch shows to a viewer who may not download');
   assert.match(src, /if \(canDownload\(user\)\) tabs\.push\(\['downloads'/, 'server downloads must require permission');
   assert.doesNotMatch(src, /tabs\.push\(\['device'/, 'saved copies are a filter on Series');
   assert.match(src, /device=\{isDesktop\(\) \? undefined : \{ active: onDevice, onToggle: search => setParam\('device', onDevice \? '' : '1', search\)/, 'filter independent of server-fetch permissions');

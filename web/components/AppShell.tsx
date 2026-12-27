@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
 import { PALETTE_EVENT } from '@/lib/palette';
+import { listDownloads } from '@/lib/downloads';
+import { refreshOfflineSeriesMetadata } from '@/lib/offlineSeriesMetadata';
 import { holdOfflineReader, watchOfflineCleanup } from '@/lib/offlineManagement';
 import { runSmartOffline } from '@/lib/offlineSync';
 import { navigationTransport } from '@/lib/hostNavigation/ios';
@@ -166,6 +168,22 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!cleanupOwner || reading || isDesktop()) return;
     return watchOfflineCleanup(cleanupOwner);
+  }, [cleanupOwner, reading]);
+  // Chapters saved before v0.115.0 do not know whether their series is 18+, and offline Home and the Library hide by it.
+  // Asked once a session wherever the app opens, not only in the Library: someone may go offline without passing there.
+  // A device with nothing saved asks the server nothing.
+  useEffect(() => {
+    if (!cleanupOwner || reading || isDesktop()) return;
+    const stop = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const chapters = await listDownloads(cleanupOwner);
+        if (chapters.length && await refreshOfflineSeriesMetadata(chapters, cleanupOwner, stop.signal)) {
+          window.dispatchEvent(new Event('uchiyomi-offline-chapters-changed'));
+        }
+      } catch { /* The browser may refuse storage. The next visit asks again. */ }
+    }, 1500);
+    return () => { clearTimeout(timer); stop.abort(); };
   }, [cleanupOwner, reading]);
 
   // smart offline: keep favorites' latest unread chapters downloaded. Never on desktop, where "Save offline"

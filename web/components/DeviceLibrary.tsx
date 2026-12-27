@@ -70,8 +70,9 @@ export function useDeviceView() {
   useEffect(() => {
     // Earlier shares put the series detail on the Library route.
     if (activeFilter && params.get('series')) router.replace(deviceLibraryHref(params.get('series')!, undefined, current));
-    else if (offline && !deviceOnly(params)) router.replace(deviceLibraryHref(undefined, undefined, current));
-  }, [activeFilter, offline, current, params, router]);
+    // Offline alone never writes the filter into the address: back online it would stay on, and show a reader who saved
+    // nothing an empty Library.
+  }, [activeFilter, current, params, router]);
 
   const { saved, refresh } = useSavedChapters(user?.id, offline);
   const shown = useAdultShown();

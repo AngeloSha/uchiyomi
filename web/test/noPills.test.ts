@@ -199,7 +199,7 @@ const SLICES: [string, string, string, string][] = [
   ['app/admin/page.tsx', 'Tasks: Run now', 'function Tasks()', 'function DesktopBackups()'],
   // Step 14 (#117): where the slow archive is turned on -- keys, never chips, beside chips that stay.
   ['components/AddSeriesDialog.tsx', 'Add dialog: Archive the rest slowly', '{archiveRest > 0 && (', '</>)}'],
-  ['app/library/page.tsx', 'Library: the Archive slowly key', 'onClick={archiveSelected}', "{(isAdmin || canDownload(user))"],
+  ['app/library/page.tsx', 'Library: the Archive slowly key', 'onClick={archiveSelected}', 'onClick={() => setMore(true)}'],
   // v0.60.0: the whole select bar -- Mark read, Mark unread, Favourite, Fetch newest, More and Cancel became keys -- and
   // the filter sheet's pinned Clear all and Done.
   ['app/library/page.tsx', 'Library: the select bar', '<div ref={toolbarRef}', '{more && ('],

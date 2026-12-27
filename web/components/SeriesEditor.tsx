@@ -140,11 +140,16 @@ export function SeriesEditor({ id, series, tab: opening = 'details', onClose, on
   const rtl = useRtl();
   const plain = useReduceEffects();
   const still = useReducedMotion();
+  const qc = useQueryClient();
   const scope = useSaveScope();
   const [tab, setTab] = useState<EditTab>(opening);
   const [meta, setMeta] = useState<SeriesMeta>(() => seedMeta(series));
   const [saver] = useState(() => metaSaver(seedMeta(series), (body) => api(`/api/admin/series/${id}/meta`, { method: 'PUT', json: body }), setMeta));
-  const saveMeta = (patch: Partial<SeriesMeta>) => saver.save(patch).then(() => { onSaved(); });
+  const saveMeta = (patch: Partial<SeriesMeta>) => saver.save(patch).then(() => {
+    // A series rated 18+ on its own offers Show 18+ (#542), and it is asked for at most every five minutes.
+    if ('ageRating' in patch || 'adultExempt' in patch) void qc.invalidateQueries({ queryKey: ['adult-filter'] });
+    onSaved();
+  });
 
   const panelRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);

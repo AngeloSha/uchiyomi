@@ -454,6 +454,29 @@ test('a listing that cannot be read is asked for less and less often, and flagge
   }
 });
 
+test('an unmonitored series says why it waits', { skip }, async () => {
+  // Discussion #370: two series sat at 0 for months with a time to go, because their auto-update was off.
+  const s = await series('unmonitored', A, [1, 2, 3]);
+  assert.equal(await arch.enqueueArchive(s.id, adminId, adminCtx), 'queued');
+  const shown = async () => { arch.invalidateArchiveView(); return (await arch.archiveView(() => true, adminId)).series.find((x) => x.seriesId === s.id); };
+  await q('UPDATE lib_series SET auto_update = false WHERE id = $1', [s.id]);
+  assert.deepEqual((await tick()).started.filter((x) => x.seriesId === s.id), [], 'PREMISE: nothing unattended fetches for it');
+  const off = await shown();
+  assert.deepEqual(off?.waiting, { why: 'unmonitored' });
+  assert.equal(off?.etaMs, undefined, 'a time to go for an archive that is not going');
+  assert.equal(off?.nextAt, undefined);
+  assert.equal(off?.left, 3, 'what is left is still said');
+  // Paused, it is paused: the person's own reason first.
+  await q("UPDATE archive_queue SET state = 'paused' WHERE series_id = $1", [s.id]);
+  assert.equal((await shown())?.waiting, undefined);
+  await q("UPDATE archive_queue SET state = 'queued' WHERE series_id = $1", [s.id]);
+  await q('UPDATE lib_series SET auto_update = true WHERE id = $1', [s.id]);
+  const on = await shown();
+  assert.notEqual(on?.waiting?.why, 'unmonitored', 'back on, the reason is gone');
+  assert.notEqual(on?.etaMs, undefined);
+  await q('DELETE FROM archive_queue WHERE series_id = $1', [s.id]);
+});
+
 test('chapters coming in, and a resume, start the three days again', { skip }, async () => {
   const s = await series('steady', A, [1, 2, 3, 4, 5, 6]);
   assert.equal(await arch.enqueueArchive(s.id, adminId, adminCtx), 'queued');

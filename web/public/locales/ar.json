@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ar",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4963
+    "strings": 4966
   },
   "AniList manga URL or ID": "رابط مانغا AniList أو معرّفها",
   "Could not load the AniList link.": "تعذّر تحميل رابط AniList.",
@@ -4966,5 +4966,8 @@
   "Linked": "مرتبطة",
   "Link": "ربط",
   "Use description": "استخدام الوصف",
-  "Manage downloads": "إدارة التنزيلات"
+  "Manage downloads": "إدارة التنزيلات",
+  "Auto-update is off for this series, so nothing is fetched until it is on": "التحديث التلقائي متوقف لهذه السلسلة، فلن يُجلب شيء حتى يُشغَّل",
+  "Could not remove the selected series from favourites.": "تعذّرت إزالة السلاسل المحددة من المفضلة.",
+  "Could not add the selected series to the list.": "تعذّرت إضافة السلاسل المحددة إلى القائمة."
 }

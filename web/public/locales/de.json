@@ -2,7 +2,7 @@
   "_meta": {
     "language": "de",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4963
+    "strings": 4966
   },
   "AniList manga URL or ID": "AniList-Manga-URL oder -ID",
   "Could not load the AniList link.": "Die AniList-Verknüpfung konnte nicht geladen werden.",
@@ -4966,5 +4966,8 @@
   "Linked": "Verknüpft",
   "Link": "Verknüpfen",
   "Use description": "Beschreibung übernehmen",
-  "Manage downloads": "Downloads verwalten"
+  "Manage downloads": "Downloads verwalten",
+  "Auto-update is off for this series, so nothing is fetched until it is on": "Automatische Updates sind für diese Serie aus, daher wird nichts geladen, bis sie an sind",
+  "Could not remove the selected series from favourites.": "Die ausgewählten Serien konnten nicht aus den Favoriten entfernt werden.",
+  "Could not add the selected series to the list.": "Die ausgewählten Serien konnten nicht zur Liste hinzugefügt werden."
 }

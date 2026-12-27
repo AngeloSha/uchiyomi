@@ -2,7 +2,7 @@
   "_meta": {
     "language": "pt-BR",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4963
+    "strings": 4966
   },
   "AniList manga URL or ID": "URL ou ID do mangá no AniList",
   "Could not load the AniList link.": "Não foi possível carregar o vínculo do AniList.",
@@ -4966,5 +4966,8 @@
   "Linked": "Vinculado",
   "Link": "Vincular",
   "Use description": "Usar a descrição",
-  "Manage downloads": "Gerenciar downloads"
+  "Manage downloads": "Gerenciar downloads",
+  "Auto-update is off for this series, so nothing is fetched until it is on": "A atualização automática está desligada para esta série, então nada é baixado até ela ser ligada",
+  "Could not remove the selected series from favourites.": "Não foi possível remover as séries selecionadas dos favoritos.",
+  "Could not add the selected series to the list.": "Não foi possível adicionar as séries selecionadas à lista."
 }

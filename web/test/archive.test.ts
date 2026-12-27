@@ -77,7 +77,7 @@ test('every reason the server can send has a sentence of its own', () => {
   // Reintroduce by dropping any case from waitingText or attentionText: its reason reads as nothing at all.
   const now = Date.parse('2026-09-27T12:00:00Z');
   const globals: GlobalWaitWhy[] = ['stopping', 'paused', 'window', 'sweep', 'repair', 'check', 'disk'];
-  const series: SeriesWaitWhy[] = ['turn', 'break', 'backoff', 'source_busy', 'pace', 'cooldown', 'disabled', 'source_missing', 'series_busy', 'listing', 'renumbering'];
+  const series: SeriesWaitWhy[] = ['turn', 'break', 'backoff', 'source_busy', 'pace', 'cooldown', 'disabled', 'source_missing', 'series_busy', 'listing', 'renumbering', 'unmonitored'];
   const seen = new Set<string>();
   for (const why of [...globals, ...series]) {
     const s = waitingText({ why }, view([]), now);

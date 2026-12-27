@@ -15,6 +15,7 @@ import { triggerRefresh } from '@/lib/refresh';
 import { useToast } from '@/components/Toast';
 import { Modal, ConfirmDialog, msgOf } from '@/components/ConfirmDialog';
 import { MoveToLibrary } from '@/components/MoveToLibrary';
+import { AddToListDialog } from '@/components/AddToListDialog';
 import { currentSelectionLibrary, moveSeriesToLibrary } from '@/lib/moveLibrary';
 import { refusalBody, requestFailure } from '@/lib/refusals';
 import { useAuth, canDownload, canUploadManually } from '@/lib/auth';
@@ -140,6 +141,7 @@ function LibraryInner({ device }: { device: DeviceView | null }) {
   const [more, setMore] = useState(false);
   // v0.51.0: Find other sources asks first whether to follow automatically or review first.
   const [finding, setFinding] = useState(false);
+  const [listing, setListing] = useState(false);
   // The Fetch newest job as last polled, while it runs: what the bar's label counts up with.
   const [fetching, setFetching] = useState<{ done: number; total: number } | null>(null);
   // Set while a Fetch newest run is being followed: calling it stops the polling (the bar's Cancel chip).
@@ -334,6 +336,7 @@ function LibraryInner({ device }: { device: DeviceView | null }) {
     setPicked(new Set());
     qc.invalidateQueries({ queryKey: ['library'] });
     qc.invalidateQueries({ queryKey: ['home'] });
+    for (const key of [['collections'], ['lists-all'], ['collection']]) qc.invalidateQueries({ queryKey: key });
   };
 
   const bulkFailure = (error: unknown, fallback: string) => {
@@ -866,7 +869,8 @@ function LibraryInner({ device }: { device: DeviceView | null }) {
                 page's Fetch: a member who may not download does not see it. */}
             {canDownload(user) && <button disabled={acting} onClick={fetchNewest} className="btn-key">{tr('Fetch newest')}</button>}
             {canDownload(user) && <button disabled={acting} onClick={archiveSelected} className="btn-key hidden lg:inline-flex">{tr('Archive slowly')}</button>}
-            {(isAdmin || canDownload(user)) && <button disabled={acting} onClick={() => setMore(true)} className={`btn-key ${isAdmin ? '' : 'lg:hidden'}`} aria-haspopup="dialog">{tr('More')}</button>}
+            {/* Everyone's since v0.115.0: Remove from favourites and Add to list (#546) are rows of it. */}
+            <button disabled={acting} onClick={() => setMore(true)} className="btn-key" aria-haspopup="dialog">{tr('More')}</button>
             {/* Live during a Fetch newest run, unlike the other keys: a 500-series run is minutes of pacing plus
                 downloads, and a bar frozen for all of it left navigating away as the only way out. Cancel stops
                 the polling and leaves select mode; the run completes server-side. Reintroduce with a plain
@@ -882,6 +886,15 @@ function LibraryInner({ device }: { device: DeviceView | null }) {
           {/* `pb-2`: the sheet's nav clearance is 4 px short of the nav's measured height (see the series
               page), and the last row here would otherwise end 3 px under it. */}
           <div className="space-y-1 pb-2">
+            <button onClick={() => { setMore(false); setListing(true); }} data-list-selected
+              className="block w-full rounded-lg px-2.5 py-2.5 text-start text-sm text-fog-100 hover:bg-ink-800/60">
+              {tr('Add to list')}
+            </button>
+            <button data-unfavourite-selected
+              onClick={() => { setMore(false); void bulk('/api/favorites/bulk', { favorite: false }, (error) => bulkFailure(error, tr('Could not remove the selected series from favourites.'))); }}
+              className="block w-full rounded-lg px-2.5 py-2.5 text-start text-sm text-fog-100 hover:bg-ink-800/60">
+              {tr('Remove from favourites')}
+            </button>
             {/* From lg up Archive slowly is a key in the bar, and More is only there for the admin rows below. */}
             {canDownload(user) && (
               <button onClick={() => { setMore(false); void archiveSelected(); }}
@@ -920,6 +933,10 @@ function LibraryInner({ device }: { device: DeviceView | null }) {
             )}
           </div>
         </Sheet>
+      )}
+      {listing && (
+        <AddToListDialog count={picked.size} busy={acting} onClose={() => setListing(false)}
+          onPick={(list) => { setListing(false); void bulk(`/api/collections/${encodeURIComponent(list.id)}/items/bulk`, {}, (error) => bulkFailure(error, tr('Could not add the selected series to the list.'))); }} />
       )}
       {finding && <FindStartDialog onClose={() => setFinding(false)} onStart={(review) => { setFinding(false); void findSelected(review); }} />}
       {removing && (

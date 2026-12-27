@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ru",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4963
+    "strings": 4966
   },
   "AniList manga URL or ID": "URL или ID манги на AniList",
   "Could not load the AniList link.": "Не удалось загрузить привязку к AniList.",
@@ -4966,5 +4966,8 @@
   "Linked": "Связано",
   "Link": "Связать",
   "Use description": "Взять описание",
-  "Manage downloads": "Управление загрузками"
+  "Manage downloads": "Управление загрузками",
+  "Auto-update is off for this series, so nothing is fetched until it is on": "Автообновление для этой серии выключено, поэтому ничего не загружается, пока его не включат",
+  "Could not remove the selected series from favourites.": "Не удалось убрать выбранные серии из избранного.",
+  "Could not add the selected series to the list.": "Не удалось добавить выбранные серии в список."
 }

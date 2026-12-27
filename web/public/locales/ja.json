@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ja",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4963
+    "strings": 4966
   },
   "AniList manga URL or ID": "AniList の漫画 URL または ID",
   "Could not load the AniList link.": "AniList のリンクを読み込めませんでした。",
@@ -4966,5 +4966,8 @@
   "Linked": "結び付け済み",
   "Link": "結び付ける",
   "Use description": "説明を使う",
-  "Manage downloads": "ダウンロードを管理"
+  "Manage downloads": "ダウンロードを管理",
+  "Auto-update is off for this series, so nothing is fetched until it is on": "このシリーズは自動更新がオフのため、オンにするまで何も取得されません",
+  "Could not remove the selected series from favourites.": "選択したシリーズをお気に入りから削除できませんでした。",
+  "Could not add the selected series to the list.": "選択したシリーズをリストに追加できませんでした。"
 }

@@ -98,10 +98,12 @@ export function globalWait(o: {
  * - `listing`: its listing has to be read before its next chapter, and the last read gave none (the site failed,
  *   or lists nothing for it): it is read again at `until`, further apart each time (listingRetryAt).
  * - `renumbering`: a renumber (#116) is pending for the series; its numbers are about to change.
+ * - `unmonitored`: the series' auto-update is off, so nothing unattended fetches for it until it is on again. Said by the
+ *   view (lib/archive.ts compose), not by a look: the scheduler never reads such a row.
  */
 export type SeriesWaitWhy =
   | 'turn' | 'break' | 'backoff' | 'source_busy' | 'pace' | 'cooldown' | 'disabled' | 'source_missing'
-  | 'series_busy' | 'listing' | 'renumbering';
+  | 'series_busy' | 'listing' | 'renumbering' | 'unmonitored';
 export interface SeriesWait { why: SeriesWaitWhy; until?: number; source?: string }
 
 /** What a source looks like to the archive at one tick. Everything is read once per source per tick. */

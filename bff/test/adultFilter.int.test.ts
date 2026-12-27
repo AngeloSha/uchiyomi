@@ -192,6 +192,26 @@ test('the 18+ filter hides named genres and sources, and nothing else', { skip }
       assert.equal(await offered(member), false, 'emptying the lists did not withdraw it');
     });
 
+    await t.test('one series rated 18+ on its own offers the reveal that brings it back (#542)', async () => {
+      // Reintroduce by answering from the filter's lists alone: the series leaves every shelf with no Show 18+ anywhere.
+      await q('UPDATE lib_series SET age_rating = 18 WHERE id = $1', [PLAIN]);
+      assert.ok(!(await listed()).includes(PLAIN), 'PREMISE: its own rating hides it');
+      assert.equal(await offered(member), true, 'hidden, with nothing offered to show it');
+      assert.equal(await offered(admin, 'admin'), true);
+      assert.equal(await offered(capped), false, 'an account capped below 18 was told the server holds an 18+ series');
+      // Always shown, it is not hidden, so there is nothing to reveal.
+      await q(`INSERT INTO series_overrides (series_id, adult_exempt) VALUES ($1, true)
+               ON CONFLICT (series_id) DO UPDATE SET adult_exempt = true`, [PLAIN]);
+      assert.equal(await offered(member), false, 'Always show still offered a reveal');
+      await q('UPDATE series_overrides SET adult_exempt = false WHERE series_id = $1', [PLAIN]);
+      // The admin's rating wins over the scan's, both ways.
+      await q('UPDATE series_overrides SET age_rating = 13 WHERE series_id = $1', [PLAIN]);
+      assert.equal(await offered(member), false, 'the admin rated it 13 and it still counted');
+      await q('DELETE FROM series_overrides WHERE series_id = $1', [PLAIN]);
+      await q('UPDATE lib_series SET age_rating = NULL WHERE id = $1', [PLAIN]);
+      assert.equal(await offered(member), false);
+    });
+
     await t.test('a named genre leaves the listing, and ?adult=1 brings it back', async () => {
       const row = await patch({ adultGenres: ['  ZZZAF Ecchi', "zzzaf boys' love"] });
       assert.deepEqual(row.adult_genres, ['ZZZAF Ecchi', "zzzaf boys' love"], 'stored as typed, trimmed; case is folded where it is matched');

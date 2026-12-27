@@ -415,12 +415,11 @@ test('the select bar fits two rows on a phone and one at 1024 px: the admin acti
   assert.ok(bar.length > 200, 'could not find the select bar');
   assert.doesNotMatch(code(bar), /className=\{?[`"]chip\b/, 'a chip in the select bar');
   const phone = [...bar.matchAll(/className=\{?[`"](btn-key\b[^`"]*)[`"]\}?/g)].map((m) => m[1]).filter((c) => !/\bhidden lg:inline-flex\b/.test(c));
-  const phoneOnly = phone.filter((c) => /\blg:hidden\b/.test(c));
-  assert.equal(phoneOnly.length, 1, 'expected exactly one phone-only More key');
   assert.ok(phone.length <= 6, `${phone.length} keys reach the phone bar; more than six wraps to a third row at 390 px`);
   assert.doesNotMatch(code(bar), /setMoving\(true\)|setRemoving\(true\)|findSelected/, 'an admin action is a key in the bar');
-  assert.match(bar, /onClick=\{\(\) => setMore\(true\)\} className=\{`btn-key \$\{isAdmin \? '' : 'lg:hidden'\}`\}/,
-    'the admin actions cannot be reached from lg up');
+  // Everyone's at every width since v0.115.0 (#546): Remove from favourites and Add to list are rows of it.
+  assert.match(bar, /\n\s*<button disabled=\{acting\} onClick=\{\(\) => setMore\(true\)\} className="btn-key"/,
+    'the rows of More cannot be reached by everyone at every width');
   // From lg up, every chip and key an admin sees there: at most the seven that measured one row at 1024 px.
   const keys = [...bar.matchAll(/className=\{?[`"]((?:chip|btn-key)\b[^`"]*)[`"]\}?/g)].map((m) => m[1]);
   const wide = keys.filter((c) => !/\blg:hidden\b/.test(c) || /isAdmin/.test(c));
@@ -455,9 +454,6 @@ test('Archive slowly: a key from lg up, a row of More on a phone, for anyone who
   const src = code(read('app/library/page.tsx'));
   assert.match(src, /\{canDownload\(user\) && <button disabled=\{acting\} onClick=\{archiveSelected\} className="btn-key hidden lg:inline-flex">\{tr\('Archive slowly'\)\}<\/button>\}/,
     'the archive key reaches the phone bar');
-  // More is a member's on a phone only (from lg up Archive slowly is a key), and an admin's at every width (v0.49.1).
-  assert.match(src, /\{\(isAdmin \|\| canDownload\(user\)\) && <button disabled=\{acting\} onClick=\{\(\) => setMore\(true\)\} className=\{`btn-key \$\{isAdmin \? '' : 'lg:hidden'\}`\}/,
-    'a member who may download has no way to archive on a phone');
   const sheet = src.slice(src.indexOf('<Sheet title={selectedText(picked.size)}'), src.indexOf('</Sheet>', src.indexOf('<Sheet title={selectedText(picked.size)}')));
   assert.match(sheet, /\{canDownload\(user\) && \(\s*<button onClick=\{\(\) => \{ setMore\(false\); void archiveSelected\(\); \}\}/, 'More has no Archive slowly, or keeps the sheet open under the notice');
   assert.match(sheet, /\{isAdmin && \(\s*<>\s*<button onClick=\{\(\) => \{ setMore\(false\); setMoving\(true\); \}\}/, "a member's More offers the admin's Move to library");
@@ -465,6 +461,18 @@ test('Archive slowly: a key from lg up, a row of More on a phone, for anyone who
   const q = code(read('components/ArchiveQueue.tsx'));
   assert.match(q, /for \(let i = 0; i < ids\.length; i \+= ARCHIVE_MAX_SERIES\)/, 'a big selection is one request past the route cap');
   assert.match(q, /ids\.length === 1 \? archiveOutcomeNotice\([^)]*\) : archiveBulkNotice\(results\)/, 'a selection is not summed up in one notice');
+});
+
+test('More removes the selection from favourites and adds it to a list, for everyone (#546)', () => {
+  // Reintroduce by gating either row on isAdmin or canDownload: a plain member has no way back from a bulk Favourite.
+  const src = code(read('app/library/page.tsx'));
+  const start = src.indexOf('<Sheet title={selectedText(picked.size)}');
+  const everyone = src.slice(start, src.indexOf('{canDownload(user) && (', start));
+  assert.match(everyone, /setMore\(false\); setListing\(true\)/, 'Add to list is not for everyone, or opens its dialog under the sheet');
+  assert.match(everyone, /setMore\(false\); void bulk\('\/api\/favorites\/bulk', \{ favorite: false \}/, 'Remove from favourites is not for everyone');
+  assert.match(src, /void bulk\(`\/api\/collections\/\$\{encodeURIComponent\(list\.id\)\}\/items\/bulk`/, 'the list is not the one picked');
+  // The reader's own hand-picked lists only: the plain /api/collections, never scope=all (someone else's answers 404).
+  assert.match(read('components/AddToListDialog.tsx'), /queryKey: \['collections'\], queryFn: \(\) => api<[^\n]*>\('\/api\/collections'\)/);
 });
 
 // ---- The source filters (v0.49.2): Main source and Any source, @TIGamingTV's PR #124 ----

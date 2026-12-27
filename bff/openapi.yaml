@@ -1083,7 +1083,7 @@ components:
         waiting:
           type: object
           properties:
-            why: { type: string, enum: [turn, break, backoff, source_busy, pace, cooldown, disabled, source_missing, series_busy, listing, renumbering] }
+            why: { type: string, enum: [turn, break, backoff, source_busy, pace, cooldown, disabled, source_missing, series_busy, listing, renumbering, unmonitored] }
             until: { type: string, format: date-time }
             source: { type: string, description: The source's name. }
         attention:

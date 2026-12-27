@@ -11,7 +11,7 @@ import { otherTitlesFor } from '../lib/otherTitles';
 import { content as komga, NATIVE_PROGRESS, OWNED } from '../lib/backend';
 import { UnsupportedFilter, owned } from '../lib/ownedCatalog';
 import { cleanDescription } from '../lib/htmlText';
-import { viewCtxFor, SYSTEM_CTX, type ViewCtx, hideAdult, browsableIds, browsable, Params, adultFilterConfigured, adultHidingOn, seriesVisible } from '../lib/visibility';
+import { viewCtxFor, SYSTEM_CTX, type ViewCtx, hideAdult, browsableIds, browsable, Params, adultFilterConfigured, adultSeriesRated, adultHidingOn, seriesVisible } from '../lib/visibility';
 
 /** The viewer attached by the preHandler above. */
 const vc = (req: FastifyRequest): ViewCtx => (req as any).viewCtx as ViewCtx;
@@ -176,7 +176,8 @@ export default async function catalogRoutes(app: FastifyInstance) {
 
   app.get('/api/libraries', async (req) => komga.libraries(vc(req)));
 
-  // Whether "Show 18+" would reveal anything beyond 18+ libraries: an admin-named genre or source. The
+  // Whether "Show 18+" would reveal anything beyond 18+ libraries: an admin-named genre or source, or a series rated 18+
+  // on its own. The
   // toggle renders only where there is something to reveal, and `/api/libraries` can only say that about
   // libraries -- so without this, an install whose only adult content is a genre on the 18+ filter hid it
   // with no off switch on the Library or Home page. A boolean, never the lists themselves.
@@ -184,7 +185,8 @@ export default async function catalogRoutes(app: FastifyInstance) {
   // the web app drops every Show 18+ button and the banner.
   app.get('/api/adult-filter', async (req) => {
     const ctx = await viewCtxFor(userIdOf(req), roleOf(req), { hideAdult: true });
-    return { configured: adultFilterConfigured(ctx), hiding: adultHidingOn() };
+    const hiding = adultHidingOn();
+    return { configured: adultFilterConfigured(ctx) || (hiding && await adultSeriesRated(ctx)), hiding };
   });
 
   // No re-sort. SQL already ordered these by the database collation; sorting again in JS is byte order, so

@@ -26,7 +26,7 @@ export type GlobalWaitWhy = 'stopping' | 'paused' | 'window' | 'sweep' | 'repair
 /** Why one series waits while the archive as a whole runs (bff lib/archivePlan.ts SeriesWaitWhy). */
 export type SeriesWaitWhy =
   | 'turn' | 'break' | 'backoff' | 'source_busy' | 'pace' | 'cooldown' | 'disabled' | 'source_missing'
-  | 'series_busy' | 'listing' | 'renumbering';
+  | 'series_busy' | 'listing' | 'renumbering' | 'unmonitored';
 /** Why a series is under Needs attention rather than Queued (bff lib/archivePlan.ts attentionOf). */
 export type ArchiveAttentionWhy = 'backoff' | 'source_missing' | 'disabled' | 'stalled' | 'disk' | 'finished_with_gaps';
 
@@ -276,6 +276,7 @@ export function waitingText(
     // (bff lib/archivePlan.ts listingRetryAt).
     case 'listing': return when ? tr('Its chapter list could not be read; trying again {when}', { when }) : tr('Its chapter list could not be read; trying again soon');
     case 'renumbering': return tr('Waiting for its chapters to be renumbered');
+    case 'unmonitored': return tr('Auto-update is off for this series, so nothing is fetched until it is on');
     default: return '';
   }
 }

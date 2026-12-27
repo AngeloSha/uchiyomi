@@ -163,6 +163,17 @@
     overscroll-behavior-y: none;
     text-rendering: optimizeLegibility;
   }
+  /* An app on the iPhone Home Screen opens in a view shorter than the screen by the status bar, with a black band under
+     every page (#544, WebKit bug 313800). A root as tall as 100vh, the one length iOS has right at launch, makes it take
+     the whole screen; the resize that follows sets --vh (app/providers.tsx). Only there: `-webkit-touch-callout` is iOS
+     alone, and in a browser tab 100vh is taller than what shows. `min-height` on the body, so a long page's background
+     goes on past the first screen. */
+  @supports (-webkit-touch-callout: none) {
+    @media (display-mode: standalone) {
+      html { height: 100vh; }
+      body { min-height: 100vh; }
+    }
+  }
   /* honor iPhone notches / home indicator everywhere */
   .safe-t { padding-top: env(safe-area-inset-top); }
   .safe-b { padding-bottom: env(safe-area-inset-bottom); }
