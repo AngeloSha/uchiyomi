@@ -5,6 +5,7 @@ import { api, apiResponse, ApiError, getCurrentUser } from './api';
 import { orderOfflineChapters } from './offlineReading';
 import type { DownloadManifest, OfflineSeriesMetadata } from './types';
 import { deviceId } from './device';
+import { serverReachableHint } from './desktop';
 
 const DB_NAME = 'yomi-offline';
 /**
@@ -34,6 +35,9 @@ export interface OfflineChapter {
   coverSource?: string;
   /** `${userId}:${bookId}` — the primary key, and the whole point of v2. */
   key: string;
+  /** Native bundles and earlier device builds publish a set of immutable pages by reference. */
+  pageSet?: string;
+  pendingDownloadReport?: string;
   /** Who downloaded it. Indexed, so listing is a lookup rather than a filter over everyone's records. */
   userId: string;
   bookId: string;
@@ -79,6 +83,8 @@ export interface OfflineChapter {
 const actorOf = (expected?:string|null) => expected===undefined?getCurrentUser():expected;
 const sameActor = (actor:string|null):actor is string => !!actor && getCurrentUser()===actor;
 const chapterKey = (bookId:string,actor:string) => `${actor}:${bookId}`;
+const pagePrefix = (chapter: Pick<OfflineChapter, 'key' | 'pageSet'>) =>
+  chapter.pageSet ? chapter.key + ':copy:' + chapter.pageSet + ':' : chapter.key + ':';
 const pageKey = (bookId:string,n:number,actor:string) => `${actor}:${bookId}:${n}`;
 const changedAccount = () => new ApiError(409,JSON.stringify({error:'account_changed'}));
 function assertActor(actor:string|null):asserts actor is string {if(!sameActor(actor))throw changedAccount();}
@@ -264,7 +270,7 @@ async function measureSavedChapter(owner: string, bookId: string, signal?: Abort
       for (const page of chapter.pages) {
         assertActor(owner);
         signal?.throwIfAborted();
-        const blob: Blob | undefined = await pages.get(pageKey(bookId, page.number, owner));
+        const blob: Blob | undefined = await pages.get(pagePrefix(chapter) + page.number);
         totalBytes += blob?.size ?? 0;
       }
       assertActor(owner);
@@ -346,7 +352,7 @@ export async function rememberOfflineCover(chapter: OfflineChapter, source: stri
   const { userId, seriesId, bookId, savedAt } = chapter;
   if (!sameActor(userId) || !cover.size || cover.size > 2 * 1024 * 1024 || !cover.type.startsWith('image/')) return;
   await updateChapter(userId, bookId, current => {
-    if (current.savedAt !== savedAt || current.seriesId !== seriesId || current.coverSource !== chapter.coverSource) return;
+    if (current.savedAt !== savedAt || current.pageSet !== chapter.pageSet || current.seriesId !== seriesId || current.coverSource !== chapter.coverSource) return;
     if (current.cover && current.coverSource === source) return;
     return { ...current, cover, coverSource: source };
   });
@@ -427,31 +433,104 @@ export async function getPageBlob(bookId: string, n: number,expectedOwnerId?:str
   const actor=actorOf(expectedOwnerId);if(!sameActor(actor))return;
   try {
     const d = await db();
-    const result=await d.get('pages',pageKey(bookId,n,actor));return sameActor(actor)?result:undefined;
+    // Read both keys from one snapshot so a concurrent replacement cannot retire this page mid-read.
+    const tx = d.transaction(['chapters', 'pages']);
+    const chapter: OfflineChapter | undefined = await tx.objectStore('chapters').get(chapterKey(bookId, actor));
+    if (!chapter || !sameActor(actor)) return;
+    const result = await tx.objectStore('pages').get(pagePrefix(chapter) + n);
+    return sameActor(actor) ? result : undefined;
   } catch { return undefined; }
 }
 
 // Page counts advance after local writes. Byte counts include the current in-flight page.
 type PageProgress = (done: number, total: number, received: number, expected?: number) => void;
-interface SaveOptions { ifMissing?: boolean; signal?: AbortSignal; attempt?: string }
-const activeDownloads = new Map<string, { pending: Promise<OfflineChapter>; listeners: Set<PageProgress> }>();
+export interface StagedChapter {
+  manifest: DownloadManifest;
+  readPage: () => Promise<Blob>;
+}
+interface SaveOptions { ifMissing?: boolean; signal?: AbortSignal; attempt?: string; source?: StagedChapter }
+const activeDownloads = new Map<string, { attempt: string; pending: Promise<OfflineChapter>; listeners: Set<PageProgress> }>();
 
 // Local HTTP servers lack randomUUID. These are storage keys, not credentials.
 export function offlineAttemptId() {
   return crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-function stagedPages(key: string, attempt: string) {
-  const prefix = key + ':pending:' + attempt + ':';
+function pageRange(prefix: string) {
   return IDBKeyRange.bound(prefix + '0', prefix + '9\uffff');
 }
 
-// The published copy never uses staging keys. A restarted worker can safely reclaim
-// the abandoned pages for this account and attempt without touching completed pages.
-export async function clearOfflineAttempt(bookId: string, owner: string, attempt: string) {
+function storedPageKeys(chapter: OfflineChapter) {
+  const prefix = pagePrefix(chapter);
+  // Legacy keys had no unique copy prefix. A range could also match another book with a longer ID.
+  return chapter.pageSet ? [pageRange(prefix)] : chapter.pages.map(p => prefix + p.number);
+}
+
+// The queue reuses its handle after a crash. It may have stopped either side of the publish
+// transaction, so cleanup must preserve the copy the chapter currently points to.
+export async function clearOfflineAttempt(bookId: string, owner: string, attemptId: string): Promise<void> {
+  assertActor(owner);
   const d = await db();
   assertActor(owner);
-  await d.delete('pages', stagedPages(chapterKey(bookId, owner), attempt));
+  const key = chapterKey(bookId, owner);
+  const root = key + ':copy:' + attemptId + ':';
+  const tx = d.transaction(['chapters', 'pages'], 'readwrite');
+  try {
+    const current: OfflineChapter | undefined = await tx.objectStore('chapters').get(key);
+    assertActor(owner);
+    const live = current && pagePrefix(current);
+    const pages = tx.objectStore('pages');
+    if (live?.startsWith(root)) {
+      await pages.delete(IDBKeyRange.bound(root, live));
+      await pages.delete(IDBKeyRange.bound(live + '\uffff', root + '\uffff'));
+    } else {
+      await pages.delete(IDBKeyRange.bound(root, root + '\uffff'));
+    }
+    // Unfinished imports from before page sets were introduced.
+    await pages.delete(pageRange(key + ':pending:' + attemptId + ':'));
+    assertActor(owner);
+    await tx.done;
+  } catch (error) {
+    try { tx.abort(); } catch { /* already finished */ }
+    await tx.done.catch(() => {});
+    throw error;
+  }
+}
+
+const reporting = new Map<string, Promise<void>>();
+async function sendDownloadReport(chapter: OfflineChapter): Promise<void> {
+  const token = chapter.pendingDownloadReport;
+  if (!token || !sameActor(chapter.userId) || !serverReachableHint()) return;
+  const existing = reporting.get(token);
+  if (existing) return existing;
+  const send = async () => {
+    const live = await getOfflineChapter(chapter.bookId, chapter.userId);
+    if (!live || live.pendingDownloadReport !== token) return;
+    await api('/api/downloads', { expectedOwnerId: chapter.userId, json: {
+      bookId: live.bookId, seriesId: live.seriesId, deviceId: deviceId(), status: 'complete',
+      pageCount: live.pageCount, bytes: live.totalBytes,
+    } });
+    await updateChapter(chapter.userId, chapter.bookId, current => {
+      if (current.pendingDownloadReport !== token) return;
+      delete current.pendingDownloadReport;
+      return current;
+    });
+  };
+  // Foreground and reconnect notifications may race in one tab or across tabs. A failed
+  // report retains its token. Server writes are idempotent if a tab exits between POST and acknowledgement.
+  const promise = (globalThis.navigator?.locks
+    ? navigator.locks.request('uchiyomi-offline-report-' + token, send)
+    : send()).catch(() => {}).finally(() => reporting.delete(token));
+  reporting.set(token, promise);
+  return promise;
+}
+
+export async function flushOfflineDownloadReports(owner: string): Promise<void> {
+  if (!sameActor(owner) || !serverReachableHint()) return;
+  for (const chapter of await listDownloads(owner)) {
+    if (!sameActor(owner)) return;
+    if (chapter.pendingDownloadReport) await sendDownloadReport(chapter);
+  }
 }
 
 export async function downloadChapter(
@@ -461,6 +540,12 @@ export async function downloadChapter(
   assertActor(owner);
   const key = chapterKey(bookId, owner);
   let active = activeDownloads.get(key);
+  if (active && options.attempt && options.attempt !== active.attempt) {
+    // The queue can join a Smart Offline save already in progress. Reclaim only
+    // the abandoned pages from this queue entry, never the active writer's copy.
+    await clearOfflineAttempt(bookId, owner, options.attempt);
+    assertActor(owner);
+  }
   if (active && options.signal) {
     // A manual batch can stop waiting for a Smart Offline save while the
     // original transfer continues. Each caller owns its progress listener.
@@ -480,26 +565,31 @@ export async function downloadChapter(
   if (!active) {
     const listeners = new Set<PageProgress>();
     const progress: PageProgress = (...args) => listeners.forEach(fn => fn(...args));
-    const save = (attempt: string) => saveChapter(bookId, owner, progress, attempt, options);
+    const attempt = options.attempt ?? (globalThis.navigator?.locks ? 'direct' : offlineAttemptId());
+    const save = () => saveChapter(bookId, owner, progress, attempt, options);
     // Queue attempts are scoped to a job lock or a single fallback lease. A
     // direct download without Web Locks needs its own staging area too.
     const pending = (globalThis.navigator?.locks
-      ? navigator.locks.request('uchiyomi-offline-chapter-' + key, { signal: options.signal }, () => save(options.attempt ?? 'direct'))
-      : save(options.attempt ?? offlineAttemptId())).finally(() => activeDownloads.delete(key));
-    active = { pending, listeners };
+      ? navigator.locks.request('uchiyomi-offline-chapter-' + key, { signal: options.signal }, save)
+      : save()).finally(() => activeDownloads.delete(key));
+    active = { attempt, pending, listeners };
     activeDownloads.set(key, active);
   }
   if (onProgress) active.listeners.add(onProgress);
   return active.pending;
 }
 
-async function saveChapter(bookId: string, actor: string, onProgress: PageProgress, attempt: string, { signal, ifMissing }: SaveOptions): Promise<OfflineChapter> {
+async function saveChapter(bookId: string, actor: string, onProgress: PageProgress, attempt: string, { signal, ifMissing, source }: SaveOptions): Promise<OfflineChapter> {
   const d = await db();
   const key = chapterKey(bookId, actor);
-  const staged = (number: number) => key + ':pending:' + attempt + ':' + number;
-  const cleanup = () => d.delete('pages', stagedPages(key, attempt));
-  assertActor(actor);
-  await cleanup();
+  // Keep normal browser saves on their existing keys. Native imports write a page set
+  // once, then publish its key atomically without copying each blob a second time.
+  const pageSet = source ? attempt + ':' + offlineAttemptId() : undefined;
+  const prefix = pageSet ? pagePrefix({ key, pageSet }) : key + ':pending:' + attempt + ':';
+  const staged = (number: number) => prefix + number;
+  const range = pageRange(prefix);
+  const cleanup = () => d.delete('pages', range);
+  await clearOfflineAttempt(bookId, actor, attempt);
   assertActor(actor);
   signal?.throwIfAborted();
   // A different tab or Smart Offline may already have published this chapter while
@@ -513,10 +603,10 @@ async function saveChapter(bookId: string, actor: string, onProgress: PageProgre
     }
   }
   const requestedAt = Date.now();
-  const manifest = await api<DownloadManifest>(`/api/books/${bookId}/download-manifest`, { expectedOwnerId: actor, signal });
+  const manifest = source?.manifest ?? await api<DownloadManifest>(`/api/books/${bookId}/download-manifest`, { expectedOwnerId: actor, signal });
   assertActor(actor);
   const dev = deviceId();
-  await api('/api/downloads', {
+  if (!source) await api('/api/downloads', {
     expectedOwnerId: actor, signal,
     json: { bookId, seriesId: manifest.seriesId, deviceId: dev, status: 'downloading', pageCount: manifest.pageCount, bytes: manifest.totalBytes },
   }).catch(() => {});
@@ -532,7 +622,7 @@ async function saveChapter(bookId: string, actor: string, onProgress: PageProgre
     for (const p of manifest.pages) {
       assertActor(actor);
       signal?.throwIfAborted();
-      const blob = await readNetworkPage(p.url, actor, size => {
+      const blob = source ? await source.readPage() : await readNetworkPage(p.url, actor, size => {
         onProgress(done, manifest.pages.length, received + size, expected);
       }, signal);
       assertActor(actor);
@@ -550,7 +640,8 @@ async function saveChapter(bookId: string, actor: string, onProgress: PageProgre
   }
 
   const meta: OfflineChapter = {
-    key: chapterKey(bookId,actor),
+    key,
+    ...(pageSet ? { pageSet, pendingDownloadReport: offlineAttemptId() } : {}),
     userId: actor,
     bookId,
     seriesId: manifest.seriesId,
@@ -587,7 +678,7 @@ async function saveChapter(bookId: string, actor: string, onProgress: PageProgre
       assertActor(actor);
       if (ifMissing && current) {
         // Browsers without Web Locks may have raced another tab. Keep its committed copy.
-        await tx.objectStore('pages').delete(stagedPages(key, attempt));
+        await tx.objectStore('pages').delete(range);
         await tx.done;
         assertActor(actor);
         invalidateDownloadedSeries();
@@ -602,7 +693,13 @@ async function saveChapter(bookId: string, actor: string, onProgress: PageProgre
           meta.coverSource = current.coverSource;
         }
       }
-      for(const p of manifest.pages){
+      const pages = tx.objectStore('pages');
+      if (pageSet && await pages.count(range) !== manifest.pages.length) throw new Error('offline staged page missing');
+      if (current && (current.pageSet || pageSet)) {
+        for (const id of storedPageKeys(current)) await pages.delete(id);
+        assertActor(actor);
+      }
+      if (!pageSet) for(const p of manifest.pages){
         signal?.throwIfAborted();
         const blob=await tx.objectStore('pages').get(staged(p.number));assertActor(actor);
         if(!blob)throw new Error('offline staged page missing');
@@ -631,7 +728,8 @@ async function saveChapter(bookId: string, actor: string, onProgress: PageProgre
   }catch(error){await cleanup().catch(() => {});throw error;}
   invalidateDownloadedSeries();
   assertActor(actor);
-  await api('/api/downloads', {
+  if (source) void sendDownloadReport(meta);
+  else await api('/api/downloads', {
     expectedOwnerId: actor, signal,
     json: { bookId, seriesId: manifest.seriesId, deviceId: dev, status: 'complete', pageCount: manifest.pageCount, bytes: meta.totalBytes },
   }).catch(() => {});
@@ -674,16 +772,16 @@ async function removeCopy(bookId: string, actor: string, snapshot?: OfflineChapt
   try {
     const meta = await tx.objectStore('chapters').get(chapterKey(bookId, actor)) as OfflineChapter | undefined;
     assertActor(actor);
-    if (!meta || (snapshot && (snapshot.userId !== actor || meta.savedAt !== snapshot.savedAt))) return false;
+    if (!meta || (snapshot && (snapshot.userId !== actor || meta.savedAt !== snapshot.savedAt || meta.pageSet !== snapshot.pageSet))) return false;
     if (automatic) {
-      if (!meta.lastCompleted || meta.lastPageAt !== snapshot?.lastPageAt) return false;
+      if (!meta.lastCompleted || meta.lastPageAt !== snapshot?.lastPageAt || meta.pendingDownloadReport) return false;
       const pending = await tx.objectStore('outbox').getAll();
       if (pending.some(event => event.userId === actor && event.bookId === bookId)) return false;
     }
     assertActor(actor);
     automatic?.throwIfAborted();
-    for (const page of meta.pages) {
-      await tx.objectStore('pages').delete(pageKey(bookId, page.number, actor));
+    for (const id of storedPageKeys(meta)) {
+      await tx.objectStore('pages').delete(id);
       assertActor(actor);
       automatic?.throwIfAborted();
     }

@@ -2,7 +2,22 @@ import 'fake-indexeddb/auto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { openDB } from 'idb';
-import { nativeHost, usesNativeCache, publicServerURL, hasNativeAppActions, requestNativeAppAction, acknowledgeNativeAppControls } from '../lib/native';
+import { nativeHost, nativeTransfers, usesNativeCache, publicServerURL, hasNativeAppActions, requestNativeAppAction, acknowledgeNativeAppControls } from '../lib/native';
+
+test('only compatible wrappers opt into background downloads, independently of the UI cache', () => {
+  const saved = (globalThis as any).window;
+  const ios = { platform: 'ios', protocolVersion: 2, serverOrigin: 'https://books.example' };
+  const offlineTransfers = { version: 1, batchStatus: true };
+  try {
+    for (const marker of [undefined, ios, { ...ios, protocolVersion: 1, offlineTransfers },
+      { ...ios, platform: 'desktop', offlineTransfers }, { ...ios, offlineTransfers: { version: 2 } }]) {
+      (globalThis as any).window = { uchiyomiNative: marker };
+      assert.equal(nativeTransfers(), null);
+    }
+    (globalThis as any).window = { uchiyomiNative: { ...ios, offlineTransfers } };
+    assert.equal(nativeTransfers(), offlineTransfers);
+  } finally { (globalThis as any).window = saved; }
+});
 
 test('server controls are optional and expose only fixed actions on a supported host', () => {
   const saved = (globalThis as any).window;
