@@ -4294,7 +4294,7 @@ A partial chapter is saved offline with the same page positions as the server co
 and retry caption remain visible offline, so a missing page is never mistaken for a shorter,
 complete chapter; syncing again after the server heals it replaces the placeholder.
 
-In **Library → Series**, turn on **On this device** to see series with at least one saved chapter.
+In **Library → Series**, turn on **On this device** (there once this device holds a chapter) to see series with at least one saved chapter.
 Search by title, use the same grid or list layout and sort by title, recent reading, chapter count
 or unread count. Counts and progress refer to saved chapters. **Filters** stays in place but is
 disabled until you turn off **On this device**. Your server filters are preserved.
@@ -4319,7 +4319,7 @@ still shows what the server is fetching.
 **Keep reading** resumes an unfinished chapter or opens the next chapter saved on this device.
 **Recently added** shows other saved series. Use **Open your downloads** to see all your copies.
 When you reconnect, the regular Home shelves return and your reading progress syncs.
-When you open Library offline, **On this device** stays on until you turn it off after reconnecting.
+When you open Library offline it shows **On this device** by itself, and goes back to the full Library once you reconnect.
 
 Private responses cannot enter the browser’s implicit caches, including an older worker’s image cache during an upgrade. Explicit offline downloads remain available only to their owner.
 
