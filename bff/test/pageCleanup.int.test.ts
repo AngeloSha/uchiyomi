@@ -1,6 +1,6 @@
 import test, { before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, realpathSync } from 'node:fs';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,10 +8,11 @@ import sharp from 'sharp';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const AdmZip = require('adm-zip');
 const DSN = process.env.TEST_DATABASE_URL;
-const ROOT = DSN ? mkdtempSync(join(tmpdir(), 'uchiyomi-cleanup-api-')) : '';
+// Cleanup deliberately rejects symlinked paths. macOS can expose the temp directory via /var.
+const ROOT = DSN ? mkdtempSync(join(realpathSync(tmpdir()), 'uchiyomi-cleanup-api-')) : '';
 if (DSN) Object.assign(process.env, { DATABASE_URL: DSN, JWT_SECRET: 'page-cleanup-tests-secret-at-least-sixteen',
   CONFIG_DIR: join(ROOT, 'config'), CACHE_DIR: join(ROOT, 'cache'), LIBRARY_ROOT: join(ROOT, 'library'),
-  DL_ROOT: join(ROOT, 'downloads'), LIBRARY_BACKEND: 'owned' });
+  DL_ROOT: join(ROOT, 'downloads'), LIBRARY_BACKEND: 'owned', LOCAL_NETWORKS: '192.168.1.0/24' });
 const skip = DSN ? false : 'set TEST_DATABASE_URL to run';
 const S = 's_cleanup_api_series', S2 = 's_cleanup_api_other_series';
 const A = 'b_cleanup_api_book', B = 'b_cleanup_api_other_source', C = 'b_cleanup_api_other_series_book', U = 'b_cleanup_api_unknown';
@@ -230,4 +231,106 @@ test('series scopes override source rules and can return to the source default',
   assert.equal((await pages()).json()[1].junk, true);
   assert.equal((await pages(C)).json()[1].junk, undefined);
   assert.equal((await rule('source', true, U)).statusCode, 409, 'unknown source cannot create a rule');
+});
+
+test('background transfer matches the reader manifest, personal spread mark and each rendered page', { skip }, async () => {
+  const { issueRefreshToken, revokeRefreshToken, validateRefreshToken, resumeHead } = await import('../src/lib/auth');
+  const refresh = await issueRefreshToken(adminId, { via: 'password' });
+  // A transfer requested with Show 18+ still stores the same default classification as a regular save.
+  const url = `/api/books/${A}/offline-transfer?adult=1`;
+  const mint = (headers: Record<string, string>) => app.inject({ method: 'POST', url, headers });
+  const auth = { ...admin, cookie: `yomi_rt=${refresh}` };
+
+  assert.equal((await mint(admin)).statusCode, 401);
+  assert.equal((await mint({ ...member, cookie: auth.cookie })).statusCode, 401);
+  const issued = await mint(auth);
+  assert.equal(issued.statusCode, 200);
+  assert.match(issued.headers['cache-control'], /no-store/);
+  const { path, grant } = issued.json();
+  assert.equal(path, '/api/offline-transfer');
+  const transfer = () => app.inject({ method: 'GET', url: path, headers: {
+    authorization: 'Basic ' + Buffer.from('offline:' + grant).toString('base64'), 'accept-encoding': 'gzip',
+  } });
+  const challenge = await app.inject({ method: 'GET', url: path, headers: auth });
+  assert.equal(challenge.statusCode, 401);
+  assert.equal(challenge.headers['www-authenticate'], 'Basic realm="Uchiyomi Offline Transfer"');
+
+  const preview = (await get()).json();
+  assert.equal((await change('remove', [2], preview.revision)).statusCode, 200);
+  await q('INSERT INTO spread_marks (user_id,book_id,page,mark,pages) VALUES ($1,$2,3,$3,3)', [adminId, A, 'split']);
+  const expected = (await app.inject({ method: 'GET', url: `/api/books/${A}/download-manifest`, headers: admin })).json();
+  assert.equal(typeof expected.seriesMetadata.adult, 'boolean');
+  assert.equal(expected.pages[1].removed, true);
+  assert.equal(expected.pages[2].mark, 'split');
+  const current = await validateRefreshToken(refresh);
+  assert.ok(current);
+  const rotated = await resumeHead(current, { ip: null, userAgent: null });
+  assert.ok(rotated);
+  const downloaded = await transfer();
+  assert.equal(downloaded.statusCode, 200);
+  assert.match(downloaded.headers['cache-control'], /no-store/);
+  const body: Buffer = downloaded.rawPayload;
+  assert.equal(downloaded.headers['content-length'], String(body.length));
+  assert.equal(downloaded.headers['content-encoding'], undefined);
+  assert.equal(body.toString('ascii', 0, 4), 'UYO1');
+  let offset = 4;
+  function nextFrame(): Buffer {
+    const size = body.readUInt32BE(offset);
+    offset += 4;
+    assert.ok(size > 0 && size <= body.length - offset);
+    const frame = body.subarray(offset, offset + size);
+    offset += size;
+    return frame;
+  }
+  assert.deepEqual(JSON.parse(nextFrame().toString('utf8')), { ...expected, ownerId: adminId });
+  for (const page of expected.pages) {
+    const image = await app.inject({ method: 'GET', url: page.url, headers: admin });
+    assert.equal(image.statusCode, 200);
+    assert.deepEqual(nextFrame(), image.rawPayload);
+  }
+  assert.equal(offset, body.length);
+
+  await q('UPDATE lib_series SET deleted_at = now() WHERE id = $1', [S]);
+  assert.equal((await transfer()).statusCode, 404);
+  assert.equal((await mint({ ...admin, cookie: `yomi_rt=${rotated}` })).statusCode, 404);
+  await revokeRefreshToken(rotated);
+  assert.equal((await transfer()).statusCode, 401);
+});
+
+test('a queued local-only chapter transfer still requires the home network', { skip }, async () => {
+  const { issueRefreshToken } = await import('../src/lib/auth');
+  const { signSessionJwt } = await import('../src/lib/profileTokens');
+  const refresh = await issueRefreshToken(adminId, { via: 'local-pick' });
+  const access = signSessionJwt(app, { sub: adminId, role: 'admin' }, 600, true);
+  const issued = await app.inject({ method: 'POST', url: `/api/books/${A}/offline-transfer`, remoteAddress: '192.168.1.15',
+    headers: { authorization: `Bearer ${access}`, cookie: `yomi_rt=${refresh}` } });
+  assert.equal(issued.statusCode, 200);
+  const { path, grant } = issued.json();
+  const headers = { authorization: 'Basic ' + Buffer.from('offline:' + grant).toString('base64') };
+  assert.equal((await app.inject({ method: 'GET', url: path, headers, remoteAddress: '192.168.1.15' })).statusCode, 200);
+  assert.equal((await app.inject({ method: 'GET', url: path, headers, remoteAddress: '203.0.113.15' })).statusCode, 401);
+});
+
+test('ticket handoff registers a device download and a retry preserves its completed copy', { skip }, async () => {
+  const { issueRefreshToken } = await import('../src/lib/auth');
+  const refresh = await issueRefreshToken(adminId, { via: 'password' });
+  const headers = { ...admin, cookie: `yomi_rt=${refresh}` };
+  const url = `/api/books/${A}/offline-transfer`;
+  const deviceId = 'offline-handoff-test';
+  const issue = () => app.inject({ method: 'POST', url, headers, payload: { deviceId } });
+  const records = async () => (await app.inject({ method: 'GET', url: `/api/downloads?deviceId=${deviceId}`, headers })).json().content;
+
+  assert.equal((await app.inject({ method: 'POST', url, headers, payload: { deviceId: '' } })).statusCode, 400);
+  assert.deepEqual(await records(), []);
+  assert.equal((await issue()).statusCode, 200);
+  const [started] = await records();
+  assert.equal(started.book_id, A);
+  assert.equal(started.series_id, S);
+  assert.equal(started.status, 'downloading');
+  assert.equal((await app.inject({ method: 'POST', url: '/api/downloads', headers,
+    payload: { deviceId, seriesId: S, bookId: A, status: 'complete', pageCount: 3, bytes: 42 } })).statusCode, 200);
+  const [complete] = await records();
+  assert.equal(complete.status, 'complete');
+  assert.equal((await issue()).statusCode, 200);
+  assert.deepEqual(await records(), [complete]);
 });
