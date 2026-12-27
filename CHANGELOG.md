@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.116.0 — 2026-12-27
+
+**Downloaded chapters can have leading zeros in their file names, so e-readers and other apps list them in the right order.**
+
+### File names
+
+- **Leading zeros in chapter file names**, under Admin → Settings → Downloads → More options, off by default ([#492](https://github.com/AngeloSha/uchiyomi/discussions/492), asked for by **Thomot512**). On, chapters are saved as `Chapter 0005.cbz` instead of `Chapter 5.cbz`. Four digits, so a series with more than 1,000 chapters sorts right too.
+- Chapters already downloaded are renamed in the background when you turn it on, and get their plain names back when you turn it off. Reading progress stays where it is, a series that is downloading waits its turn, and files in your own library folder are never renamed. Uchiyomi itself goes on showing *Chapter 5*.
+
+### Upgrading
+
+- Nothing to do: pull and restart. No file is renamed unless you turn the switch on.
+
 ## v0.115.0 — 2026-12-27
 
 **Browse what you saved while offline, fix a wrong AniList match by hand, and unfavourite or list many series at once.**

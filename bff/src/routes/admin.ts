@@ -98,7 +98,8 @@ import {
   startDownloadJob, clearLatestCache, FILL_MAX_CHAPTERS, REFRESH_BUDGET_MS,
 } from './sources';
 import { confirmsTitle } from '../lib/confirmTitle';
-import { chapterFileRel } from '../lib/downloader';
+import { isOwnChapterFile } from '../lib/chapterFile';
+import { kickChapterZeros } from '../lib/chapterZeros';
 import { REFETCH_BAK } from '../lib/fsAtomic';
 import type { SourceChapter } from '../lib/sources/types';
 import { getPlan, followable } from '../lib/fill';
@@ -741,7 +742,7 @@ export default async function adminRoutes(app: FastifyInstance) {
   // ---- server settings ----
   const SETTINGS_COLS = 'server_name, allow_registration, local_pick, automatic_title_logos, automatic_cover_titles, automatic_cover_title_generation, automatic_cover_title_apply, updater_hours, extension_hours, extension_auto_update, '
     + 'update_check, install_ping, install_ping_last, scanlator_prefs, cleanup_read, cleanup_read_days, backup_hour, backup_enabled, auto_follow_on_failure, '
-    + 'repair_enabled, komga_ghost_chapters, adult_genres, adult_sources, adult_hiding, adult_libraries, adult_genre_scopes, source_prefs, group_upgrade, borrow_names, fill_details, discover_lookups, '
+    + 'repair_enabled, komga_ghost_chapters, adult_genres, adult_sources, adult_hiding, adult_libraries, adult_genre_scopes, source_prefs, group_upgrade, borrow_names, fill_details, chapter_zeros, discover_lookups, '
     + 'mangadex_langs, unstated_lang, hide_notice_types, deleted_as_ghosts, update_smart, finish_downloads, '
     + ARCHIVE_SETTINGS_COLS;
   // `extensions_configured` is not a column: extension_hours has a NOT NULL default, so its presence says
@@ -936,6 +937,7 @@ export default async function adminRoutes(app: FastifyInstance) {
        * below the scan. Off by default. Off takes back everything it filled in.
        */
       fillDetails: z.boolean().optional(),
+      chapterZeros: z.boolean().optional(),
       /**
        * Discover's online name lookups (v0.56.0, lib/discoverIdentity.ts): AniList, MangaDex and MangaUpdates are asked,
        * once per name, which work a title shown in Discover is. On by default; off, nothing is sent anywhere and cards
@@ -1138,6 +1140,11 @@ export default async function adminRoutes(app: FastifyInstance) {
       await q('UPDATE server_settings SET fill_details = $1, updated_at = now() WHERE id = 1', [b.fillDetails]);
       // The same promise: off, every series shows again exactly what it showed before it was switched on.
       if (!b.fillDetails) await clearAutoDetails().catch(() => 0);
+    }
+    if (b.chapterZeros !== undefined) {
+      // Only a real change has files to rename. The answer does not wait for them (lib/chapterZeros.ts).
+      const changed = await q('UPDATE server_settings SET chapter_zeros = $1, chapter_zeros_pending = true, updated_at = now() WHERE id = 1 AND chapter_zeros <> $1 RETURNING id', [b.chapterZeros]);
+      if (changed.length) kickChapterZeros(app.log);
     }
     if (b.mangadexLangs !== undefined) {
       const before = mangadexLangs();
@@ -3158,7 +3165,7 @@ export default async function adminRoutes(app: FastifyInstance) {
       // The root itself can never be the chapter file (the path check below already forbids it: a chapter
       // file ends in `Chapter <n>.cbz`), but the rename below is a destructive move and the comparison is
       // free -- the same guard the delete route and the cleanup carry.
-      if (!abs || realSafe !== abs || abs === root || r.file !== chapterFileRel(s.folder, number)) { skipped.push({ id: bid, reason: 'not_ours' }); continue; }
+      if (!abs || realSafe !== abs || abs === root || !isOwnChapterFile(r.file, s.folder, number)) { skipped.push({ id: bid, reason: 'not_ours' }); continue; }
       eligible.push({ id: bid, number, file: r.file, abs, pruned: !!r.pruned_at });
     }
     // The listing is refreshed FIRST, so the copy fetched is the one the release rules choose NOW -- which

@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ar",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4966
+    "strings": 4968
   },
   "AniList manga URL or ID": "رابط مانغا AniList أو معرّفها",
   "Could not load the AniList link.": "تعذّر تحميل رابط AniList.",
@@ -4969,5 +4969,7 @@
   "Manage downloads": "إدارة التنزيلات",
   "Auto-update is off for this series, so nothing is fetched until it is on": "التحديث التلقائي متوقف لهذه السلسلة، فلن يُجلب شيء حتى يُشغَّل",
   "Could not remove the selected series from favourites.": "تعذّرت إزالة السلاسل المحددة من المفضلة.",
-  "Could not add the selected series to the list.": "تعذّرت إضافة السلاسل المحددة إلى القائمة."
+  "Could not add the selected series to the list.": "تعذّرت إضافة السلاسل المحددة إلى القائمة.",
+  "Leading zeros in chapter file names": "أصفار بادئة في أسماء ملفات الفصول",
+  "Off by default. Chapters are saved as “Chapter 0005” instead of “Chapter 5”, so e-readers and other apps list them in the right order. Chapters already downloaded are renamed too, and your own library folder is not touched.": "متوقف افتراضيًا. تُحفظ الفصول باسم «Chapter 0005» بدلًا من «Chapter 5»، فتعرضها أجهزة القراءة والتطبيقات الأخرى بالترتيب الصحيح. تُعاد تسمية الفصول المنزّلة سابقًا أيضًا، ولا يُمس مجلد مكتبتك الخاص."
 }

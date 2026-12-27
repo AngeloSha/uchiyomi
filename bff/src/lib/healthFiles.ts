@@ -21,7 +21,7 @@
 import { q } from './db';
 import { visibleToAll } from './visibility';
 import { DL_ROOT } from './library';
-import { chapterFileRel } from './downloader';
+import { isOwnChapterFile } from './chapterFile';
 import { numKey } from './postingOrder';
 import { atHiddenNumber } from './noticeChapters';
 import { applyIgnores, noIgnores, type IgnoreCtx } from './healthIgnore';
@@ -50,8 +50,8 @@ export async function chapterFiles(ctx: IgnoreCtx = noIgnores()): Promise<Health
     .map((books) => {
       const s = books[0];
       // Fetch again replaces the file, so it is offered ONLY for a file this server downloaded and named itself: the
-      // download root, under exactly the name chapterFileRel writes -- what the refetch route itself refuses otherwise.
-      const owned = books.filter((b) => b.root === DL_ROOT && b.file === chapterFileRel(b.folder, Number(b.number)));
+      // download root, under exactly a name lib/chapterFile.ts gives -- what the refetch route itself refuses otherwise.
+      const owned = books.filter((b) => b.root === DL_ROOT && isOwnChapterFile(b.file, b.folder, Number(b.number)));
       const others = books.length - owned.length;
       return {
         seriesId: s.series_id,

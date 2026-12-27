@@ -448,6 +448,12 @@ Since v0.55.2 a file the scanner meets for the first time is numbered by these r
 
 The files Uchiyomi downloads itself are named `Chapter 12.cbz` and read exactly as before.
 
+**Leading zeros in chapter file names** (**Admin → Settings → Downloads → More options**, since v0.116.0, off by
+default) names them `Chapter 0012.cbz` instead, for e-readers and other apps that sort by the letters of a name and
+would put chapter 10 before chapter 2. Turning it on renames the chapters already downloaded, in the background; a
+series that is downloading waits its turn. Turning it off gives them their plain names back. Reading progress stays
+where it is, Uchiyomi itself goes on showing *Chapter 12*, and files in your own library folder are never renamed.
+
 **Chapters already in your library keep their numbers.** A chapter scanned before v0.55.2 goes on being read the
 old way, by the first number in its name, so nothing is renumbered behind your back and what your trackers were told
 stays true. A renamed file is a new file to the scanner and is read by the rules above. **Edit a chapter** (section
@@ -3776,8 +3782,8 @@ chapter is taken from a group lower down the list (see *Sources & translations* 
 a preferred group** — the **Slow archive**, **MangaDex languages** (a link to Sources), and **Delete read chapters** with
 its **Wait (days)**, below. **Smart update checks** (since v0.61.0, off by default: the scheduled check asks a series
 that has been quiet for a long time less often, at least every three days, and every series at the normal rate while
-its next chapter is due by the release radar; *Check now* and everything you start yourself always ask at once) is under
-*More options*. **Maintenance**: the **Nightly backup** — *Off*, or the time it runs — and **Backups to keep** (section 12
+its next chapter is due by the release radar; *Check now* and everything you start yourself always ask at once) and
+**Leading zeros in chapter file names** (section 3) are under *More options*. **Maintenance**: the **Nightly backup** — *Off*, or the time it runs — and **Backups to keep** (section 12
 has both), **Repair the library nightly** — *Off*, *Safe repair* or *Fix everything* — the job described under *Health*
 above, and, when the extension engine is configured, **Update extensions automatically** and its check interval.
 **Notifications** (since v0.43.0): where new chapters and server problems are sent besides this browser — see the next

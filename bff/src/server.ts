@@ -16,6 +16,7 @@ import { env, logLevel } from './env';
 import { pool, q, one } from './lib/db';
 import { runtime } from './lib/runtime';
 import { reapStaleTemp } from './lib/fsAtomic';
+import { startChapterZeros } from './lib/chapterZeros';
 import { DL_ROOT } from './lib/library';
 import { OWNED } from './lib/backend';
 import { migrate } from './lib/migrate';
@@ -955,6 +956,9 @@ async function main() {
       const n = await unpruneRestored(DL_ROOT, restored).catch(() => 0);
       app.log.info(`put back ${restored.length} chapter(s) left aside by an interrupted refetch; ${n} row(s) un-marked`);
     }
+  }).finally(() => {
+    // After the reaper, which puts files back at the names their rows have: a rename pass a restart cut short (#492).
+    if (OWNED) startChapterZeros(app.log);
   });
 
   // Stop at a boundary, and say so. Before this there was no handler at all: `docker compose up -d` in the

@@ -783,6 +783,10 @@ function SchedulesSection({ data, save }: { data: any; save: Save }) {
           <SwitchRow id="smart-checks" label={tr('Smart update checks')}
             help={tr('Ask series that have been quiet for a long time less often, at least every 3 days, and every series as usual while its next chapter is due. Check now always asks at once.')}
             on={data.update_smart === true} onChange={(next) => save({ updateSmart: next })} />
+          {/* v0.116.0 (#492): bff lib/chapterZeros.ts. Names in the download folder only; the app itself shows no zeros. */}
+          <SwitchRow id="chapter-zeros" label={tr('Leading zeros in chapter file names')}
+            help={tr('Off by default. Chapters are saved as “Chapter 0005” instead of “Chapter 5”, so e-readers and other apps list them in the right order. Chapters already downloaded are renamed too, and your own library folder is not touched.')}
+            on={data.chapter_zeros === true} onChange={(next) => save({ chapterZeros: next })} />
         </MoreOptions>
       </RowGroup>
 

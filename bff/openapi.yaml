@@ -6,7 +6,7 @@
 openapi: 3.1.0
 info:
   title: Uchiyomi API
-  version: 0.115.0
+  version: 0.116.0
   description: "Everything the web app does, it does over this API. Session JWTs are for the browser; scripts
     use a personal API token (Profile -> Connections -> API tokens), sent as `Authorization: Bearer uy_...`.
     Scopes: read (every token; GET plus the library search POST, which is a query), write (anything that changes data), admin (the /api/admin surface, which also
@@ -9308,6 +9308,9 @@ paths:
                   fill_details:
                     type: boolean
                     description: Whether the nightly repair fills in missing descriptions, genres, authors and covers. See fillDetails on PATCH.
+                  chapter_zeros:
+                    type: boolean
+                    description: Whether downloaded chapter files carry leading zeros. See chapterZeros on PATCH.
                   comicvine:
                     type: object
                     required: [set, from]
@@ -9607,6 +9610,13 @@ paths:
                     Switching this off deletes everything it filled in, and puts back any cover it set. For a library
                     whose provider is ComicVine (comicvineLookup on the library), the description comes from the
                     ComicVine volume the series is linked to instead of AniList (#508).
+                  type: boolean
+                chapterZeros:
+                  description: >-
+                    Leading zeros in chapter file names (since v0.116.0, #492). Off by default. On, a chapter is saved as
+                    `Chapter 0005.cbz` instead of `Chapter 5.cbz`. A change renames the chapters already in the download
+                    folder, in the background and after the answer: a series something is writing to is tried again a
+                    minute later. Ids, progress and titles do not change, and no file in the library folder is renamed.
                   type: boolean
                 comicvineApiKey:
                   type: [string, "null"]

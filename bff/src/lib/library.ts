@@ -11,6 +11,7 @@ import { env, logLevel } from '../env';
 import { localArtFilename, refreshLocalSeriesArt } from './localSeriesArt';
 import { fingerprintChapter } from './fingerprint';
 import { findRematch, applyRematch, logRematch, MIN_BOOKS } from './rematch';
+import { ownFileTitle } from './chapterFile';
 import { naturalCmp, pageCmp, chapterName, numberByRule, NAME_RULE } from './naming';
 import { parseComicInfoAgeRating } from './ageRating';
 import { directionFromComicInfo } from './directionSignals';
@@ -1454,7 +1455,8 @@ async function scanOnce(): Promise<ScanResult> {
             const rule = rules.get(rel) ?? NAME_RULE;
             // A range (`Batman 01-07`) is one file and seven chapters: its end rides in number_end, and rule 1 knows none.
             const read = numberByRule(f, rule);
-            rows.push([newBookId(), id, srcName, rel, read.number, f.replace(/\.(cbz|cbr|zip|rar|pdf|epub)$/i, ''),
+            const stem = f.replace(/\.(cbz|cbr|zip|rar|pdf|epub)$/i, '');
+            rows.push([newBookId(), id, srcName, rel, read.number, root === DL_ROOT ? ownFileTitle(stem) : stem,
               st ? Math.floor(st.mtimeMs) : 0, root, rule, read.end, firstSeen]);
             nBooks++;
           }

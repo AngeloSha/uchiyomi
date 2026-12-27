@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ru",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4966
+    "strings": 4968
   },
   "AniList manga URL or ID": "URL или ID манги на AniList",
   "Could not load the AniList link.": "Не удалось загрузить привязку к AniList.",
@@ -4969,5 +4969,7 @@
   "Manage downloads": "Управление загрузками",
   "Auto-update is off for this series, so nothing is fetched until it is on": "Автообновление для этой серии выключено, поэтому ничего не загружается, пока его не включат",
   "Could not remove the selected series from favourites.": "Не удалось убрать выбранные серии из избранного.",
-  "Could not add the selected series to the list.": "Не удалось добавить выбранные серии в список."
+  "Could not add the selected series to the list.": "Не удалось добавить выбранные серии в список.",
+  "Leading zeros in chapter file names": "Ведущие нули в именах файлов глав",
+  "Off by default. Chapters are saved as “Chapter 0005” instead of “Chapter 5”, so e-readers and other apps list them in the right order. Chapters already downloaded are renamed too, and your own library folder is not touched.": "По умолчанию выключено. Главы сохраняются как «Chapter 0005» вместо «Chapter 5», чтобы электронные книги и другие приложения показывали их в правильном порядке. Уже загруженные главы тоже переименовываются, а ваша собственная папка библиотеки не затрагивается."
 }

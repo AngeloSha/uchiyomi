@@ -9,7 +9,8 @@ import { actsAsAdmin, authenticate, userIdOf, roleOf } from '../lib/auth';
 import { getSource, listSources, isSwAdapterId, SW_PREFIX, swAdapterId, withTimeout } from '../lib/sources';
 import { MANGADEX_GROUP } from '../lib/sources/mangadex';
 import { supportsCreatorSearch, unnumberedOf, type SourceAdapter, type SourceSeries, type SourceChapter } from '../lib/sources/types';
-import { chapterFileRel, sanitize, type DownloadInput } from '../lib/downloader';
+import { sanitize, type DownloadInput } from '../lib/downloader';
+import { isOwnChapterFile } from '../lib/chapterFile';
 import { downloadWithFallback } from '../lib/chapterFallback';
 import { selectChapters, type ChapterFrom } from '../lib/selectChapters';
 import { noteChapterFailure } from '../lib/chapterFailures';
@@ -3328,7 +3329,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
       && row.root === DL_ROOT
       && Number.isFinite(n)
       && row.number_end == null
-      && row.file === chapterFileRel(row.folder, n);
+      && isOwnChapterFile(row.file, row.folder, n);
     if (!canonical) return refuse('not_in_place', say('restore.notInPlace'));
     if (jobBusy(row.folder)) return reply.code(409).send({ error: 'busy', message: busyMessage(row.folder) });
     // The series' own numbering and main source. ⚠️ Never `row` itself: its source_id is the tombstone's stamp, which
@@ -3427,7 +3428,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
           if (!current || current.series_id !== row.series_id || current.root !== DL_ROOT
               || Number(current.number) !== n || current.number_end != null
               || current.source_id !== row.source_id || current.source_chapter_id !== row.source_chapter_id
-              || current.file !== chapterFileRel(current.folder, n)
+              || !isOwnChapterFile(current.file, current.folder, n)
               || !deliberatelyDeleted({ pruned: current.pruned_at != null, prunedReason: current.pruned_reason })) return false;
           const currentPath = await realContainedPath(DL_ROOT, current.file);
           const currentSource = getSource(current.source_id!);

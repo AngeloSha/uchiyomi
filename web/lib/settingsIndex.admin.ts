@@ -106,6 +106,7 @@ export const ADMIN_SETTINGS: SettingsIndex = {
       keywords: ['more sources', 'followed sources', 'sources per series', 'multiple sources', 'follow limit', 'MAX_FOLLOWED_SOURCES'],
       help: 'How many sources besides its main one a series may follow, whether you add them or Uchiyomi finds them. 3 by default. The first 3 are asked at every library update; the others are backups, asked once a day while the series has nothing missing.' },
     { id: 'smart-checks', cat: 'downloads', more: 'downloads-more', label: 'Smart update checks', keywords: ['quiet series', 'check less often', 'release radar', 'sweep'] },
+    { id: 'chapter-zeros', cat: 'downloads', more: 'downloads-more', label: 'Leading zeros in chapter file names', keywords: ['file name', 'rename', 'padding', 'sort order', 'e-reader'] },
 
     // ---- Maintenance ----
     { id: 'nightly-backup', cat: 'maintenance', label: 'Nightly backup', keywords: ['backup', 'database backup', 'dump', 'backup time'] },

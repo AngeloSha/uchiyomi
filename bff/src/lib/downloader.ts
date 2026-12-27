@@ -25,6 +25,8 @@ import { fetchFollowingPublic, readCapped, ResponseTooLarge, saveCapped } from '
 import { openSourceArchive, safeSidecarName, type SourceArchive } from './sourceArchive';
 import { isSwAdapterId } from './sources/suwayomi/sources';
 import { numKey } from './postingOrder';
+import { one, q } from './db';
+import { chapterFileNames } from './chapterFile';
 import { onEngineOrigin, suwayomiFetch } from './sources/suwayomi/client';
 
 /**
@@ -296,7 +298,7 @@ export function freeBytes(): Promise<number | null> {
 }
 
 /**
- * Where a downloaded chapter lands, relative to DL_ROOT: named from the NUMBER alone, never the title or
+ * Where a downloaded chapter lands, relative to DL_ROOT (chapterFileFor says when it has leading zeros instead): named from the NUMBER alone, never the title or
  * the group. That is what makes a re-download of the same number land on the same lib_books row (the
  * scanner conflicts on (root, file)), which is what keeps reading progress attached across a refetch --
  * and it is why the refetch route in routes/admin.ts only ever offers a file at exactly this path.
@@ -307,6 +309,28 @@ export function freeBytes(): Promise<number | null> {
  * can catch a regression (desktopSwitchHygiene.test.ts).
  */
 export const chapterFileRel = (seriesFolder: string, number: number): string => posix.join(seriesFolder, `Chapter ${number}.cbz`);
+
+/**
+ * Where chapter `number` of `folder` is written: at the name it already has, else at the one the "Leading zeros in chapter
+ * files" switch asks for (#492).
+ *
+ * ⚠️ The name it HAS comes first, whatever the switch says: the row's, then the disk's, then a deleted chapter's row. A
+ * chapter fetched again or repaired must land on the row that carries its reading progress, and the switch can have been
+ * flipped a second ago with the renames still to come (lib/chapterZeros.ts). Reintroduce by going by the switch alone:
+ * "a chapter fetched again lands on the name it has" in chapterZeros.int.test.ts finds a second file.
+ */
+export async function chapterFileFor(folder: string, number: number): Promise<string> {
+  const [plain, zeros] = chapterFileNames(folder, number);
+  if (plain === zeros) return plain;
+  const rows = await q<{ file: string; live: boolean }>(
+    'SELECT file, pruned_at IS NULL AS live FROM lib_books WHERE root = $1 AND file = ANY($2) ORDER BY pruned_at IS NOT NULL', [DL_ROOT, [plain, zeros]],
+  ).catch(() => []);
+  if (rows[0]?.live) return rows[0].file;
+  for (const file of [plain, zeros]) if (await stat(join(DL_ROOT, file)).then(() => true, () => false)) return file;
+  if (rows[0]) return rows[0].file;
+  const on = await one<{ on: boolean }>('SELECT chapter_zeros AS "on" FROM server_settings WHERE id = 1').catch(() => null);
+  return on?.on === true ? zeros : plain;
+}
 
 /** The downloader's own file name, and the number it spells: `Chapter 84.3.cbz`, `Chapter -1.cbz`. */
 const OWN_NAME = /^Chapter (-?\d+(?:\.\d+)?)\.cbz$/;
@@ -363,7 +387,7 @@ export async function downloadChapter(
   const src = getSource(input.sourceId);
   if (!src) throw new Error(`unknown source ${input.sourceId}`);
 
-  const rel = chapterFileRel(input.seriesFolder, input.chapter.number);
+  const rel = await chapterFileFor(input.seriesFolder, input.chapter.number);
   // A fresh install may not have downloaded anything yet. Create only the configured root before resolving it;
   // the untrusted series path is still untouched until realContainedPath has checked every existing component.
   await mkdir(DL_ROOT, { recursive: true });

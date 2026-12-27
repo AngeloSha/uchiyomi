@@ -96,12 +96,14 @@ sites' terms and your local law.
 - **Skips the pages that are not the story** — the scanlator credit page that opens every chapter is found
   by repetition and collapsed into a band you can tap open (or hide entirely, or show everything).
 - **Translated pages (opt-in)** — read a raw chapter in your own language: the server reads each speech bubble, translates
-  the page with the lines before and the series' names, and writes it back into the bubble. Runs on your server, as an
-  optional download; nothing changes until an admin turns it on.
+  the page with the lines before and the series' names, and writes it back into the bubble. *Translate ahead* gets the
+  next chapters ready before you open them. Runs on your server, as an optional download; nothing changes until an admin
+  turns it on.
 - **True-black OLED interface**, or a softer *Graphite* or *Midnight* if you prefer, built for a phone and installable
   as a PWA.
-- **Offline downloads** — save chapters to the device and read them with no connection at all; with *Keep favorites
-  offline* on, your favourites' next unread chapters download to the phone by themselves.
+- **Offline downloads** — save a whole series, the next few chapters or the ones you pick, watch or pause the saves on
+  the Offline page, and read with no connection at all: Home, the Library and series pages go on working with what is
+  saved. With *Keep favorites offline* on, your favourites' next unread chapters download to the phone by themselves.
 - **A Home that knows what to read next** — *Keep reading*, *Pick back up* for the series you stopped part-way months
   ago, *Hidden gems* (well rated on AniList, read by nobody in the house) and *Because you read*, in the order you
   choose: **Customize** moves its rails and hides the ones you don't use.
@@ -120,15 +122,17 @@ sites' terms and your local law.
   upload their own artwork, find verified Wikimedia logos, or review lettering cut from a cover with the
   [optional local CPU service](services/title-extractor/README.md). Restore/Erase brushes repair a private preview
   before Apply; automatic work is opt-in and preserves manual choices.
-- **Files you already own** — CBZ, CBR, PDF, image EPUB or a folder of images, in any folder layout.
+- **Files you already own** — CBZ, CBR, PDF, image EPUB or a folder of images, in any folder layout, or uploaded from the
+  browser as a new series or as chapters a series is missing.
 - **A Library you can find things in** — search it by title or author, one **Sort** menu where every order runs
   both ways (newest, recently read, most popular and top rated on AniList, your own stars, most chapters, A–Z),
   **Comfortable, Compact or List**, covers that show how far you are, and filters (read state, status, source,
   format, genres) in rows that fold. Tap an author on a series page to see everything of theirs you have.
 - **Library management** — several libraries, each over as many folders as you like, *Select all* with bulk
-  fetch and removal, editable metadata that survives a rescan, merge (each chapter kept once), delete, restore
+  fetch, favourites, lists and removal, editable metadata that survives a rescan, merge (each chapter kept once), delete, restore
   and forget, and *Rescan everything* for files changed behind its back. Optionally, a series with no description,
-  genres or author gets them filled in overnight from AniList or another of its sources, never over its own.
+  genres or author gets them filled in overnight from AniList or another of its sources, never over its own. A wrong
+  AniList match can be put right by hand, and a library of comics can use **ComicVine** instead.
 - **Banners made from the series itself** — a series with no banner on AniList gets one built from striking panels of
   its own pages.
 - **Language editions** — the same series in English and in Spanish is one card, with chips to switch between
@@ -152,7 +156,7 @@ sites' terms and your local law.
   stay listed with everyone's history, and are never fetched back by themselves.
 - **Import what you already track** — a Mihon backup, a MangaDex list, a pasted list of titles, or your
   AniList / MyAnimeList / Kitsu list. Every match is **reviewed before it lands**, with a confidence score,
-  *Change* and *Skip*, and batches you can resume.
+  *Change* and *Skip*, reading progress that comes along, and batches you can resume.
 
 **Fetching**
 
@@ -175,6 +179,8 @@ sites' terms and your local law.
   version of a chapter and fetch a specific one. The group is written into the file as ComicInfo `<Translator>`.
 - **Shows you what you do not have** — chapters the sources list but your disk lacks appear as grey rows you
   can select and fetch.
+- **File names other apps can sort** (opt-in) — leading zeros, `Chapter 0005.cbz`, for e-readers that would put chapter 10
+  before chapter 2; chapters already downloaded are renamed with their reading progress kept.
 - **Library → Downloads** — everything the server is fetching, whoever started it, as covers that fill like apps
   being installed, with what came in today; a ring on the Library tab says when something is coming in.
 - **A slow archive** — a whole back catalogue fetched a chapter at a time over nights or days, with the random
@@ -286,6 +292,7 @@ uninstalling — is in **[the desktop guide](docs/DESKTOP.md)**. No Linux or Win
 | [Usage](docs/USAGE.md) | Every screen, with screenshots |
 | [Install](docs/INSTALL.md) | One-click stores, updating, HTTPS, external DB |
 | [Desktop app](docs/DESKTOP.md) | Uchiyomi Desktop for Windows and macOS (beta): on your computer, or a window onto your server |
+| [iPhone and iPad app](docs/IOS.md) | The early beta app: what it needs, and how it is built |
 | [Configuration](docs/CONFIGURATION.md) | Environment variables and source paths |
 | [Extensions](docs/extensions.md) | Adding an extension repository, step by step; the Mihon / Tachiyomi engine |
 | [API](docs/api.md) | REST reference |
@@ -312,7 +319,9 @@ Actively developed. On deck:
 
 - 🧭 **Per-source genre browsing** — browsing one source's newest and popular titles already works; genres
   are the part still missing.
-- 📱 **Native App Store and Play builds** — the PWA installs on both today; wrapping it properly is planned.
+- 📱 **Native phone apps** — the PWA installs on iPhone and Android today. An early iPhone and iPad app is out as a
+  [beta to install with AltStore](https://github.com/AngeloSha/uchiyomi/releases/tag/ios-v0.1.0-beta.2)
+  ([what it needs](docs/IOS.md)); App Store and Play builds are not there yet.
 
 Everything already shipped is in the **[changelog](CHANGELOG.md)**.
 
@@ -341,7 +350,7 @@ Thanks to everyone who has helped build Uchiyomi, with code, reports and ideas:
 
 [![Uchiyomi contributors](https://contrib.rocks/image?repo=AngeloSha/uchiyomi)](https://github.com/AngeloSha/uchiyomi/graphs/contributors)
 
-[@Squeaks72](https://github.com/Squeaks72) · [@TIGamingTV](https://github.com/TIGamingTV) · [@hawwwwwk](https://github.com/hawwwwwk) · [@ThomasRunting](https://github.com/ThomasRunting) · [@Kedryn](https://github.com/Kedryn) · [@Jamie96ITS](https://github.com/Jamie96ITS) · [@tagius](https://github.com/tagius) · [@p3t3t3](https://github.com/p3t3t3) · [@nealhead](https://github.com/nealhead) · [@ZukiFen](https://github.com/ZukiFen) · [@Maaster](https://github.com/Maaster) · [@DannyDynamite39](https://github.com/DannyDynamite39)
+[@Squeaks72](https://github.com/Squeaks72) · [@TIGamingTV](https://github.com/TIGamingTV) · [@hawwwwwk](https://github.com/hawwwwwk) · [@ThomasRunting](https://github.com/ThomasRunting) · [@Kedryn](https://github.com/Kedryn) · [@Jamie96ITS](https://github.com/Jamie96ITS) · [@tagius](https://github.com/tagius) · [@p3t3t3](https://github.com/p3t3t3) · [@nealhead](https://github.com/nealhead) · [@nVitius](https://github.com/nVitius) · [@Baine](https://github.com/Baine) · [@globalteddy](https://github.com/globalteddy) · [@ziubelluu](https://github.com/ziubelluu) · [@Calvin-Davidson](https://github.com/Calvin-Davidson) · [@CalvinDebitan](https://github.com/CalvinDebitan) · [@harshbhx](https://github.com/harshbhx) · [@alekc](https://github.com/alekc) · [@tommasomiraglia](https://github.com/tommasomiraglia) · [@MiguelLopesDel](https://github.com/MiguelLopesDel) · [@jepharaujo](https://github.com/jepharaujo) · [@DannyDynamite39](https://github.com/DannyDynamite39) · [@DrummyFloyd](https://github.com/DrummyFloyd) · [@AlexisJAnderson](https://github.com/AlexisJAnderson) · [@ZukiFen](https://github.com/ZukiFen) · [@Maaster](https://github.com/Maaster) · [@DannyDynamite39](https://github.com/DannyDynamite39)
 
 ## License
 

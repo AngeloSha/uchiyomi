@@ -57,7 +57,8 @@ import { numberHiddenNow } from './hiddenChapters';
 import { archiveHoles, type ArchiveHoles } from './archiveBoundaries';
 import { DL_ROOT, persistScan, setBookDates, setBookMeta } from './library';
 import { restampBook } from './partial';
-import { chapterFileRel, downloadChapter, DownloadPreflightError, type DownloadInput, type DownloadPreflight } from './downloader';
+import { isOwnChapterFile, ZEROS } from './chapterFile';
+import { downloadChapter, DownloadPreflightError, type DownloadInput, type DownloadPreflight } from './downloader';
 import { getSource, withTimeout, type SourceChapter } from './sources';
 import { budgetFor } from './sources/budget';
 import { resetSolverSessions, solverPing } from './sources/flaresolverr';
@@ -972,7 +973,7 @@ async function stepShort(r: RepairResult, opts: RepairOpts, budget: { left: numb
   // An unmonitored series (auto_update off) is left out of the unattended pass; a Fix pressed on one of its chapters
   // (`opts.bookId`) is a person asking, and still runs. So is a series whose chapters are mostly this short (#495,
   // health.ts shortIsTheNorm): Health does not report them, so the nightly does not hunt longer copies of them either.
-  // ⚠️ `b.file = <folder>/Chapter <n>.cbz` is chapterFileRel (lib/downloader.ts) written in SQL, which is
+  // ⚠️ The two file names are chapterFileNames (lib/chapterFile.ts: plain, and with leading zeros) in SQL, which is
   // safe only because `b.number = floor(b.number)` is in the same WHERE: the cast to int is exact for a
   // whole number and nothing else. A file under any other name is somebody's own copy, not ours.
   const cap = opts.bookId ? REPAIR_SHORT_MAX : opts.autofix ? UNCAPPED : REPAIR_SHORT_MAX;
@@ -984,7 +985,8 @@ async function stepShort(r: RepairResult, opts: RepairOpts, budget: { left: numb
        LEFT JOIN series_listing sl ON sl.series_id = b.series_id AND sl.number = b.number
       WHERE b.pages BETWEEN 1 AND 2 AND b.number = floor(b.number)
         AND b.pruned_at IS NULL AND b.short_confirmed_at IS NULL AND b.missing_pages IS NULL
-        AND b.root = $1 AND b.file = s.folder || '/Chapter ' || (b.number::int)::text || '.cbz'
+        AND b.root = $1 AND b.file IN (s.folder || '/Chapter ' || (b.number::int)::text || '.cbz',
+                       s.folder || '/Chapter ' || lpad((b.number::int)::text, greatest(${ZEROS}, length((b.number::int)::text)), '0') || '.cbz')
         AND NOT ${atHiddenNumber('b')}
         ${opts.bookId ? 'AND b.id = $3' : 'AND s.auto_update'}
         ${opts.bookId ? '' : `AND NOT ${shortIsTheNorm('b')}`}
@@ -999,7 +1001,7 @@ async function stepShort(r: RepairResult, opts: RepairOpts, budget: { left: numb
   // ...and a chapter titled as a special (a Q&A, a giveaway, an author's note) is short on purpose: Health leaves it out
   // (lib/specialChapters.ts), so the unattended pass does too, rather than hunting other sources for a longer copy that
   // does not exist. A Fix pressed on one is a person asking, and still runs.
-  const named = rows0.filter((b) => b.file === chapterFileRel(b.folder, Number(b.number))
+  const named = rows0.filter((b) => isOwnChapterFile(b.file, b.folder, Number(b.number))
     && (opts.bookId || !specialName(Number(b.number), b.chapter_name, b.book_title, b.listed_title)));
   // ...and a chapter stitched into one or two long strips is left alone (v0.60.1, found in Squeaks72's fork): that is
   // what the series IS, not a failed download -- the rule Health has reported by since v0.55.10 (lib/longStrip.ts), which
@@ -1386,7 +1388,7 @@ async function stepGroups(r: RepairResult, opts: RepairOpts, notes: Notes, log?:
   const candidates: GroupBook[] = [];
   for (const b of rows0) {
     if (candidates.length >= REPAIR_GROUPS_MAX) break;
-    if (b.file !== chapterFileRel(b.folder, Number(b.number))) continue;
+    if (!isOwnChapterFile(b.file, b.folder, Number(b.number))) continue;
     const open = await automaticCopiesFor(b.series_id, b.copies ?? []);
     if (betterCopy(b, open, await prefsFor(b), null)) candidates.push(b);
   }
@@ -1658,7 +1660,7 @@ export async function preferredCopiesPlan(seriesId: string): Promise<PreferredCo
   if (!ranked) return plan;
   const followed = await followedBy(seriesId);
   for (const b of await noGroupRows(seriesId)) {
-    if (b.file !== chapterFileRel(b.folder, Number(b.number))) continue;
+    if (!isOwnChapterFile(b.file, b.folder, Number(b.number))) continue;
     const open = await automaticCopiesFor(seriesId, b.copies ?? []);
     if (!preferredCopyFor(b, b.copies ?? [], open, prefs, followed)) continue;
     if (b.waiting) plan.waiting++;
@@ -1698,7 +1700,7 @@ async function stepPreferredCopies(
   const take: NoGroupBook[] = [];
   for (const b of await noGroupRows(seriesId)) {
     if (take.length >= REPAIR_PREFERRED_MAX) break;
-    if (b.waiting || b.file !== chapterFileRel(b.folder, Number(b.number))) continue;
+    if (b.waiting || !isOwnChapterFile(b.file, b.folder, Number(b.number))) continue;
     const open = await automaticCopiesFor(seriesId, b.copies ?? []);
     if (preferredCopyFor(b, b.copies ?? [], open, prefs, followed)) take.push(b);
   }
