@@ -9,7 +9,11 @@ struct UchiyomiApp: App {
     init() {
         if NSClassFromString("XCTestCase") == nil {
             BackgroundTransfers.shared.observeDownloads { snapshot, canStart in
-                await DownloadLiveActivity.present(snapshot, canStart: canStart)
+                if #available(iOS 26.0, *) {
+                    await DownloadTracking.shared.present(snapshot, canStart: canStart)
+                } else {
+                    await DownloadLiveActivity.present(snapshot, canStart: canStart)
+                }
             }
         }
     }

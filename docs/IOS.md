@@ -106,13 +106,17 @@ Use **Offline** on a series to save all available chapters, or **More → Choose
 - **Transferred** on the Lock Screen counts files received by iOS. Several can arrive at once, so bytes can increase before the first chapter finishes. Only counts and sizes appear there.
 - **Saved** on **Offline** counts chapters you can read. Reopen Uchiyomi to finish saving transferred files, even without a connection. Use **Pause**, **Resume** or **Cancel download** here. **Retry remaining** reuses complete files where possible.
 
-**Uchiyomi downloads** updates when iOS reports progress. After 90 seconds without a new reading, the activity shows the time of the last update. Dismissing tracking or disabling Live Activities leaves transfers running. Keep **DownloadWidget** when installing through AltStore to see the activity.
+On iOS 26 and later, **Tracking downloads** uses [continued processing](https://developer.apple.com/documentation/backgroundtasks/performing-long-running-tasks-on-ios-and-ipados) to sample the actual transfer counters about every five seconds while the app is in the background. iOS controls when the display updates. For CBZ and ZIP chapters the server provides exact sizes. With a mix of known and unknown sizes, each chapter gets equal weight and unknown sizes count on completion.
+
+On older versions, or if the scheduler declines, **Uchiyomi downloads** updates when iOS reports progress. After 90 seconds without a new reading, the activity shows the time of the last update. Dismissing tracking or disabling Live Activities leaves transfers running. Keep **DownloadWidget** when installing through AltStore to see the activity.
 
 ### How the reader receives chapters
 
 Both the wrapper and the server need background download support. The wrapper advertises `uchiyomiNative.offlineTransfers` version 1 at the profile's local origin. Browsers and wrappers without this capability keep their foreground queue. If the server lacks the transfer endpoint, the queue can switch to foreground downloads before the first handoff. Automatic favorites sync also stays in the foreground.
 
 Each selected chapter has its own [server grant](api.md#offline-downloads) and a transfer ID scoped to the server and reader account. With `batchStatus` enabled, the reader checks up to 128 IDs at once. It can check accepted transfers individually when a batch check fails. iOS holds a temporary file until the reader commits the pages to its existing offline library. Removing a server cancels its transfers and clears its temporary files.
+
+For device testing, add `UCHI_TRACKING_DIAGNOSTICS` to the app's Swift compilation conditions to save the latest tracking event in `Library/Caches/download-tracking.json`. The file contains timing, app state and aggregate transfer counts. An `expired` event means iOS ended tracking or the user dismissed it. Check the failed chapter count separately. This diagnostic is off by default.
 
 ## Native privacy and uploads
 

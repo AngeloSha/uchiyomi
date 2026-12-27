@@ -55,6 +55,10 @@ def prepare(output, *, version='0.1.0', build=None, sdk_version='27.2'):
         info.update(CFBundleIdentifier='com.uchiyomi.reader', CFBundleName='Uchiyomi', CFBundleExecutable='Uchiyomi',
                     CFBundleShortVersionString=version, CFBundleVersion=build, MinimumOSVersion='17.0',
                     CFBundleSupportedPlatforms=['iPhoneOS'], UIDeviceFamily=[1, 2])
+        info['BGTaskSchedulerPermittedIdentifiers'] = [
+            identifier.replace('$(PRODUCT_BUNDLE_IDENTIFIER)', info['CFBundleIdentifier'])
+            for identifier in info['BGTaskSchedulerPermittedIdentifiers']
+        ]
         encoded = plistlib.dumps(info)
         if b'$(' in encoded:
             raise ValueError('Unresolved Xcode setting in staged Info.plist')
