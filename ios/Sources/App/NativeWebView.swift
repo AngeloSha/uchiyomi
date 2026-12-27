@@ -24,6 +24,12 @@ enum NativeWebView {
             }
         }
     }
+    static func installGatewayCookie(_ policy: GatewayPolicy, in store: WKWebsiteDataStore) async {
+        let cookie = HTTPCookie(properties: [.name: policy.cookieName, .value: policy.token,
+            .domain: "localhost", .path: "/", HTTPCookiePropertyKey("HttpOnly"): "TRUE", HTTPCookiePropertyKey("SameSite"): "Strict"])!
+        await store.httpCookieStore.setCookie(cookie)
+    }
+
     static func make(profile: ServerProfile, policy: GatewayPolicy, appActions: NativeAppActionsBridge? = nil, navigation: NativeNavigationBridge? = nil, serverSignIn: ServerSignInBridge? = nil, onReady: @escaping () -> Void = {}) async throws -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = WKWebsiteDataStore(forIdentifier: profile.id)
@@ -33,14 +39,21 @@ enum NativeWebView {
         let json = String(data: try JSONSerialization.data(withJSONObject: marker), encoding: .utf8)!
         let controls = (appActions == nil ? "" : NativeAppActionsBridge.script) + (navigation == nil ? "" : NativeNavigationBridge.script)
         let optionalControls = (appActions == nil ? "" : ", appActions") + (navigation == nil ? "" : ", navigation") + (serverSignIn == nil ? "" : ", serverSignIn: Object.freeze({version: 1, hostedOnly: true})")
-        let script = "(() => { \(controls) Object.defineProperty(window, 'uchiyomiNative', {value:Object.freeze(Object.assign(\(json), {ready:()=>window.webkit.messageHandlers.readerReady.postMessage(null)\(optionalControls)})), writable:false, configurable:false}); })();"
+        let script = """
+            (() => {
+              \(controls)
+              const host = Object.assign(\(json), {ready:()=>window.webkit.messageHandlers.readerReady.postMessage(null)\(optionalControls)});
+              if (location.origin === '\(profile.localOrigin.absoluteString)' && host.serverOrigin.startsWith('https://')) {
+                host.offlineTransfers = Object.freeze({version: 1, batchStatus: true});
+              }
+              Object.defineProperty(window, 'uchiyomiNative', {value:Object.freeze(host), writable:false, configurable:false});
+            })();
+            """
         configuration.userContentController.add(NativeReadyHandler(origin: profile.localOrigin, ready: onReady), name: "readerReady")
         if let appActions { configuration.userContentController.add(appActions, name: "appActions") }
         if let navigation { configuration.userContentController.add(navigation, name: "navigation") }
         configuration.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        let cookie = HTTPCookie(properties: [.name: policy.cookieName, .value: policy.token,
-            .domain: "localhost", .path: "/", HTTPCookiePropertyKey("HttpOnly"): "TRUE", HTTPCookiePropertyKey("SameSite"): "Strict"])!
-        await configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
+        await installGatewayCookie(policy, in: configuration.websiteDataStore)
         let view = WKWebView(frame: .zero, configuration: configuration)
         serverSignIn?.attach(view)
         appActions?.attach(view)

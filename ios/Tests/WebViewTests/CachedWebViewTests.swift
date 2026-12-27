@@ -175,6 +175,75 @@ final class CachedWebViewTests: XCTestCase {
         }
     }
 
+    // Leave the server unreachable throughout. A queued chapter can finish while WebKit is gone,
+    // then move from the native file to IndexedDB without the reader requesting another ticket.
+    func testQueuedChapterImportsAfterRelaunchWithoutServer() async throws {
+        let bundle = Bundle(for: Self.self)
+        let directory = try XCTUnwrap(bundle.url(forResource: "out", withExtension: nil))
+        let fixture = try XCTUnwrap(bundle.url(forResource: "WebViewFixtures", withExtension: nil))
+        let script = try String(contentsOf: fixture.appendingPathComponent("downloads.js"), encoding: .utf8)
+        let manifest = try JSONDecoder().decode(AssetManifest.self, from: Data(contentsOf: directory.appendingPathComponent("mobile-assets.json")))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let profile = ServerProfile(id: UUID(), origin: URL(string: "https://127.0.0.1:9")!, port: UInt16.random(in: 49152...60999))
+        let client = try RemoteClient(origin: profile.origin, vault: EmptyVault())
+        let transfers = BackgroundTransfers(root: root, configuration: .ephemeral)
+        let gateway = Gateway(profile: profile, ui: PreparedUI(directory: directory, manifest: manifest), client: client, transfers: transfers)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        let web = try await NativeWebView.make(profile: profile, policy: gateway.policy)
+        window.rootViewController = UIViewController()
+        window.rootViewController?.view = web
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; web.stopLoading(); client.cancel() }
+        try await gateway.start()
+        do {
+            web.load(URLRequest(url: profile.localOrigin.appendingPathComponent("downloads/")))
+            try await waitFor(web, "!!document.querySelector('input[type=password]')")
+            _ = try await web.callAsyncJavaScript(Self.seed, arguments: [:], in: nil, contentWorld: .page)
+            _ = try await web.evaluateJavaScript(script)
+            let handle = try await web.callAsyncJavaScript("""
+                return await window.uchiyomiDownloadFixture.queueTransfer('ios-fixture', 'incoming', 'Incoming chapter', 'ready-book');
+                """, arguments: [:], in: nil, contentWorld: .page) as? String
+            let id = try XCTUnwrap(handle.flatMap(UUID.init(uuidString:)), "The local HTTPS reader should opt in to native transfers")
+            let store = OfflineTransferStore(root: root)
+            let job = OfflineTransferStore.Job(profile: profile.id, id: id, attempt: UUID(), origin: profile.origin,
+                                               ownerId: "ios-fixture", bookId: "ready-book")
+            try store.save(job)
+            let json = Data(#"{"ownerId":"ios-fixture","bookId":"ready-book","seriesId":"incoming","seriesTitle":"Incoming chapter","number":"1","title":"Read me","pageCount":1,"readingDirection":"VERTICAL","pages":[{"number":1,"width":12,"height":16}]}"#.utf8)
+            let png = UIGraphicsImageRenderer(size: CGSize(width: 12, height: 16)).pngData { context in
+                UIColor.red.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 12, height: 16))
+            }
+            var data = Data("UYO1".utf8)
+            for frame in [json, png] {
+                withUnsafeBytes(of: UInt32(frame.count).bigEndian) { data.append(contentsOf: $0) }
+                data.append(frame)
+            }
+            let file = root.appendingPathComponent("temporary")
+            try data.write(to: file)
+            let response = HTTPURLResponse(url: job.endpoint, statusCode: 200, httpVersion: nil,
+                headerFields: ["Content-Type": "application/octet-stream", "Content-Length": String(data.count)])
+            try store.finish(job, response: response, temporary: file)
+            XCTAssertEqual(try store.read(profile.id, id)?.state, .ready)
+
+            try await reloadAndWait(web, "document.body.innerText.includes('Incoming chapter') && !document.querySelector('[data-offline-job]')")
+            XCTAssertNil(try store.read(profile.id, id), "The queue should release the file after publishing its pages")
+            _ = try await web.evaluateJavaScript(script)
+            let decoded = try await web.callAsyncJavaScript("""
+                const dl = window.uchiyomiDownloadFixture;
+                dl.setCurrentUser('ios-fixture');
+                const blob = await dl.getPageBlob('ready-book', 1);
+                const image = new Image();
+                image.src = URL.createObjectURL(blob);
+                try { await image.decode(); return image.naturalWidth > 0 && blob.type === 'image/png' && blob.size === bytes; }
+                finally { URL.revokeObjectURL(image.src); }
+                """, arguments: ["bytes": png.count], in: nil, contentWorld: .page) as? Bool
+            XCTAssertEqual(decoded, true, "The saved image must decode in WebKit after the native file has been released")
+            await gateway.stop()
+        } catch { await gateway.stop(); throw error }
+    }
+
     func testAutomaticUIUpdateAndFailedStartupRecoveryPreserveOfflineData() async throws {
         let export = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "out", withExtension: nil))
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

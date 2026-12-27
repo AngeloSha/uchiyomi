@@ -4270,9 +4270,15 @@ also use the arrow next to a chapter to save just that one.
 While a save is running, the series' **Offline** key shows how many chapters have been saved. Tap the count or open the **Offline** tab to see
 progress for the current chapter, bytes downloaded and the download speed. You can pause, resume
 or cancel a download. **Retry remaining** picks up unfinished chapters after an error. Canceling
-keeps the chapters already saved. Keep Uchiyomi open while downloading. If you close it, the queue
-is saved for when you return to the same account on this device. Opened with no connection, the queue waits and
-carries on once you're back online.
+keeps the chapters already saved.
+
+In a browser or Home Screen app, keep Uchiyomi open while downloading. If you close it, the queue
+resumes when you return to the same account on this device with a connection.
+
+In the [iPhone and iPad app](IOS.md#background-chapter-downloads), you can switch apps or lock
+the screen once your chapters are queued. Reopen Uchiyomi
+to finish saving the chapters, even if you're already offline. Check **Offline** for the saved
+count before you leave. Swiping Uchiyomi away in the app switcher stops unfinished transfers.
 
 With **Keep favorites offline** on (**Profile → Settings → This device**), your favorites' next
 unread chapters download automatically while you're online. **Sync now** checks them immediately.

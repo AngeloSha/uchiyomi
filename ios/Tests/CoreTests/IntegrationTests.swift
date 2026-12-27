@@ -223,8 +223,11 @@ final class IntegrationTests {
         }
         let denied = try await get("/", authorized: false)
         #expect(denied.1 == 403)
+        #expect(await gateway.isReachable())
         await gateway.stop()
+        #expect(await !gateway.isReachable())
         try await gateway.start()
+        #expect(await gateway.isReachable())
         let restarted = try await get("/downloads/")
         #expect(restarted.1 == 200)
         await gateway.stop()
