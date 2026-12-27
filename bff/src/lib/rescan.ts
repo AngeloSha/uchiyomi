@@ -1013,11 +1013,15 @@ async function mergeInto(plan: RescanPlan, offers: MergeOffer[], out: RescanAppl
         // Reintroduce by carrying `checked_at` as it is: "a merge carries the tracker link as the online-match check
         // would judge it" in rescan.int.test.ts finds a link checked against a name the series no longer goes by.
         const keepChecked = !matchCheckState.running && await namesCarry(o.seriesId, o.into);
-        await q(
-          `INSERT INTO series_trackers (series_id, provider, external_id, title, linked_by, updated_at, checked_at)
-           SELECT $2, provider, external_id, title, linked_by, updated_at, CASE WHEN linked_by IS NOT NULL OR $3 THEN checked_at END
-             FROM series_trackers WHERE series_id = $1
-           ON CONFLICT (series_id, provider) DO NOTHING`, [o.seriesId, o.into, keepChecked]);
+        await tx(async (qq) => {
+          await qq('SELECT id FROM lib_series WHERE id = $1 FOR UPDATE', [o.into]);
+          await qq(
+            `INSERT INTO series_trackers (series_id, provider, external_id, title, linked_by, updated_at, checked_at)
+             SELECT $2, provider, external_id, title, linked_by, updated_at, CASE WHEN linked_by IS NOT NULL OR $3 THEN checked_at END
+               FROM series_trackers WHERE series_id = $1
+                AND (provider <> 'anilist' OR NOT (SELECT anilist_matching_disabled FROM lib_series WHERE id = $2))
+             ON CONFLICT (series_id, provider) DO NOTHING`, [o.seriesId, o.into, keepChecked]);
+        });
         const names = new Map((await q<{ id: string; title: string }>(
           'SELECT id, title FROM lib_series WHERE id = ANY($1)', [[o.seriesId, o.into]])).map((r) => [r.id, r.title]));
         const r = await mergeSeries(o.seriesId, o.into);

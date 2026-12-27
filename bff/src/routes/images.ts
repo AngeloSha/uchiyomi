@@ -414,7 +414,7 @@ async function backdropRecipe(id: string, style: 'hero' | 'banner' | null, ar: H
   if (!art || (!art.banner && !art.checked_at)) {
     // A disabled library makes no implicit title request and, importantly, stores no miss.  If the admin
     // enables lookups later this same absent row is eligible immediately; existing art remains visible.
-    if (!(await automaticAniListAllowed({ id }))) art ??= { banner: null, cover: null, checked_at: null };
+    if (!(await automaticAniListAllowed({ id }, true))) art ??= { banner: null, cover: null, checked_at: null };
     else {
       try {
         // Every name the series goes by (lib/altTitles.ts namesOf): the search asks by its title, and the answer is kept
@@ -429,11 +429,11 @@ async function backdropRecipe(id: string, style: 'hero' | 'banner' | null, ar: H
         // Names are a database read and the library can change while it is in flight.  Re-read at the actual title
         // boundary; if the series moved into an opted-out destination, preserve its existing/source art and cache no
         // miss.  Re-read once more after the network answer before any art/link/type/direction mutation.
-        if (title && !(await automaticAniListAllowed({ id }))) {
+        if (title && !(await automaticAniListAllowed({ id }, true))) {
           throw new Error('automatic AniList lookup disabled');
         }
         const fetched = title ? await fetchAniListArt(title, names) : { banner: null, cover: null };
-        if (title && !(await automaticAniListAllowed({ id }))) {
+        if (title && !(await automaticAniListAllowed({ id }, true))) {
           throw new Error('automatic AniList lookup disabled');
         }
         // The last policy read above is still not write authority: a move or toggle can commit in the few instructions
@@ -457,7 +457,7 @@ async function backdropRecipe(id: string, style: 'hero' | 'banner' | null, ar: H
             await learnTypeFromAniListWith(qq, { id: seriesId }, names, fetched);
           }
           return stored[0] ?? null;
-        });
+        }, true);
         if (applied.applied) {
           art = applied.value ?? { banner: art?.banner ?? fetched.banner, cover: art?.cover ?? fetched.cover, checked_at: new Date() };
         } else {

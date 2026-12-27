@@ -1426,16 +1426,16 @@ async function artByTitle(where: { id: string } | { folder: string }, title: str
     // This add-time enrichment is implicit. Resolve the policy from the series' current library immediately before
     // sending its title; by-folder covers a fresh download after persistScan, and fails closed if that row vanished.
     // A manual Admin Art search deliberately bypasses this helper.
-    if (!(await automaticAniListAllowed(where))) return;
+    if (!(await automaticAniListAllowed(where, true))) return;
     const names = await namesOf(where);
     if (!names.includes(title)) names.unshift(title);
     // Resolving names can await the database while the series is moved.  The destination's privacy choice at the
     // actual outbound boundary wins over the earlier eligibility read.
-    if (!(await automaticAniListAllowed(where))) return;
+    if (!(await automaticAniListAllowed(where, true))) return;
     const a = await fetchAniListArt(title, names);
     // A move can also happen while AniList is answering.  Its response must not mutate art, links, type or direction
     // for a series whose new destination has opted out meanwhile.
-    if (!(await automaticAniListAllowed(where))) return;
+    if (!(await automaticAniListAllowed(where, true))) return;
     // A source cover can have created the row while automatic lookups were disabled. Completing the lookup later
     // fills only what is missing. The series/library locks make the final privacy decision and all derived DML one
     // atomic act: a move or opt-out cannot slip between the last check and art/link/type/direction writes.
@@ -1448,7 +1448,7 @@ async function artByTitle(where: { id: string } | { folder: string }, title: str
       if (a.mediaId) await linkSeriesWith(qq, seriesId, a.mediaId, a.mediaTitle ?? null);
       await learnDirectionWith(qq, { id: seriesId }, directionFromAniListMatch(names, a), 'anilist');
       await learnTypeFromAniListWith(qq, { id: seriesId }, names, a);
-    });
+    }, true);
     seriesId = done.seriesId ?? seriesId;
   } catch { /* AniList is best effort on an add */ }
   if (!addedBy) return;

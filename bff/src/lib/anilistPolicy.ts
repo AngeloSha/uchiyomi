@@ -27,14 +27,14 @@ export function setAniListMutationHooks(hooks?: MutationHooks): void {
   mutationHooks = hooks ?? {};
 }
 
-export async function automaticAniListAllowed(where: SeriesLocator): Promise<boolean> {
+export async function automaticAniListAllowed(where: SeriesLocator, matching = false): Promise<boolean> {
   const byId = 'id' in where;
   const row = await one<{ allowed: boolean }>(
-    `SELECT COALESCE(l.anilist_lookup, true) AS allowed
+    `SELECT l.anilist_lookup AND (NOT $2 OR NOT s.anilist_matching_disabled) AS allowed
        FROM lib_series s JOIN libraries l ON l.id = s.library_id
       WHERE ${byId ? 's.id' : 's.folder'} = $1
       LIMIT 1`,
-    [byId ? where.id : where.folder],
+    [byId ? where.id : where.folder, matching],
   ).catch(() => null);
   return row?.allowed === true;
 }
@@ -49,18 +49,20 @@ export async function automaticAniListAllowed(where: SeriesLocator): Promise<boo
  * therefore cannot form the opposite half of a deadlock.
  *
  * Manual Admin Art/Relink and the explicit “Check online matches” action use `manual`: they still serialize against a
- * concurrent series move, but deliberately do not consult or lock the privacy switch.
+ * concurrent series move, but deliberately do not consult or lock the library privacy switch. Title-based
+ * matching also honors the series' opt-out, including when started by an admin in a bulk job.
  */
 export async function withAniListMutation<T>(
   where: SeriesLocator,
   authority: AniListAuthority,
   write: (qq: ScopedQuery, seriesId: string) => Promise<T>,
+  matching = false,
 ): Promise<AniListMutationResult<T>> {
   await mutationHooks.beforeLock?.(where);
   const byId = 'id' in where;
   return tx(async (qq) => {
-    const [series] = await qq<{ id: string; library_id: string }>(
-      `SELECT id, library_id FROM lib_series
+    const [series] = await qq<{ id: string; library_id: string; anilist_matching_disabled: boolean }>(
+      `SELECT id, library_id, anilist_matching_disabled FROM lib_series
         WHERE ${byId ? 'id' : 'folder'} = $1
         FOR UPDATE`,
       [byId ? where.id : where.folder],
@@ -74,9 +76,11 @@ export async function withAniListMutation<T>(
         'SELECT anilist_lookup FROM libraries WHERE id = $1 FOR SHARE',
         [series.library_id],
       );
-      const allowed = library?.anilist_lookup === true;
+      const allowed = library?.anilist_lookup === true && !(matching && series.anilist_matching_disabled);
       await mutationHooks.afterPolicyLock?.(series.id, allowed);
       if (!allowed) return { applied: false, seriesId: series.id };
+    } else if (matching && series.anilist_matching_disabled) {
+      return { applied: false, seriesId: series.id };
     }
 
     return { applied: true, seriesId: series.id, value: await write(qq, series.id) };

@@ -99,13 +99,14 @@ interface Judged { seriesId: string; field: Field; url: string; anilist?: AniLis
  * names are being assembled.  Re-read its destination immediately before each outbound batch (and again before
  * applying the answer).  Explicit Admin “Run now” is manual and deliberately includes every library.
  */
-async function currentlyAllowed(ids: readonly string[], all: boolean): Promise<Set<string>> {
+async function currentlyAllowed(ids: readonly string[], all: boolean, matching = false): Promise<Set<string>> {
   const unique = [...new Set(ids)];
-  if (all) return new Set(unique);
+  if (all && !matching) return new Set(unique);
   if (!unique.length) return new Set();
   const rows = await q<{ id: string }>(
     `SELECT s.id FROM lib_series s JOIN libraries l ON l.id = s.library_id
-      WHERE s.id = ANY($1::text[]) AND l.anilist_lookup`, [unique]);
+      WHERE s.id = ANY($1::text[]) AND ($2 OR l.anilist_lookup)
+        AND (NOT $3 OR NOT s.anilist_matching_disabled)`, [unique, all, matching]);
   return new Set(rows.map((r) => r.id));
 }
 
@@ -124,7 +125,7 @@ export async function checkMatches(log: Log, opts: { all?: boolean } = {}): Prom
   const links = await q<{ series_id: string; external_id: string }>(
     `SELECT t.series_id, t.external_id FROM series_trackers t JOIN lib_series s ON s.id = t.series_id
        JOIN libraries l ON l.id = s.library_id
-      WHERE ($1 OR l.anilist_lookup) AND t.provider = 'anilist' AND t.linked_by IS NULL
+      WHERE ($1 OR l.anilist_lookup) AND NOT s.anilist_matching_disabled AND t.provider = 'anilist' AND t.linked_by IS NULL
         AND t.external_id ~ '^[0-9]{1,10}$' AND ($1 OR $2 OR t.checked_at IS NULL)
       ORDER BY t.series_id`, [all, behind]);
   // `own`: the ids the series has on its sources, main and followed -- a MangaDex cover of one of them is the source's.
@@ -210,7 +211,7 @@ export async function checkMatches(log: Log, opts: { all?: boolean } = {}): Prom
 
   // The links. A verdict is written only where AniList answered at all.
   if (entries) {
-    allowed = await currentlyAllowed(activeLinks.map((l) => l.series_id), all);
+    allowed = await currentlyAllowed(activeLinks.map((l) => l.series_id), all, true);
     activeLinks = activeLinks.filter((l) => allowed.has(l.series_id));
     for (const l of activeLinks) {
       const id = Number(l.external_id);
@@ -224,7 +225,7 @@ export async function checkMatches(log: Log, opts: { all?: boolean } = {}): Prom
         let better: AniListArt | null = null;
         try {
           // The series' title leaves the server here: its library must still allow that, as for the ids above.
-          if (!(await currentlyAllowed([l.series_id], all)).has(l.series_id)) continue;
+          if (!(await currentlyAllowed([l.series_id], all, true)).has(l.series_id)) continue;
           better = await fetchAniListByOwnTitle(mine[0], mine);
         } catch (err) {
           searchDown = true;
@@ -234,7 +235,7 @@ export async function checkMatches(log: Log, opts: { all?: boolean } = {}): Prom
         }
         if (better?.mediaId && better.mediaId !== id) {
           const to = better;
-          const applied = await withAniListMutation({ id: l.series_id }, authority, (qq, seriesId) => moveLink(qq, seriesId, l.external_id, e, to, mine));
+          const applied = await withAniListMutation({ id: l.series_id }, authority, (qq, seriesId) => moveLink(qq, seriesId, l.external_id, e, to, mine), true);
           if (!applied.applied || !applied.value) continue;
           out.links.checked++;
           out.moved++;
@@ -251,7 +252,7 @@ export async function checkMatches(log: Log, opts: { all?: boolean } = {}): Prom
             [seriesId, l.external_id],
           );
           return rows.length > 0;
-        });
+        }, true);
         if (applied.applied && applied.value) out.unanswered++;
         continue;
       }
@@ -264,7 +265,7 @@ export async function checkMatches(log: Log, opts: { all?: boolean } = {}): Prom
             [seriesId, l.external_id],
           );
           return rows.length > 0;
-        });
+        }, true);
         if (applied.applied && applied.value) out.links.checked++;
         continue;
       }
@@ -280,7 +281,7 @@ export async function checkMatches(log: Log, opts: { all?: boolean } = {}): Prom
         if (!gone.length) return false;
         await qq(`DELETE FROM tracker_progress WHERE series_id = $1 AND provider = 'anilist'`, [seriesId]);
         return true;
-      });
+      }, true);
       if (!applied.applied || !applied.value) continue;
       out.links.checked++;
       out.links.removed++;

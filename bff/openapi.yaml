@@ -126,6 +126,23 @@ components:
         (`v1.<tokenId>.<exp>.<mac>`, decimal exp with no leading zeros; any other spelling is no cookie).
         Named UCHIYOMI-SESSION rather than KOMGA-SESSION so a real Komga on the same host does not
         overwrite it in the phone's cookie jar. POST /auth/logout clears it from a browser too.
+  responses:
+    AniListLink:
+      description: Current AniList link and per-series matching preference
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [automatic, link]
+            properties:
+              automatic: { type: boolean }
+              link:
+                type: [object, "null"]
+                required: [id, title, manual]
+                properties:
+                  id: { type: string }
+                  title: { type: [string, "null"] }
+                  manual: { type: boolean }
   schemas:
     TranslateAhead:
       type: object
@@ -13812,6 +13829,53 @@ paths:
           description: ComicVine's hourly limit, or this server's cap under it, is reached (`comicvine_rate_limited`).
         "502":
           description: ComicVine refused the key (`comicvine_bad_key`) or did not answer (`comicvine_unavailable`).
+  /api/admin/series/{id}/anilist:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [admin]
+      summary: Read a series' AniList link and automatic matching preference.
+      operationId: getApiAdminSeriesIdAnilist
+      security:
+        - bearer: []
+      responses:
+        "200":
+          $ref: "#/components/responses/AniListLink"
+        "401": { description: Not authenticated }
+        "403": { description: Admin permission required }
+        "404": { description: Series not found }
+    patch:
+      tags: [admin]
+      summary: Change a series' AniList link or automatic matching preference.
+      operationId: patchApiAdminSeriesIdAnilist
+      security:
+        - bearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              additionalProperties: false
+              properties:
+                entry:
+                  type: [string, "null"]
+                  description: AniList manga URL or decimal ID. Null unlinks and disables automatic matching.
+                automatic:
+                  type: boolean
+                  description: Whether the series allows automatic matching when the library allows AniList lookups.
+      responses:
+        "200":
+          $ref: "#/components/responses/AniListLink"
+        "400": { description: Invalid entry or request }
+        "401": { description: Not authenticated }
+        "403": { description: Admin permission required }
+        "404": { description: Series or AniList manga not found }
+        "502": { description: AniList unavailable }
   /api/admin/series/{id}/comicvine:
     get:
       tags:

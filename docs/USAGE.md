@@ -679,6 +679,10 @@ series with no AniList link, or in a library with AniList lookups off, sends not
 busy or unreachable the page shows the names it last kept. These are read-only and are separate from the **Other
 names** an admin keeps for searching.
 
+Admins can correct a match in **Edit details → Details**. Enter an AniList manga URL or ID and choose **Link**
+or **Change link**. **Unlink** removes the match and turns off automatic matching for that series. The
+**Allow automatic AniList matching** checkbox controls whether Uchiyomi can match the series by title.
+
 ### Cover and banner
 
 When nobody chose a picture, a series is shown with:
