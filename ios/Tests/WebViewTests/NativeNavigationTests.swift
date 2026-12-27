@@ -1,9 +1,29 @@
 import XCTest
 import WebKit
+import SwiftUI
 @testable import Uchiyomi
 
 @MainActor
 final class NativeNavigationTests: XCTestCase {
+    func testNativeNavigationPlacementAcrossDuosAndOtherDevices() {
+        for edge in [HorizontalEdge.leading, .trailing] {
+            XCTAssertEqual(NativeNavigationLayout.resolve(verticalEdge: edge, compactHeight: true,
+                                                          closedHinge: true, orientation: .landscapeLeft), .side)
+        }
+        for orientation in [UIInterfaceOrientation.landscapeLeft, .landscapeRight] {
+            XCTAssertEqual(NativeNavigationLayout.resolve(verticalEdge: nil, compactHeight: true,
+                                                          closedHinge: true, orientation: orientation), .top)
+            XCTAssertEqual(NativeNavigationLayout.resolve(verticalEdge: nil, compactHeight: true,
+                                                          closedHinge: false, orientation: orientation), .bottom)
+            XCTAssertEqual(NativeNavigationLayout.resolve(verticalEdge: nil, compactHeight: false,
+                                                          closedHinge: true, orientation: orientation), .bottom)
+        }
+        for orientation in [UIInterfaceOrientation.portrait, .portraitUpsideDown, .unknown] {
+            XCTAssertEqual(NativeNavigationLayout.resolve(verticalEdge: nil, compactHeight: true,
+                                                          closedHinge: true, orientation: orientation), .bottom)
+        }
+    }
+
     private func waitFor(_ predicate: () async throws -> Bool) async throws {
         for _ in 0..<200 {
             if try await predicate() { return }
@@ -51,7 +71,10 @@ final class NativeNavigationTests: XCTestCase {
             XCTAssertNil(bridge.presentation)
             let phoneMessages = try await web.evaluateJavaScript("messages.length") as? Int
             XCTAssertEqual(phoneMessages, 0, "Regular phones cannot acquire native navigation")
-            bridge.setAvailable(true)
+            bridge.setLayout(.side)
+            try await waitFor { (try await web.evaluateJavaScript("document.documentElement.dataset.nativeNavigationLayout ?? null")) as? String == "side" }
+            let firstRevision = try await web.evaluateJavaScript("document.documentElement.dataset.nativeNavigationRevision") as? String
+            XCTAssertNotNil(firstRevision)
             _ = try await web.evaluateJavaScript("send('hello',{state});true")
             try await waitFor { (try? await web.evaluateJavaScript("messages.some(m=>m.kind==='ready')")) as? Bool == true }
             XCTAssertNil(bridge.presentation, "Ready alone must not replace web navigation")
@@ -76,19 +99,42 @@ final class NativeNavigationTests: XCTestCase {
             try await waitFor { bridge.presentation == nil }
             try await waitFor { (try? await web.evaluateJavaScript("messages.some(m=>m.kind==='reset')")) as? Bool == true }
             // Losing the rail revokes pending handshakes too; reopening permits a fresh session.
-            bridge.setAvailable(false)
+            bridge.setLayout(.bottom)
             _ = try await web.evaluateJavaScript("messages=[];session=crypto.randomUUID();send('hello',{state});true")
             try await Task.sleep(nanoseconds: 100_000_000)
             XCTAssertNil(bridge.presentation)
-            bridge.setAvailable(true)
+            bridge.setLayout(.top)
+            try await waitFor { (try await web.evaluateJavaScript("document.documentElement.dataset.nativeNavigationLayout === 'top' && !!document.documentElement.dataset.nativeNavigationRevision")) as? Bool == true }
             _ = try await web.evaluateJavaScript("send('hello',{state});true")
             try await waitFor { (try? await web.evaluateJavaScript("messages.some(m=>m.kind==='ready')")) as? Bool == true }
             _ = try await web.evaluateJavaScript("send('state',{state});true")
             try await waitFor { bridge.presentation == state }
-            bridge.setAvailable(false)
-            XCTAssertNil(bridge.presentation, "Losing the side rail immediately revokes native actions")
+            bridge.setLayout(.bottom)
+            XCTAssertNil(bridge.presentation, "Losing the toolbar immediately revokes native actions")
+            bridge.setLayout(.side)
+            try await waitFor {
+                let current = try await web.evaluateJavaScript("""
+                    document.documentElement.dataset.nativeNavigationLayout === 'side'
+                      ? document.documentElement.dataset.nativeNavigationRevision : null
+                    """) as? String
+                return current?.isEmpty == false && current != firstRevision
+            }
+            bridge.setLayout(.bottom)
+            let oldDocument = try await web.evaluateJavaScript("uchiyomiNative.navigation.documentID") as? String
+            bridge.reset()
+            web.reload()
+            try await waitFor {
+                guard !web.isLoading else { return false }
+                let current = try? await web.evaluateJavaScript("window.uchiyomiNative?.navigation?.documentID")
+                return current as? String != nil && current as? String != oldDocument
+            }
+            bridge.documentDidFinish()
+            try await waitFor { (try await web.evaluateJavaScript("document.documentElement.dataset.nativeNavigationLayout ?? null")) as? String == "bottom" }
+            bridge.setLayout(nil)
+            try await waitFor { (try await web.evaluateJavaScript("!document.documentElement.hasAttribute('data-native-navigation-layout') && !document.documentElement.hasAttribute('data-native-navigation-revision')")) as? Bool == true }
             bridge.retire()
-            _ = try await web.evaluateJavaScript("send('hello',{state}); true")
+            _ = try await web.callAsyncJavaScript("uchiyomiNative.navigation.send({kind:'hello', version:2, session:crypto.randomUUID(), revision:1, state});return true",
+                arguments: ["state": object], in: nil, contentWorld: .page)
             try await Task.sleep(nanoseconds: 100_000_000)
             XCTAssertNil(bridge.presentation)
             await gateway.stop()

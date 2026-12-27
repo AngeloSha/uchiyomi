@@ -1,6 +1,12 @@
 import Foundation
 import WebKit
 
+enum NativeNavigationLayout: String {
+    case side, top, bottom
+
+    var usesNativeToolbar: Bool { self != .bottom }
+}
+
 /// The message handler never owns a web view or grants a general-purpose native API.
 @MainActor
 final class NativeNavigationBridge: NSObject, WKScriptMessageHandler {
@@ -24,19 +30,47 @@ final class NativeNavigationBridge: NSObject, WKScriptMessageHandler {
     private var pendingHello = UUID()
     private var earlyHello: Envelope?
     private var timeout: Task<Void, Never>?
-    private var available = false
+    private var layout: NativeNavigationLayout?
+    private var layoutRevision = UUID()
     private(set) var presentation: ReaderNavigationPresentation?
 
     init(origin: URL, changed: @escaping (ReaderNavigationPresentation?) -> Void) {
         self.origin = origin; self.changed = changed
     }
     func attach(_ view: WKWebView) { webView = view }
-    /// Native controls belong only in the system side rail. Losing that rail restores the web controls.
-    func setAvailable(_ value: Bool) {
-        guard available != value else { return }
-        available = value
-        if !value { reset() }
+    func setLayout(_ value: NativeNavigationLayout?) {
+        guard layout != value else { return }
+        let wasNative = layout?.usesNativeToolbar == true
+        layout = value
+        layoutRevision = UUID()
+        if wasNative { reset() }
+        publishLayout()
     }
+
+    private func publishLayout() {
+        guard let webView, !webView.isLoading, isLocal(webView.url) else { return }
+        let currentRevision = layoutRevision, placement = layout?.rawValue
+        Task { [weak self, weak webView] in
+            guard let self, let webView else { return }
+            let document = try? await webView.callAsyncJavaScript(
+                "return window.uchiyomiNative?.navigation?.documentID", arguments: [:], in: nil, contentWorld: .page)
+            guard self.webView === webView, self.layoutRevision == currentRevision,
+                  !webView.isLoading, self.isLocal(webView.url),
+                  let documentID = document as? String, UUID(uuidString: documentID) != nil else { return }
+            // Update both attributes in one turn. WebKit may only see the last placement
+            // after a fast rotation; a new revision tells it the previous rail session ended.
+            _ = try? await webView.callAsyncJavaScript("""
+                if (window.uchiyomiNative?.navigation?.documentID !== documentID) return;
+                const root = document.documentElement;
+                if (layout === null) root.removeAttribute('data-native-navigation-layout');
+                else root.setAttribute('data-native-navigation-layout', layout);
+                if (layout === 'side' || layout === 'top') root.setAttribute('data-native-navigation-revision', revision);
+                else root.removeAttribute('data-native-navigation-revision');
+                """, arguments: ["documentID": documentID, "layout": placement as Any? ?? NSNull(),
+                                 "revision": currentRevision.uuidString], in: nil, contentWorld: .page)
+        }
+    }
+
     func retire() { reset(); webView = nil }
     func reset() {
         if let webView, let document, let session {
@@ -55,6 +89,7 @@ final class NativeNavigationBridge: NSObject, WKScriptMessageHandler {
     }
 
     func documentDidFinish() {
+        publishLayout()
         guard let earlyHello, let webView, !webView.isLoading else { return }
         self.earlyHello = nil
         receive(earlyHello, from: webView)
@@ -96,7 +131,7 @@ final class NativeNavigationBridge: NSObject, WKScriptMessageHandler {
     }
 
     private func receive(_ envelope: Envelope, from webView: WKWebView) {
-        guard available else { return }
+        guard layout?.usesNativeToolbar == true else { return }
         let value = envelope.message
         guard value.version == 2, UUID(uuidString: value.session) != nil,
               value.revision > 0, value.revision <= 9_007_199_254_740_991 else { return }
@@ -143,7 +178,7 @@ final class NativeNavigationBridge: NSObject, WKScriptMessageHandler {
     }
 
     func request(_ action: ReaderNavigationAction) {
-        guard available, presentation?.allows(action) == true else { return }
+        guard layout?.usesNativeToolbar == true, presentation?.allows(action) == true else { return }
         let epoch = self.epoch
         let message: [String: Any] = ["kind": "action", "action": action.rawValue, "request": UUID().uuidString, "revision": revision]
         Task { [weak self] in await self?.deliver(message, epoch: epoch) }

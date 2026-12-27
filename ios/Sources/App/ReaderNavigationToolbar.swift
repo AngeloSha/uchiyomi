@@ -1,50 +1,109 @@
 import SwiftUI
 
-/// Uchiyomi's sidebar styling in the Duo's system rail. Phones keep web navigation.
-struct ReaderNavigationToolbar: ViewModifier {
+/// Sample the system's preferred bar placement once, inside the reader's NavigationStack.
+struct ReaderNavigationContainer<Content: View>: View {
     @ObservedObject var model: ReaderModel
-    func body(content: Content) -> some View {
+    @ViewBuilder let content: (NativeNavigationLayout?) -> Content
+
+    var body: some View {
         if #available(iOS 27.1, *) {
-            content.modifier(DuoReaderNavigationToolbar(model: model))
+            DuoReaderNavigation(model: model, content: content)
         } else {
-            content.toolbar(.hidden, for: .navigationBar)
+            content(nil).toolbar(.hidden, for: .navigationBar)
         }
     }
 }
 
-@available(iOS 27.1, *)
-private struct DuoReaderNavigationToolbar: ViewModifier {
-    @ObservedObject var model: ReaderModel
-    @Environment(\.toolbarVerticalEdge) private var edge
-    private var shown: Bool {
-        edge != nil && model.navigation?.showsNavigation == true && model.webView != nil && model.progress == nil && model.signInAvailability == nil && !model.showingServers
+extension NativeNavigationLayout {
+    static func resolve(verticalEdge: HorizontalEdge?, compactHeight: Bool, closedHinge: Bool,
+                        orientation: UIInterfaceOrientation) -> Self {
+        if verticalEdge != nil { return .side }
+        if compactHeight && closedHinge && orientation.isLandscape { return .top }
+        return .bottom
     }
-    func body(content: Content) -> some View {
-        content
+}
+
+@available(iOS 27.1, *)
+private struct DuoReaderNavigation<Content: View>: View {
+    @ObservedObject var model: ReaderModel
+    let content: (NativeNavigationLayout?) -> Content
+    @Environment(\.toolbarVerticalEdge) private var edge
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    @State private var closedHinge = false
+    @State private var orientation: UIInterfaceOrientation = .unknown
+
+    var body: some View {
+        let compact = verticalSizeClass == .compact
+        // The extra posture check is only needed when the system has no preferred rail.
+        let observeHinge = edge == nil && compact && model.webView != nil && model.progress == nil
+        let layout = NativeNavigationLayout.resolve(verticalEdge: edge, compactHeight: compact,
+                                                    closedHinge: closedHinge, orientation: orientation)
+        let shown = layout.usesNativeToolbar && model.navigation?.showsNavigation == true
+            && model.webView != nil && model.progress == nil && model.signInAvailability == nil && !model.showingServers
+        content(layout)
             .toolbar(shown ? .visible : .hidden, for: .navigationBar)
             .toolbar {
                 if shown, let state = model.navigation, let appearance = state.appearance {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        // Match Sidebar.tsx: 48pt tiles, 22pt glyphs, 12pt corners, 4pt gaps.
-                        // One custom stack keeps More next to the destinations, at the top.
-                        VStack(spacing: 4) {
-                            ForEach(state.items) { item in destination(item, state: state, appearance: appearance) }
+                    if compact {
+                        // The landscape cover can't fit the full stack. Separate labeled
+                        // items let the system move individual actions into its overflow menu.
+                        // The system caches the extracted button image for an item's lifetime.
+                        // Recreate only the items whose displayed selection or tint changed.
+                        let destinations = state.items.map { item in
+                            let selected = state.selected.rawValue == item.id.rawValue
+                            let color = selected ? appearance.accent : appearance.muted
+                            return (key: "\(item.id.rawValue):\(selected):\(color)", item: item)
+                        }
+                        ForEach(destinations, id: \.key) { entry in
+                            ToolbarItem(placement: .topBarTrailing) {
+                                destination(entry.item, state: state, appearance: appearance)
+                            }
+                            .sharedBackgroundVisibility(.hidden)
+                            .axisBehavior(layout == .top ? .horizontalOnly : .verticalPreferred)
+                        }
+                        ToolbarItem(placement: .topBarTrailing) {
                             more(state: state, appearance: appearance)
                         }
-                        .buttonStyle(.plain)
-                        .fixedSize()
-                        .opacity(state.blocked ? 0.4 : 1)
+                        .sharedBackgroundVisibility(.hidden)
+                        .axisBehavior(layout == .top ? .horizontalOnly : .verticalPreferred)
+                    } else {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            // Match Sidebar.tsx: 48pt tiles, 22pt glyphs, 12pt corners, 4pt gaps.
+                            VStack(spacing: 4) {
+                                ForEach(state.items) { item in destination(item, state: state, appearance: appearance) }
+                                more(state: state, appearance: appearance)
+                            }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.plain)
+                            .fixedSize()
+                            .opacity(state.blocked ? 0.4 : 1)
+                        }
+                        .sharedBackgroundVisibility(.hidden)
+                        .axisBehavior(.verticalPreferred)
                     }
-                    .sharedBackgroundVisibility(.hidden)
-                    .axisBehavior(.verticalPreferred)
                 }
             }
             .toolbarBackground(.hidden, for: .navigationBar)
+            .onHingeChange(isEnabled: observeHinge) { _, context in
+                closedHinge = context.hinge?.status == .closed
+                readOrientation()
+            }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { _ in
+                if observeHinge { readOrientation() }
+            }
+            .onChange(of: observeHinge) { _, enabled in
+                if !enabled { closedHinge = false }
+            }
+    }
+
+    private func readOrientation() {
+        orientation = model.webView?.window?.windowScene?.effectiveGeometry.interfaceOrientation ?? .unknown
     }
 
     private func tile(_ id: String, appearance: ReaderNavigationAppearance, selected: Bool = false, badge: String? = nil) -> some View {
-        NavigationGlyph(appearance: appearance, id: id, badge: badge)
-            .foregroundStyle(Color(uiColor: ReaderNavigationAppearance.color(selected ? appearance.accent : appearance.muted)))
+        let tint = ReaderNavigationAppearance.color(selected ? appearance.accent : appearance.muted)
+        return NavigationGlyph(appearance: appearance, id: id, badge: badge, tint: tint)
             .frame(width: 48, height: 48)
             .background(selected ? Color(uiColor: ReaderNavigationAppearance.color(appearance.selection)) : .clear,
                         in: RoundedRectangle(cornerRadius: 12, style: .circular))
@@ -61,8 +120,13 @@ private struct DuoReaderNavigationToolbar: ViewModifier {
     private func destination(_ item: ReaderNavigationItem, state: ReaderNavigationPresentation, appearance: ReaderNavigationAppearance) -> some View {
         let selected = state.selected.rawValue == item.id.rawValue
         return Button { model.navigationBridge?.request(item.id) } label: {
-            tile(item.id.rawValue, appearance: appearance, selected: selected, badge: item.badge)
+            Label {
+                Text(item.label)
+            } icon: {
+                tile(item.id.rawValue, appearance: appearance, selected: selected, badge: item.badge)
+            }
         }
+        .tint(Color(uiColor: ReaderNavigationAppearance.color(selected ? appearance.accent : appearance.muted)))
         .opacity(item.enabled ? 1 : 0.35)
         .disabled(model.busy || state.blocked || !item.enabled)
         .accessibilityLabel(item.label)
@@ -79,9 +143,9 @@ private struct DuoReaderNavigationToolbar: ViewModifier {
                 }.disabled(!item.enabled)
             }
         } label: {
-            tile("more", appearance: appearance)
+            Label { Text(appearance.moreLabel) } icon: { tile("more", appearance: appearance) }
         }
-        .tint(Color(uiColor: ReaderNavigationAppearance.color(appearance.accent)))
+        .tint(Color(uiColor: ReaderNavigationAppearance.color(appearance.muted)))
         .disabled(model.busy || state.blocked)
         .accessibilityLabel(appearance.moreLabel)
         .accessibilityIdentifier("navigation-more")
@@ -92,9 +156,13 @@ private struct NavigationGlyph: View {
     let appearance: ReaderNavigationAppearance
     let id: String
     var badge: String? = nil
+    var tint: UIColor? = nil
     var body: some View {
         if let image = appearance.image(id) {
-            Image(uiImage: image).renderingMode(.template).resizable().scaledToFit().frame(width: 22, height: 22)
+            // A compact toolbar can extract the label image into a system bar button.
+            // Carry its selected or muted color with the image through that conversion.
+            let glyph = tint.map { image.withTintColor($0, renderingMode: .alwaysOriginal) } ?? image
+            Image(uiImage: glyph).resizable().scaledToFit().frame(width: 22, height: 22)
                 .overlay(alignment: .topTrailing) {
                     if let badge {
                         Text(badge).font(.system(size: 9, weight: .bold)).monospacedDigit()

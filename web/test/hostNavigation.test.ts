@@ -11,11 +11,15 @@ import { iosNavigationTransport } from '../lib/hostNavigation/ios';
 const state = (auth: 'authed' | 'offline' | 'anon' = 'authed') => navigationPresentation({ path: '/', auth, downloader: true, admin: true });
 class Transport implements NavigationTransport {
   messages: WebNavigationMessage[] = [];
-  isAvailable = true;
+  revision: string | null = null;
   availabilityChanged?: () => void;
-  available() { return this.isAvailable; }
+  available() { return this.revision !== null; }
   observeAvailability(changed: () => void) { this.availabilityChanged = changed; return () => { this.availabilityChanged = undefined; }; }
-  setAvailable(available: boolean) { this.isAvailable = available; this.availabilityChanged?.(); }
+  setRevision(revision: string | null) {
+    if (this.revision === revision) return;
+    this.revision = revision;
+    this.availabilityChanged?.();
+  }
   receive?: (message: unknown) => void;
   send(message: WebNavigationMessage) { this.messages.push(message); }
   subscribe(receive: (message: unknown) => void) { this.receive = receive; return () => { this.receive = undefined; }; }
@@ -118,14 +122,14 @@ test('reset, failed delivery and stale sessions never leave web controls hidden'
 // profile-switcher portal suite. The account fence and controller are real.
 test('the production hook keeps phone web controls, handles rail availability, and fences accounts', () => {
   const transport = new Transport(), effects: (() => void | (() => void))[] = [];
-  const actions: string[] = [], cleanups: (() => void)[] = [];
+  const actions: string[] = [], cleanups: (() => void)[] = [], ownership: boolean[] = [];
   const modules: Record<string, unknown> = {
     react: { useRef: (current: unknown) => ({ current }), useEffect: (effect: () => void) => effects.push(effect) },
     '../api': { getCurrentUser },
     './controller': { NavigationController },
     './ios': { navigationTransport: () => transport },
     './model': { actionAllowed, navigationTarget },
-    './chrome': { useHostNavigationActive: () => false, setHostNavigationActive() {} },
+    './chrome': { useHostNavigationActive: () => false, setHostNavigationActive(active: boolean) { ownership.push(active); } },
   };
   const module = { exports: {} as any };
   const code = transformSync(readFileSync(new URL('../lib/hostNavigation/useHostNavigation.ts', import.meta.url), 'utf8'),
@@ -140,22 +144,40 @@ test('the production hook keeps phone web controls, handles rail availability, a
   try {
     setCurrentUser('owner-a');
     module.exports.useHostNavigation({ ...state(), appearance: {} }, options);
-    transport.isAvailable = false;
     for (const effect of effects) { const cleanup = effect(); if (cleanup) cleanups.push(cleanup); }
     assert.equal(transport.messages.length, 0, 'A regular phone never requests native ownership');
-    transport.setAvailable(true);
+    transport.setRevision('rail-1');
     // The same live document can move between the Duo rail and ordinary phone navigation.
-    transport.setAvailable(false);
+    transport.setRevision(null);
     assert.equal(transport.messages.at(-1)?.kind, 'stop');
     const stopped = transport.messages.length;
-    transport.setAvailable(false);
+    transport.setRevision(null);
     assert.equal(transport.messages.length, stopped);
-    transport.setAvailable(true);
-    const session = transport.messages.at(-1)!.session;
+    transport.setRevision('rail-1');
+    let session = transport.messages.at(-1)!.session;
     assert.notEqual(session, transport.messages[0].session);
     assert.equal(transport.messages.at(-1)?.kind, 'hello');
     transport.host({ kind: 'ready', session });
     transport.host({ kind: 'mounted', revision: 1, session });
+    // A fast sequence of rotations may not deliver the intermediate bottom snapshot.
+    // The host can retire the old session before or after the new side snapshot arrives.
+    for (const order of ['reset first', 'placement first']) {
+      const previous = session;
+      if (order === 'reset first') transport.host({ kind: 'reset', session: previous });
+      transport.setRevision(order);
+      const hello = transport.messages.at(-1)!;
+      assert.equal(hello.kind, 'hello');
+      assert.notEqual(hello.session, previous);
+      session = hello.session;
+      assert.equal(ownership.at(-1), false, 'Web controls remain available during handoff');
+      transport.host({ kind: 'ready', session });
+      transport.host({ kind: 'mounted', revision: 1, session });
+      transport.host({ kind: 'reset', session: previous });
+      assert.equal(ownership.at(-1), true, 'A stale reset cannot retire the new rail');
+      const sent: number = transport.messages.length;
+      transport.setRevision(order);
+      assert.equal(transport.messages.length, sent, 'Replaying the same placement keeps its live session');
+    }
     const request = (id: string, action: string) => transport.host({ kind: 'action', session, revision: 1, request: id, action });
     request('before', 'library');
     assert.deepEqual(actions, ['/library/']);
