@@ -209,3 +209,8 @@ test('a listing page is a search or the manga archive, by what WordPress marks i
   // PREMISE: the homepage's widgets do parse as results -- which is exactly what reached the wall and the search.
   assert.ok(parseResults(MANHUAPLUS_HOME, 'manhuaplus').length > 0, 'PREMISE: the widgets parse');
 });
+
+test("a title's typographic apostrophe comes out as one, not as its number", () => {
+  const [hit] = parseResults(TAB_THUMB.replaceAll('Some Series', 'The Villain&#8217;s Wife'), 'x');
+  assert.equal(hit.title, 'The Villain\u2019s Wife');
+});

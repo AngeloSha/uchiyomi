@@ -113,3 +113,18 @@ test('plainText: tags out, entities decoded with &amp; last, whitespace collapse
   assert.equal(plainText('<b>x</b> a &amp;quot; b   \n c'), 'x a &quot; b c', '&amp; decoded last, so one layer of escaping is not peeled');
   assert.ok(!/<[^>]*>/.test(plainText('<scr<b>ipt>alert(1)</script>')), 'nothing tag-shaped survives the fixed-point loop');
 });
+
+test('plainText: the quotes and dashes WordPress writes by number are decoded', () => {
+  // Madara and MangaThemesia are WordPress themes. Reintroduce by decoding only `&#39;` again: the titles keep
+  // their `&#8217;`, and the chapter label below has a number to read where it has none.
+  assert.equal(plainText('The Villain&#8217;s Wife &#8211; Side Story&#8230;'), 'The Villain\u2019s Wife \u2013 Side Story\u2026');
+  assert.equal(plainText('A &#x2019; b &#X2019; c &rsquo; d&#160;e'), 'A \u2019 b \u2019 c \u2019 d e', 'hex, named, and a non-breaking space');
+  assert.ok(!/\d/.test(plainText('Valentine&#8217;s Special')), 'an extra without a number must not read as chapter 8217');
+  assert.equal(plainText('&amp;#8217;'), '&#8217;', 'one layer only');
+});
+
+test('plainText: what is not a character, or not a name we know, stays as it was written', () => {
+  for (const s of ['&#0;', '&#xD800;', '&#1114112;', '&foo;', '&constructor;', 'Q&A; done', 'Tom & Jerry']) {
+    assert.equal(plainText(s), s);
+  }
+});
