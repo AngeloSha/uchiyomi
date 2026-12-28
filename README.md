@@ -320,7 +320,7 @@ Actively developed. On deck:
 - 🧭 **Per-source genre browsing** — browsing one source's newest and popular titles already works; genres
   are the part still missing.
 - 📱 **Native phone apps** — the PWA installs on iPhone and Android today. An early iPhone and iPad app is out as a
-  [beta to install with AltStore](https://github.com/AngeloSha/uchiyomi/releases/tag/ios-v0.1.0-beta.2)
+  [beta to install with AltStore](https://github.com/AngeloSha/uchiyomi/releases?q=ios-v&expanded=true)
   ([what it needs](docs/IOS.md)); App Store and Play builds are not there yet.
 
 Everything already shipped is in the **[changelog](CHANGELOG.md)**.
