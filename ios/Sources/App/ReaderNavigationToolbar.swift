@@ -74,7 +74,6 @@ private struct DuoReaderNavigation<Content: View>: View {
                                 ForEach(state.items) { item in destination(item, state: state, appearance: appearance) }
                                 more(state: state, appearance: appearance)
                             }
-                            .labelStyle(.iconOnly)
                             .buttonStyle(.plain)
                             .fixedSize()
                             .opacity(state.blocked ? 0.4 : 1)
@@ -101,9 +100,21 @@ private struct DuoReaderNavigation<Content: View>: View {
         orientation = model.webView?.window?.windowScene?.effectiveGeometry.interfaceOrientation ?? .unknown
     }
 
+    // Compact items need titles for the overflow menu. A Label inside the
+    // custom rail can turn the entire stack into just its first bar button.
+    @ViewBuilder
+    private func toolbarLabel<Icon: View>(_ title: String, @ViewBuilder icon: () -> Icon) -> some View {
+        if verticalSizeClass == .compact {
+            Label { Text(title) } icon: { icon() }
+        } else {
+            icon()
+        }
+    }
+
     private func tile(_ id: String, appearance: ReaderNavigationAppearance, selected: Bool = false, badge: String? = nil) -> some View {
         let tint = ReaderNavigationAppearance.color(selected ? appearance.accent : appearance.muted)
-        return NavigationGlyph(appearance: appearance, id: id, badge: badge, tint: tint)
+        return NavigationGlyph(appearance: appearance, id: id, badge: badge, tint: verticalSizeClass == .compact ? tint : nil)
+            .foregroundStyle(Color(uiColor: tint))
             .frame(width: 48, height: 48)
             .background(selected ? Color(uiColor: ReaderNavigationAppearance.color(appearance.selection)) : .clear,
                         in: RoundedRectangle(cornerRadius: 12, style: .circular))
@@ -120,9 +131,7 @@ private struct DuoReaderNavigation<Content: View>: View {
     private func destination(_ item: ReaderNavigationItem, state: ReaderNavigationPresentation, appearance: ReaderNavigationAppearance) -> some View {
         let selected = state.selected.rawValue == item.id.rawValue
         return Button { model.navigationBridge?.request(item.id) } label: {
-            Label {
-                Text(item.label)
-            } icon: {
+            toolbarLabel(item.label) {
                 tile(item.id.rawValue, appearance: appearance, selected: selected, badge: item.badge)
             }
         }
@@ -143,7 +152,7 @@ private struct DuoReaderNavigation<Content: View>: View {
                 }.disabled(!item.enabled)
             }
         } label: {
-            Label { Text(appearance.moreLabel) } icon: { tile("more", appearance: appearance) }
+            toolbarLabel(appearance.moreLabel) { tile("more", appearance: appearance) }
         }
         .tint(Color(uiColor: ReaderNavigationAppearance.color(appearance.muted)))
         .disabled(model.busy || state.blocked)
