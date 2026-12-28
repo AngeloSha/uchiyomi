@@ -7,13 +7,9 @@ struct UchiyomiApp: App {
     @StateObject private var model = ReaderModel()
     @Environment(\.scenePhase) private var scenePhase
     init() {
-        if NSClassFromString("XCTestCase") == nil {
-            BackgroundTransfers.shared.observeDownloads { snapshot, canStart in
-                if #available(iOS 26.0, *) {
-                    await DownloadTracking.shared.present(snapshot, canStart: canStart)
-                } else {
-                    await DownloadLiveActivity.present(snapshot, canStart: canStart)
-                }
+        if #available(iOS 26.0, *), NSClassFromString("XCTestCase") == nil {
+            BackgroundTransfers.shared.observeDownloads { @MainActor snapshot, canStart in
+                DownloadTracking.shared.present(snapshot, canStart: canStart)
             }
         }
     }

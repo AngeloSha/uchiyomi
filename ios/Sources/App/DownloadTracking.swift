@@ -18,14 +18,12 @@ final class DownloadTracking {
         refresh: {
             if UIApplication.shared.applicationState != .active { BackgroundTransfers.shared.refreshProgress() }
         },
-        fallback: DownloadLiveActivity.present,
         diagnosticURL: deviceDiagnosticURL
     )
 
     private let eligible: () -> Bool
     private let submit: Submit
     private let refresh: () -> Void
-    private let fallback: DownloadActivityReporter.Sink
     private let diagnosticURL: URL?
     private var requestedAt: TimeInterval = 0
     private var startedAt: TimeInterval?
@@ -48,15 +46,14 @@ final class DownloadTracking {
     }
 
     init(eligible: @escaping () -> Bool, submit: @escaping Submit, refresh: @escaping () -> Void,
-         fallback: @escaping DownloadActivityReporter.Sink, diagnosticURL: URL? = nil) {
+         diagnosticURL: URL? = nil) {
         self.eligible = eligible
         self.submit = submit
         self.refresh = refresh
-        self.fallback = fallback
         self.diagnosticURL = diagnosticURL
     }
 
-    func present(_ snapshot: Snapshot?, canStart: Bool) async {
+    func present(_ snapshot: Snapshot?, canStart: Bool) {
         if let latest, latest.id != snapshot?.id { stop(.withdrawn) }
         if let snapshot, latest != nil {
             latest = snapshot
@@ -64,16 +61,9 @@ final class DownloadTracking {
             if snapshot.finished { stop(snapshot.failed == 0 ? .completed : .transferFailed) }
             return
         }
-        guard let snapshot, canStart, !snapshot.finished, attempted != snapshot.id else {
-            await fallback(snapshot, false)
-            return
-        }
+        guard let snapshot, canStart, !snapshot.finished, attempted != snapshot.id, eligible() else { return }
         // Registering the same identifier twice is a fatal scheduler error.
         attempted = snapshot.id
-        guard eligible() else { await fallback(snapshot, true); return }
-
-        // Retire the previous batch's custom activity before requesting the system UI.
-        await fallback(nil, false)
         let id = snapshot.id
         latest = snapshot
         requestedAt = ProcessInfo.processInfo.systemUptime
@@ -91,17 +81,11 @@ final class DownloadTracking {
                 return
             }
             guard let task else {
-                Task { await self.useFallback(for: id) }
+                self.stop(.declined)
                 return
             }
             self.start(task, id: id)
         }
-    }
-
-    private func useFallback(for id: UUID) async {
-        guard let latest, latest.id == id, running == nil else { return }
-        stop(.declined)
-        await fallback(latest, true)
     }
 
     private func start(_ task: DownloadTrackingTask, id: UUID) {

@@ -365,6 +365,27 @@ struct OfflineTransferTests {
         #expect(last.receivedBytes == ChapterTransferProtocol.package.count)
     }
 
+    @Test func completedTransferSurvivesReopeningWithoutProgressTracking() async throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [ChapterTransferProtocol.self]
+        let service = BackgroundTransfers(root: root, configuration: configuration, grants: FixtureGrants())
+        let id = UUID()
+        let body = try JSONSerialization.data(withJSONObject: ["ownerId": "reader", "bookId": "chapter", "grant": String(repeating: "a", count: 64)])
+        #expect(await service.respond(local(id, method: "POST", body: body), profile: profile).status == 200)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while ContinuousClock.now < deadline {
+            let response = await service.respond(local(id), profile: profile)
+            let status = try #require(JSONSerialization.jsonObject(with: response.body) as? [String: Any])
+            if status["state"] as? String == "ready" { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let reopened = BackgroundTransfers(root: root, configuration: .ephemeral, grants: FixtureGrants())
+        let data = await reopened.respond(local(id, "/data?offset=0"), profile: profile)
+        #expect(data.status == 200)
+        #expect(data.body == ChapterTransferProtocol.package)
+    }
+
     @Test func firstRequestHasNoAccountCredentials() throws {
         let request = try #require(BackgroundTransfers.transferRequest(profile: profile))
         #expect(request.url?.absoluteString == "https://books.example:8443/api/offline-transfer")

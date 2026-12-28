@@ -45,7 +45,7 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
     func observeDownloads(_ sink: @escaping DownloadActivityReporter.Sink) {
         queue.async {
             guard self.activity == nil, let jobs = try? self.store.jobs() else { return }
-            self.activity = DownloadActivityReporter(root: self.store.root, jobs: jobs, queue: self.queue, sink: sink)
+            self.activity = DownloadActivityReporter(jobs: jobs, queue: self.queue, sink: sink)
         }
     }
 
