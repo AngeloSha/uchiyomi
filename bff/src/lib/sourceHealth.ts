@@ -5,6 +5,8 @@ import { q, one } from './db';
 import { visibleToAll } from './visibility';
 import { RATE_LIMIT_WORDS, type EvidenceBy, type FailKind, type Stage, type Stages } from './sourceEvidence';
 import { isSiteOffline } from './sources/offline';
+import { isChapterLocked } from './chapterLocked';
+import { isStaleChapterId } from './sources/suwayomi/staleChapter';
 
 export type SourceStatus = 'ok' | 'rate_limited' | 'blocked' | 'down';
 
@@ -318,6 +320,15 @@ async function mergeStages(sourceId: string, patch: Stages, live?: {
 export async function noteStage(
   sourceId: string, stage: Stage, outcome: 'ok' | 'fail', opts: { error?: string; kind?: FailKind; by?: EvidenceBy } = {},
 ): Promise<void> {
+  // A chapter its site keeps locked (lib/chapterLocked.ts) says nothing about the source either way: the page list was
+  // answered, with a no for that chapter. Noted as a failure, three locked chapters in a row (TRAFFIC_CONFIRM) made a
+  // working source one that fails at its pages, on Health and to Fix everything's Replace. Reintroduce by dropping it:
+  // "a locked chapter is filed as locked" in downloadBlame.int.test.ts finds the pages stage failing.
+  if (outcome === 'fail' && isChapterLocked(opts.error)) return;
+  // Nor does an id the engine no longer has: we asked for a row that is gone, and neither the extension nor its site was
+  // asked anything. Reintroduce by dropping it: "an id the engine dropped is not the source failing" in
+  // partialComplete.int.test.ts finds the pages stage failing.
+  if (outcome === 'fail' && isStaleChapterId(opts.error)) return;
   const key = noteKey(sourceId, stage);
   if (outcome === 'ok') {
     const last = okNoted.get(key);

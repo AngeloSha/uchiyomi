@@ -420,6 +420,9 @@ test('a line is joined the reader\'s way, and a code this build does not know le
   const moved = { n: 2, series: 1, since: ISO, tries: 0, capped: 0, cap: 5, title: 'Walk Tale', number: 7, status: 'moved', reason: 'no page urls' };
   assert.match(saidText([{ code: 'failures.detail', params: moved }], 'the English'),
     /; latest: "Walk Tale" ch 7 \(from a source the series no longer uses: no page urls\)$/, 'a chapter filed under the main source is not worded');
+  // And its `locked`, a chapter the site sells or keeps for paying readers first (bff lib/chapterLocked.ts).
+  assert.match(saidText([{ code: 'failures.detail', params: { ...moved, status: 'locked', reason: 'Chapter locked' } }], 'the English'),
+    /; latest: "Walk Tale" ch 7 \(locked by its site: Chapter locked\)$/, 'a locked chapter is not worded');
   assert.equal(saidText([{ code: 'sources.status', params: { status: 'rate_limited' } }]), 'Rate-limited');
   assert.equal(saidText(undefined, 'from an older server'), 'from an older server');
   // The joins, as the server's English writes them.

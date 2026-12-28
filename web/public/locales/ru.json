@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ru",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4970
+    "strings": 4975
   },
   "AniList manga URL or ID": "URL или ID манги на AniList",
   "Could not load the AniList link.": "Не удалось загрузить привязку к AniList.",
@@ -1723,6 +1723,10 @@
   "{n} chapters wait for a site that asked for a pause, and are tried again by themselves": "Глав, которые ждут сайт, попросивший паузу: {n}; они будут загружены повторно сами",
   "1 more waits for a site that asked for a pause": "ещё 1 ждёт сайт, который попросил паузу",
   "{n} more wait for a site that asked for a pause": "ещё ждут сайт, попросивший паузу: {n}",
+  "1 chapter is locked on its site, and is tried again by itself": "1 глава закрыта на своём сайте и будет загружена повторно сама",
+  "{n} chapters are locked on their site, and are tried again by themselves": "Глав, закрытых на своём сайте: {n}; они будут загружены повторно сами",
+  "1 more is locked on its site": "ещё 1 закрыта на своём сайте",
+  "{n} more are locked on their site": "ещё закрыты на своём сайте: {n}",
   "One entry per source, counting chapters still missing after an attempt and how often each has been tried. They clear themselves the moment the chapter lands. After {cap} failed tries the nightly sweep leaves a chapter alone until the nightly repair gives it another chance a week later; \"Retry now\" does that for this source at once, and \"Find missing chapters\" on the series still fetches it on purpose. A chapter saved with pages missing is listed on its series page and re-tried by the sweep, up to 10 a night.": "Одна запись на источник: сколько глав по-прежнему не загружено после попытки и сколько раз пробовали каждую. Записи исчезают сами, как только глава загрузится. После {cap}-й неудачной попытки ночной обход глав оставляет главу в покое, пока через неделю ночное восстановление не даст ей ещё один шанс; «Повторить сейчас» делает то же для этого источника сразу, а через «Найти недостающие главы» на странице серии её по-прежнему можно загрузить вручную. Глава, сохранённая с недостающими страницами, показывается на странице своей серии, и обход глав пробует загрузить её снова — до 10 за ночь.",
   "1 chapter in 1 series since {date}": "С {date}: 1 глава в 1 серии",
   "1 chapter in {m} series since {date}": "С {date}: 1 глава, серий — {m}",
@@ -3244,6 +3248,7 @@
   "Notice chapters": "Главы-объявления",
   "Sources often post notices for readers as a short chapter numbered after the latest one, like 100.5. For each type switched on, chapters numbered like 12.5 with 3 pages or fewer are hidden from the library, the reader, OPDS and Mihon; longer ones, and any whose pages are not counted yet, stay. A chapter a source already lists with 3 pages or fewer is not downloaded. Nothing is deleted: switching a type off shows them again. A series can override this in its Sources & translations sheet.": "Источники часто публикуют объявления для читателей в виде короткой главы с номером после последней, например 100.5. Если тип включён, главы с номерами вроде 12.5, в которых 3 страницы или меньше, скрываются из библиотеки, читалки, OPDS и Mihon; более длинные и ещё не подсчитанные остаются. Такую главу не скачивают, если по данным источника в ней так мало страниц. Ничего не удаляется: если выключить тип, они снова появятся. Серия может переопределить это в своей панели «Источники и переводы».",
   "from a source the series no longer uses": "из источника, который серия больше не использует",
+  "locked by its site": "закрыта сайтом",
   "Downloading slowly: the site asked for fewer requests": "Загрузка замедлена: сайт попросил меньше запросов",
   "Downloading slowly": "Загрузка замедлена",
   "the site asked for fewer requests": "сайт попросил меньше запросов",

@@ -241,6 +241,9 @@ const IRREGULAR_PAIRS: Record<string, string> = {
   'left out 1 folder or file it could not read': 'left out {n} folders or files it could not read',
   // v0.55.1, Health's chapters waiting for a site's pause (lib/said.ts failures.waiting): three words agree.
   '1 chapter waits for a site that asked for a pause, and is tried again by itself': '{n} chapters wait for a site that asked for a pause, and are tried again by themselves',
+  // Health's chapters a site keeps locked (lib/said.ts failures.locked, failures.alsoLocked), the same way.
+  '1 chapter is locked on its site, and is tried again by itself': '{n} chapters are locked on their site, and are tried again by themselves',
+  '1 more is locked on its site': '{n} more are locked on their site',
   // v0.72.0, Health's Disk space and Chapter files cards (lib/said.ts): two nouns, and a pronoun, agree with the count;
   // and the plural that names its series pairs with the one that does not, as "{n} chapters behind in 1 series" does.
   '1 disk or folder needs a look': '{n} disks or folders need a look',

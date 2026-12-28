@@ -5,6 +5,7 @@ import { MANGADEX_LANGS } from './lang';
 import { typeFromGenres, SERIES_TYPE_FROM } from './seriesTypeSignals';
 import { cleanGenres } from './genres';
 import { REFILE_FAILURES_SQL } from './chapterFailures';
+import { isChapterLocked } from './chapterLocked';
 import { ssoOnly } from './authMode';
 import { PRIVATE_LIBRARY_DDL } from './privateLibrarySchema';
 import { EXTERNAL_READER_DDL } from './externalReaderSchema';
@@ -2752,6 +2753,22 @@ const DATA_MIGRATIONS: { id: string; run: (c: PoolClient) => Promise<void> }[] =
       await c.query(`UPDATE lib_series s SET auto_update = false
         WHERE s.source = 'Uploads' AND s.auto_update AND s.source_id IS NULL AND s.source_series_id IS NULL
           AND NOT EXISTS (SELECT 1 FROM series_sources ss WHERE ss.series_id = s.id)`);
+    },
+  },
+  {
+    // Chapters a site keeps locked were filed as `error`; from now on they are `locked` (lib/chapterFailures.ts). The
+    // rows already there would say so only at their next try, up to a week away for one that is left alone. The same
+    // function reads them, so the two cannot disagree. Only `error`: a `moved` row's reason is another source's.
+    id: 'locked-chapters-have-their-own-status',
+    run: async (c) => {
+      const rows = (await c.query<{ series_id: string; number: number; reason: string | null }>(
+        `SELECT series_id, number, reason FROM chapter_failures WHERE status = 'error'`)).rows.filter((r) => isChapterLocked(r.reason));
+      if (!rows.length) return;
+      await c.query(
+        `UPDATE chapter_failures f SET status = 'locked'
+           FROM unnest($1::text[], $2::real[]) AS v(series_id, number)
+          WHERE f.series_id = v.series_id AND f.number = v.number AND f.status = 'error'`,
+        [rows.map((r) => r.series_id), rows.map((r) => r.number)]);
     },
   },
 ];

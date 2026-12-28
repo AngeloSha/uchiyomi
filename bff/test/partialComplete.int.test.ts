@@ -57,6 +57,9 @@ let asked: string[] = [];
 /** Page-list requests are source operations too; image requests alone cannot prove the blocklist stopped one. */
 let pageLists: string[] = [];
 let afterPageList: ((chapterId: string) => Promise<void>) | null = null;
+/** Chapter ids the engine no longer has: their page list answers as the engine does (sources/suwayomi/staleChapter.ts). */
+const goneIds = new Set<string>();
+const GONE = 'suwayomi: Exception while fetching data (/fetchChapterPages) : Collection is empty.\r\n\r\njava.util.NoSuchElementException: Collection is empty.\n\tat kotlin.collections.CollectionsKt___CollectionsKt.first(_Collections.kt:209)\n\tat suwayomi.tachidesk.manga.impl.chapter.ChapterForDownload.freshChapterEntry(ChapterForDownload.kt:209)';
 const pngs = new Map<number, Buffer>();
 const realFetch = globalThis.fetch;
 
@@ -82,6 +85,7 @@ const adapter = {
   async getPageUrls(ch: string) {
     pageLists.push(ch);
     await afterPageList?.(ch);
+    if (goneIds.has(ch)) throw new Error(GONE);
     return Array.from({ length: pageCount.get(ch) ?? 5 }, (_, i) => `https://example.invalid/${ch}/p${i}.png`);
   },
 };
@@ -132,6 +136,7 @@ beforeEach(async () => {
   asked = [];
   pageLists = [];
   afterPageList = null;
+  goneIds.clear();
   clearPace();
   if (DSN) await q('DELETE FROM source_health WHERE source_id = ANY($1)', [[SRC, ALT, ADULT_SRC]]).catch(() => {});
 });
@@ -468,6 +473,55 @@ test('a chapter improved by another copy that is still not whole is stamped with
   const after = (await q('SELECT source_id, source_chapter_id, missing_pages FROM lib_books WHERE id = $1', [b.id]))[0];
   assert.deepEqual([after.source_id, after.missing_pages], [ALT, [6]]);
   assert.equal(after.source_chapter_id, 'alt11', 'a chapter improved by another copy is stamped with that copy');
+});
+
+/** What the sweep's listing says of chapter `n`: its copies, each an id and a group. */
+const listed = async (n: number, copies: Array<[string, string | null]>) => {
+  await q('DELETE FROM series_listing WHERE series_id = $1 AND number = $2', [S, n]);
+  await q(`INSERT INTO series_listing (series_id, number, source_id, chosen, copies, status) VALUES ($1,$2,$3,$4::jsonb,$5::jsonb,'available')`,
+    [S, n, SRC, JSON.stringify({ sourceId: copies[0][0], number: n, source: SRC }), JSON.stringify(copies.map(([sourceId, scanlator]) => (
+      { sourceId, source: SRC, groups: scanlator ? [scanlator] : [], scanlator, lang: null, pages: null, publishedAt: null })))]);
+};
+const pagesStage = async () => (await q(`SELECT stages -> 'pages' AS p FROM source_health WHERE source_id = $1`, [SRC]))[0]?.p ?? null;
+
+test('a partial whose chapter the engine gave a new id is completed by that id', { skip }, async () => {
+  await partial(70, 'Team A');
+  goneIds.add('c70');
+  await listed(70, [['c70other', 'Team B'], ['c70new', 'Team A']]);
+  const out = await completePartial(await row(70), { alternates: async () => [] });
+  assert.equal(out, 'completed');
+  assert.deepEqual(pageLists, ['c70', 'c70new'], "the old id, then the same group's new one");
+  assert.deepEqual(asked, ['c70new/3'], 'only the hole is fetched');
+  assert.equal((await row(70)).missing_pages, null);
+});
+
+test('a hole left over is asked by the new id the next night', { skip }, async () => {
+  await partial(71);
+  goneIds.add('c71');
+  failing.add('c71new/3');
+  await listed(71, [['c71new', null]]);
+  const zip = new AdmZip(abs(71));
+  const m = JSON.parse(zip.readAsText('uchiyomi-partial.json'));
+  // Two holes on file, one of which the new id serves: the file is rewritten, and must name the id that works.
+  zip.updateFile('uchiyomi-partial.json', Buffer.from(JSON.stringify({ ...m, missing: [2, 3] })));
+  zip.writeZip(abs(71));
+  assert.equal(await completePartial(await row(71), { alternates: async () => [] }), 'improved');
+  assert.equal(JSON.parse(new AdmZip(abs(71)).readAsText('uchiyomi-partial.json')).chapterSourceId, 'c71new');
+});
+
+test('an id the engine dropped is not the source failing, and another group\'s copy never fills the hole', { skip }, async () => {
+  const { noteStage } = await import('../src/lib/sourceHealth');
+  await partial(72, 'Team A');
+  goneIds.add('c72');
+  await listed(72, [['c72other', 'Team B']]);
+  assert.equal(await completePartial(await row(72), { alternates: async () => [] }), 'unchanged');
+  assert.deepEqual(pageLists, ['c72'], "another group's pages are not this copy's");
+  assert.deepEqual((await row(72)).missing_pages, [4]);
+  await noteStage(SRC, 'pages', 'fail', { error: GONE });
+  assert.equal(await pagesStage(), null, 'a row the engine deleted was held against the source');
+  // PREMISE: an extension failing in the same words still is.
+  await noteStage(SRC, 'pages', 'fail', { error: GONE.replace(/suwayomi\.tachidesk\S+/, 'eu.kanade.tachiyomi.extension.en.site.Site.pageListParse(Site.kt:88)') });
+  assert.equal((await pagesStage())?.streak, 1);
 });
 
 test('a corrupt manifest keeps the missing-page marker for a later retry', { skip }, async () => {

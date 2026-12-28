@@ -951,15 +951,16 @@ async function chapterFailures(ctx: IgnoreCtx = noIgnores()): Promise<HealthChec
   const refusalCap = Math.max(CHAPTER_RETRY_CAP, REFUSAL_RETRY_CAP);
   const rows = await q<{
     source_id: string; chapters: number; series: number; since: string; last_at: string; attempts: number; capped: number;
-    latest_title: string; latest_number: number; latest_status: string; latest_reason: string | null; failing: string[]; limited: number;
+    latest_title: string; latest_number: number; latest_status: string; latest_reason: string | null; failing: string[] | null; limited: number; locked: number;
     blocked_until: string | null; disabled: boolean;
   }>(
     // `since` is the FIRST failure (first_at, v0.49.0; `at` is the latest attempt and a Retry now moves it
     // to now). COALESCE for rows from before the column, and rows a v0.48.4 rollback writes.
     // The source's own health row joins for the Retry caveats: a cooldown (and until when) or switched off.
     `SELECT f.source_id,
-            -- What an ignore of this source's row covers: a newly failing chapter is a new finding.
-            array_agg(f.series_id || ':' || f.number ORDER BY f.series_id, f.number) AS failing,
+            -- What an ignore of this source's row covers: a newly failing chapter is a new finding. A locked one is not
+            -- (below): a site that locks each new chapter would undo the ignore with every release.
+            array_agg(f.series_id || ':' || f.number ORDER BY f.series_id, f.number) FILTER (WHERE f.status <> 'locked') AS failing,
             count(*)::int AS chapters,
             count(DISTINCT f.series_id)::int AS series,
             min(COALESCE(f.first_at, f.at)) AS since,
@@ -977,6 +978,8 @@ async function chapterFailures(ctx: IgnoreCtx = noIgnores()): Promise<HealthChec
             count(*) FILTER (WHERE f.status = 'rate_limited'
                                 OR (f.status = 'moved' AND (h.status = 'rate_limited' OR h.blocked_until > now()
                                                             OR f.source_id = ANY($1::text[]))))::int AS limited,
+            -- Locked by the site (lib/chapterLocked.ts): paid, or early access. It waits too, for the site to open it.
+            count(*) FILTER (WHERE f.status = 'locked')::int AS locked,
             (array_agg(ls.title  ORDER BY f.at DESC))[1] AS latest_title,
             (array_agg(f.number  ORDER BY f.at DESC))[1] AS latest_number,
             (array_agg(f.status  ORDER BY f.at DESC))[1] AS latest_status,
@@ -999,7 +1002,9 @@ async function chapterFailures(ctx: IgnoreCtx = noIgnores()): Promise<HealthChec
     // the card amber; by dropping the `moved` clause above, "failures follow the series" in autofix.int.test.ts finds
     // the new main's row a finding; by dropping its `ANY($1)`, "a failed chapter moved onto a main that rests or
     // downloads slowly waits" in health.int.test.ts finds the slowed main's row a finding.
-    ...(r.limited > 0 && r.limited === r.chapters ? { info: true } : {}),
+    // So is one the site keeps locked: nothing here opens it. By counting `limited` alone, "chapters a site keeps
+    // locked are waiting, not failing" in health.int.test.ts finds the card amber.
+    ...(r.limited + r.locked === r.chapters ? { info: true } : {}),
     // One chip, and it is the repair's failures step for THIS source: it clears the attempt counts whatever
     // their age and re-checks up to ten of the source's series. The nightly does the same thing on its own
     // for rows that have sat at the cap for a week -- this is "the site is back up, try now".
@@ -1029,16 +1034,19 @@ async function chapterFailures(ctx: IgnoreCtx = noIgnores()): Promise<HealthChec
   const live = rows.filter((_, i) => !all[i].info);
   const items = [...all].sort((a, b) => Number(!!a.info) - Number(!!b.info)).slice(0, 20);
   const total = live.reduce((n, r) => n + r.chapters, 0);
-  // Waiting, and not ignored: an ignored row is said as ignored.
-  const waiting = rows.filter((r, i) => all[i].info && !all[i].ignored).reduce((n, r) => n + r.chapters, 0);
+  // Waiting, and not ignored: an ignored row is said as ignored. For a pause to end, or for the site to open them.
+  const quiet = rows.filter((_, i) => all[i].info && !all[i].ignored);
+  const waiting = quiet.reduce((n, r) => n + r.limited, 0);
+  const locked = quiet.reduce((n, r) => n + r.locked, 0);
   return {
     id: 'chapter-failures',
     title: 'Chapters that would not download',
     status: verdict(all),
     ...summaryOf([
       live.length ? say('failures.live', { n: total, m: live.length })
-        : waiting ? say('failures.waiting', { n: waiting }) : say('failures.none'),
+        : waiting ? say('failures.waiting', { n: waiting }) : locked ? say('failures.locked', { n: locked }) : say('failures.none'),
       live.length > 0 && waiting > 0 && say('failures.alsoWaiting', { n: waiting }),
+      (live.length > 0 || waiting > 0) && locked > 0 && say('failures.alsoLocked', { n: locked }),
       ignoredPart(ignored),
     ]),
     // The note's last sentence is not about a failure row: a chapter saved short is on disk and readable, so it is

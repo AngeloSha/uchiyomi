@@ -2,7 +2,7 @@
   "_meta": {
     "language": "es",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4970
+    "strings": 4975
   },
   "AniList manga URL or ID": "URL o ID del manga en AniList",
   "Could not load the AniList link.": "No se pudo cargar el enlace de AniList.",
@@ -1723,6 +1723,10 @@
   "{n} chapters wait for a site that asked for a pause, and are tried again by themselves": "{n} capítulos esperan a un sitio que pidió una pausa, y se vuelven a intentar solos",
   "1 more waits for a site that asked for a pause": "1 más espera a un sitio que pidió una pausa",
   "{n} more wait for a site that asked for a pause": "{n} más esperan a un sitio que pidió una pausa",
+  "1 chapter is locked on its site, and is tried again by itself": "1 capítulo está bloqueado en su sitio, y se vuelve a intentar solo",
+  "{n} chapters are locked on their site, and are tried again by themselves": "{n} capítulos están bloqueados en su sitio, y se vuelven a intentar solos",
+  "1 more is locked on its site": "1 más está bloqueado en su sitio",
+  "{n} more are locked on their site": "{n} más están bloqueados en su sitio",
   "One entry per source, counting chapters still missing after an attempt and how often each has been tried. They clear themselves the moment the chapter lands. After {cap} failed tries the nightly sweep leaves a chapter alone until the nightly repair gives it another chance a week later; \"Retry now\" does that for this source at once, and \"Find missing chapters\" on the series still fetches it on purpose. A chapter saved with pages missing is listed on its series page and re-tried by the sweep, up to 10 a night.": "Una entrada por fuente, que cuenta los capítulos que siguen faltando tras un intento y cuántas veces se ha intentado cada uno. Desaparecen solas en cuanto llega el capítulo. Tras {cap} intentos fallidos, el barrido nocturno deja de intentar un capítulo hasta que la reparación nocturna le da otra oportunidad una semana después; «Reintentar ahora» hace eso al momento para esta fuente, y «Buscar capítulos que faltan» en la serie aún lo descarga si se lo pides. Un capítulo guardado con páginas faltantes aparece en la página de su serie y el barrido lo reintenta, hasta 10 por noche.",
   "1 chapter in 1 series since {date}": "1 capítulo en 1 serie desde el {date}",
   "1 chapter in {m} series since {date}": "1 capítulo en {m} series desde el {date}",
@@ -3244,6 +3248,7 @@
   "Notice chapters": "Capítulos de aviso",
   "Sources often post notices for readers as a short chapter numbered after the latest one, like 100.5. For each type switched on, chapters numbered like 12.5 with 3 pages or fewer are hidden from the library, the reader, OPDS and Mihon; longer ones, and any whose pages are not counted yet, stay. A chapter a source already lists with 3 pages or fewer is not downloaded. Nothing is deleted: switching a type off shows them again. A series can override this in its Sources & translations sheet.": "Las fuentes suelen publicar avisos para los lectores como un capítulo corto numerado después del último, como 100.5. Para cada tipo activado, los capítulos numerados como 12.5 con 3 páginas o menos se ocultan de la biblioteca, el lector, OPDS y Mihon; los más largos, y aquellos cuyas páginas aún no se han contado, siguen visibles. No se descarga ninguno que la fuente ya liste con tan pocas páginas. No se elimina nada: al desactivar un tipo vuelven a mostrarse. Una serie puede anular esto en su hoja Fuentes y traducciones.",
   "from a source the series no longer uses": "de una fuente que la serie ya no usa",
+  "locked by its site": "bloqueado por su sitio",
   "Downloading slowly: the site asked for fewer requests": "Descargando despacio: el sitio pidió recibir menos peticiones",
   "Downloading slowly": "Descargando despacio",
   "the site asked for fewer requests": "el sitio pidió recibir menos peticiones",

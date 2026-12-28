@@ -32,6 +32,8 @@ const SRC = 'blame-src';
 /** A source whose chapters' page lists answer 429 (v0.79.0). */
 const SRC_PL = 'blame-pagelist';
 let pageListAsks = 0;
+/** A source that keeps its chapters locked, and answers so for their page lists (lib/chapterLocked.ts). */
+const SRC_LOCK = 'blame-locked';
 const PIXEL = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(400, 7)]);
 let q: any, downloadChapter: any;
 
@@ -85,16 +87,24 @@ before(async () => {
     // The chapter's page list itself refused, the way an engine relays a site's 429 (no image was ever asked for).
     getPageUrls: async () => { pageListAsks++; throw new Error('suwayomi: HTTP error 429 Too Many Requests'); },
   } as any);
+  registerAdapter({
+    id: SRC_LOCK, name: 'Blame Locked',
+    search: async () => [], getSeries: async () => null, listChapters: async () => [],
+    getPageUrls: async (id: string) => {
+      throw new Error(id === 'broken' ? 'suwayomi: HTTP error 500'
+        : 'suwayomi: Exception while fetching data (/fetchChapterPages) : Chapter locked java.io.IOException: Chapter locked');
+    },
+  } as any);
 });
 
-beforeEach(async () => { if (DSN) await q('DELETE FROM source_health WHERE source_id = ANY($1)', [[SRC, SRC_PL]]); });
+beforeEach(async () => { if (DSN) await q('DELETE FROM source_health WHERE source_id = ANY($1)', [[SRC, SRC_PL, SRC_LOCK]]); });
 
 after(async () => {
   if (ROOT) rmSync(ROOT, { recursive: true, force: true });
   if (!DSN) return;
-  await q('DELETE FROM source_health WHERE source_id = ANY($1)', [[SRC, SRC_PL]]).catch(() => {});
-  await q(`DELETE FROM chapter_failures WHERE series_id = 's_blame_pl'`).catch(() => {});
-  await q(`DELETE FROM lib_series WHERE id = 's_blame_pl'`).catch(() => {});
+  await q('DELETE FROM source_health WHERE source_id = ANY($1)', [[SRC, SRC_PL, SRC_LOCK]]).catch(() => {});
+  await q(`DELETE FROM chapter_failures WHERE series_id IN ('s_blame_pl', 's_blame_lock')`).catch(() => {});
+  await q(`DELETE FROM lib_series WHERE id IN ('s_blame_pl', 's_blame_lock')`).catch(() => {});
 });
 
 test('THE COOLDOWN: one page lost in a hundred leaves the source alone', { skip }, async () => {
@@ -216,6 +226,31 @@ test('a page list refused with 429 is a refusal: rate-limited, and filed as one'
   await noteChapterFailure({ seriesId: 's_blame_pl', number: 1, sourceId: SRC_PL, title: 'Blame PL', err });
   const row = (await q(`SELECT status FROM chapter_failures WHERE series_id = 's_blame_pl' AND number = 1`))[0];
   assert.equal(row?.status, 'rate_limited', 'the ledger files it as a refusal: twelve tries, not three');
+});
+
+/**
+ * A chapter the site sells or keeps for paying readers first: the source is fine. It was filed as `error`, and three in
+ * a row were three failures at the pages stage, a finding on Source health and a Replace target for Fix everything.
+ * Reintroduce by dropping isChapterLocked from noteStage (lib/sourceHealth.ts) or statusOf (lib/chapterFailures.ts).
+ */
+test('a locked chapter is filed as locked, and says nothing against its source', { skip }, async () => {
+  const { noteChapterFailure } = await import('../src/lib/chapterFailures');
+  const pages = async () => (await q(`SELECT stages -> 'pages' AS pages FROM source_health WHERE source_id = $1`, [SRC_LOCK]))[0]?.pages ?? null;
+  await q(`INSERT INTO lib_series (id, source, title, folder) VALUES ('s_blame_lock', 'test', 'Blame Lock', 's_blame_lock') ON CONFLICT (id) DO NOTHING`);
+  const ask = async (sourceId: string, number: number) => {
+    const err = await downloadChapter({ sourceId: SRC_LOCK, seriesFolder: 'B/LK', chapter: { sourceId, number } })
+      .then(() => assert.fail('no pages must not land a chapter'), (e: unknown) => e);
+    await noteChapterFailure({ seriesId: 's_blame_lock', number, sourceId: SRC_LOCK, title: 'Blame Lock', err });
+  };
+  for (const n of [1, 2, 3]) await ask(`locked${n}`, n);
+  // A real failure after them: its note is the only one there, so the three before it wrote none (not merely not yet).
+  await ask('broken', 4);
+  let seen: any = null;
+  for (let i = 0; i < 40 && !seen; i++) { seen = await pages(); if (!seen) await new Promise((go) => setTimeout(go, 50)); }
+  assert.match(String(seen?.error), /HTTP error 500/, 'PREMISE: a chapter failing another way is still noted');
+  assert.equal(seen?.streak, 1, 'the locked chapters counted as failures of the source');
+  assert.deepEqual((await q(`SELECT number::int AS n, status FROM chapter_failures WHERE series_id = 's_blame_lock' ORDER BY number`)).map((r: any) => [r.n, r.status]),
+    [[1, 'locked'], [2, 'locked'], [3, 'locked'], [4, 'error']]);
 });
 
 test('a refused chapter names the refusal it was blamed for', { skip }, async () => {
