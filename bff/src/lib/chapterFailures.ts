@@ -12,6 +12,7 @@
 import { q } from './db';
 import type { PageFailure } from './downloader';
 import { hiddenNumbersActive } from './noticeChapters';
+import { isChapterLocked } from './chapterLocked';
 
 export interface ChapterFailure {
   seriesId: string;
@@ -41,9 +42,12 @@ export const reasonOf = (e: any): string => {
 /**
  * What the ledger records as the status. A refusal keeps the source status the downloader attached; a
  * chapter that merely came up short is 'incomplete' whoever was blamed for it, because "how many pages" is
- * the question a person asks next and the reason column carries the ratio.
+ * the question a person asks next and the reason column carries the ratio. A chapter its site keeps locked is
+ * 'locked' (lib/chapterLocked.ts), which Health says as waiting: it is tried like any other failure, and nothing here
+ * can open it. Reintroduce by dropping it: "a locked chapter is filed as locked" in downloadBlame.int.test.ts reads error.
  */
-const statusOf = (e: any): string => e?.blockStatus ?? (e?.pages !== undefined ? 'incomplete' : 'error');
+const statusOf = (e: any): string =>
+  e?.blockStatus ?? (e?.pages !== undefined ? 'incomplete' : isChapterLocked(e?.message) ? 'locked' : 'error');
 
 /**
  * Failures follow the series (v0.55.3): a row filed under a source the series no longer uses -- neither its main source

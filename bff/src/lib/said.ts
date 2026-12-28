@@ -199,6 +199,13 @@ const EN = {
   'failures.alsoWaiting': ({ n }: { n: number }) => (n === 1
     ? '1 more waits for a site that asked for a pause'
     : `${n} more wait for a site that asked for a pause`),
+  // A source whose every failing chapter its site keeps locked: paid, or early access (lib/chapterLocked.ts).
+  'failures.locked': ({ n }: { n: number }) => (n === 1
+    ? '1 chapter is locked on its site, and is tried again by itself'
+    : `${n} chapters are locked on their site, and are tried again by themselves`),
+  'failures.alsoLocked': ({ n }: { n: number }) => (n === 1
+    ? '1 more is locked on its site'
+    : `${n} more are locked on their site`),
   'failures.note': ({ cap }: { cap: number }) =>
     'One entry per source, counting chapters still missing after an attempt and how often each has been tried. ' +
     `They clear themselves the moment the chapter lands. After ${cap} failed tries the nightly sweep leaves a chapter alone ` +
@@ -209,7 +216,8 @@ const EN = {
   'failures.noteRefusals': ({ cap }: { cap: number }) =>
     `While "Finish downloads on their own" is on, a chapter a site refused (a rate limit or a block) is tried up to ${cap} times.`,
   // `status` is the ledger's (lib/chapterFailures.ts): incomplete, error, or the source's own status -- or, since v0.55.3,
-  // moved (filed under the main source from one the series no longer uses); `reason` the downloader's own words.
+  // moved (filed under the main source from one the series no longer uses), or locked (by its site: paid, early access);
+  // `reason` the downloader's own words.
   'failures.detail': ({ n, series, since, tries, capped, cap, title, number, status, reason }: {
     n: number; series: number; since: string; tries: number; capped: number; cap: number;
     title: string; number: number; status: string; reason: string | null;

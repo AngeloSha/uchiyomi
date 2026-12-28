@@ -2,7 +2,7 @@
   "_meta": {
     "language": "pt-BR",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4970
+    "strings": 4975
   },
   "AniList manga URL or ID": "URL ou ID do mangá no AniList",
   "Could not load the AniList link.": "Não foi possível carregar o vínculo do AniList.",
@@ -1723,6 +1723,10 @@
   "{n} chapters wait for a site that asked for a pause, and are tried again by themselves": "{n} capítulos esperam por um site que pediu uma pausa e serão tentados de novo sozinhos",
   "1 more waits for a site that asked for a pause": "mais 1 espera por um site que pediu uma pausa",
   "{n} more wait for a site that asked for a pause": "mais {n} esperam por um site que pediu uma pausa",
+  "1 chapter is locked on its site, and is tried again by itself": "1 capítulo está bloqueado no site e será tentado de novo sozinho",
+  "{n} chapters are locked on their site, and are tried again by themselves": "{n} capítulos estão bloqueados no site e serão tentados de novo sozinhos",
+  "1 more is locked on its site": "mais 1 está bloqueado no site",
+  "{n} more are locked on their site": "mais {n} estão bloqueados no site",
   "One entry per source, counting chapters still missing after an attempt and how often each has been tried. They clear themselves the moment the chapter lands. After {cap} failed tries the nightly sweep leaves a chapter alone until the nightly repair gives it another chance a week later; \"Retry now\" does that for this source at once, and \"Find missing chapters\" on the series still fetches it on purpose. A chapter saved with pages missing is listed on its series page and re-tried by the sweep, up to 10 a night.": "Uma entrada por fonte, contando os capítulos que ainda faltam depois de uma tentativa e quantas vezes cada um foi tentado. As entradas somem sozinhas assim que o capítulo chega. Depois de {cap} tentativas com falha, a varredura noturna deixa o capítulo de lado até o reparo noturno lhe dar outra chance uma semana depois; “Tentar de novo agora” faz isso na hora para esta fonte, e “Encontrar capítulos que faltam” na série ainda o busca de propósito. Um capítulo salvo com páginas faltando aparece na página da série e é tentado de novo pela varredura, até 10 por noite.",
   "1 chapter in 1 series since {date}": "1 capítulo em 1 série desde {date}",
   "1 chapter in {m} series since {date}": "1 capítulo em {m} séries desde {date}",
@@ -3244,6 +3248,7 @@
   "Notice chapters": "Capítulos de aviso",
   "Sources often post notices for readers as a short chapter numbered after the latest one, like 100.5. For each type switched on, chapters numbered like 12.5 with 3 pages or fewer are hidden from the library, the reader, OPDS and Mihon; longer ones, and any whose pages are not counted yet, stay. A chapter a source already lists with 3 pages or fewer is not downloaded. Nothing is deleted: switching a type off shows them again. A series can override this in its Sources & translations sheet.": "As fontes costumam publicar avisos aos leitores como um capítulo curto numerado depois do mais recente, como 100.5. Para cada tipo ligado, capítulos numerados como 12.5 com 3 páginas ou menos são ocultados da biblioteca, do leitor, do OPDS e do Mihon; os mais longos, e os que ainda não tiveram as páginas contadas, continuam visíveis. Se a fonte já informa que um capítulo é tão curto, ele não é baixado. Nada é excluído: desligar um tipo mostra-os de novo. Uma série pode substituir isso na sua folha Fontes e traduções.",
   "from a source the series no longer uses": "de uma fonte que a série não usa mais",
+  "locked by its site": "bloqueado pelo site",
   "Downloading slowly: the site asked for fewer requests": "Baixando devagar: o site pediu menos requisições",
   "Downloading slowly": "Baixando devagar",
   "the site asked for fewer requests": "o site pediu menos requisições",

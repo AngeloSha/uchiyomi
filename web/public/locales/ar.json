@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ar",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4970
+    "strings": 4975
   },
   "AniList manga URL or ID": "رابط مانغا AniList أو معرّفها",
   "Could not load the AniList link.": "تعذّر تحميل رابط AniList.",
@@ -1723,6 +1723,10 @@
   "{n} chapters wait for a site that asked for a pause, and are tried again by themselves": "فصول تنتظر موقعًا طلب مهلة: {n}، وستُعاد محاولتها تلقائيًا",
   "1 more waits for a site that asked for a pause": "وفصل آخر ينتظر موقعًا طلب مهلة",
   "{n} more wait for a site that asked for a pause": "وفصول أخرى تنتظر موقعًا طلب مهلة: {n}",
+  "1 chapter is locked on its site, and is tried again by itself": "فصل واحد مقفل على موقعه، وستُعاد محاولته تلقائيًا",
+  "{n} chapters are locked on their site, and are tried again by themselves": "فصول مقفلة على موقعها: {n}، وستُعاد محاولتها تلقائيًا",
+  "1 more is locked on its site": "وفصل آخر مقفل على موقعه",
+  "{n} more are locked on their site": "وفصول أخرى مقفلة على موقعها: {n}",
   "One entry per source, counting chapters still missing after an attempt and how often each has been tried. They clear themselves the moment the chapter lands. After {cap} failed tries the nightly sweep leaves a chapter alone until the nightly repair gives it another chance a week later; \"Retry now\" does that for this source at once, and \"Find missing chapters\" on the series still fetches it on purpose. A chapter saved with pages missing is listed on its series page and re-tried by the sweep, up to 10 a night.": "صفّ واحد لكل مصدر، يُحصي الفصول التي ما زالت ناقصة بعد محاولة تنزيلها وعدد مرات محاولة كلٍّ منها. ويخرج الفصل منه من تلقاء نفسه لحظة وصوله. بعد {cap} من المحاولات الفاشلة تكفّ جولة فحص الفصول الليلية عن الفصل حتى يمنحه الإصلاح الليلي فرصة أخرى بعد أسبوع؛ و«أعد المحاولة الآن» تفعل ذلك لهذا المصدر فورًا، أما «البحث عن الفصول الناقصة» في السلسلة فيظل يجلبه عند طلبه صراحةً. والفصل المحفوظ بصفحات مفقودة يُدرج في صفحة سلسلته وتعيد الجولة محاولة تنزيله، بحدٍّ أقصى 10 فصول كل ليلة.",
   "1 chapter in 1 series since {date}": "فصل واحد في سلسلة واحدة منذ {date}",
   "1 chapter in {m} series since {date}": "فصل واحد في {m} من السلاسل منذ {date}",
@@ -3244,6 +3248,7 @@
   "Notice chapters": "فصول التنويهات",
   "Sources often post notices for readers as a short chapter numbered after the latest one, like 100.5. For each type switched on, chapters numbered like 12.5 with 3 pages or fewer are hidden from the library, the reader, OPDS and Mihon; longer ones, and any whose pages are not counted yet, stay. A chapter a source already lists with 3 pages or fewer is not downloaded. Nothing is deleted: switching a type off shows them again. A series can override this in its Sources & translations sheet.": "كثيرًا ما تنشر المصادر تنويهات للقرّاء كفصل قصير مرقّم بعد أحدث فصل، مثل 100.5. لكل نوع مفعّل، تُخفى من المكتبة والقارئ وOPDS وMihon الفصولُ المرقّمة مثل 12.5 التي فيها 3 صفحات أو أقل؛ أما الأطول منها، وما لم تُعَدّ صفحاته بعد، فتبقى. ولا يُنزَّل فصل يذكر المصدر أنه بهذا القصر. لا يُحذف شيء: إيقاف النوع يُظهرها من جديد. يمكن لسلسلة أن تتجاوز هذا من لوحة المصادر والترجمات الخاصة بها.",
   "from a source the series no longer uses": "من مصدر لم تعد السلسلة تستخدمه",
+  "locked by its site": "مقفل من موقعه",
   "Downloading slowly: the site asked for fewer requests": "تنزيل بطيء: طلب الموقع تقليل الطلبات",
   "Downloading slowly": "تنزيل بطيء",
   "the site asked for fewer requests": "طلب الموقع تقليل الطلبات",

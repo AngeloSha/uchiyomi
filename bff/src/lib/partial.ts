@@ -28,6 +28,9 @@ import {
   type DownloadInput, type DownloadPreflight,
 } from './downloader';
 import { healFinished } from './downloadActivity';
+import { normGroup } from './releases';
+import { isStaleChapterId } from './sources/suwayomi/staleChapter';
+import type { ListingCopy } from './seriesListing';
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const AdmZip = require('adm-zip');
 // Existing chapter archives are untrusted source bytes. Keep adm-zip on its write-only path (the security
@@ -171,6 +174,22 @@ export async function restampBook(bookId: string, abs: string, missing0: number[
   await q('DELETE FROM page_hashes WHERE book_id = $1', [bookId]);
 }
 
+/**
+ * The id this very copy goes by now, when the engine no longer has the one the file was written from
+ * (lib/sources/suwayomi/staleChapter.ts): the listing's copy of the number on the same source, by the same group. The
+ * sweep has just listed the series, so the row is as fresh as it gets and the site is asked nothing more.
+ * Null unless exactly one copy fits: a hole is filled by index, and another group's page 80 is not this one's. The page
+ * count is still checked by the caller, as it is for the old id.
+ */
+async function currentChapterId(seriesId: string, copy: SourceChapter): Promise<string | null> {
+  const row = await one<{ copies: ListingCopy[] | null }>(
+    'SELECT copies FROM series_listing WHERE series_id = $1 AND number = $2::real', [seriesId, copy.number]).catch(() => null);
+  const group = normGroup(copy.scanlator ?? '');
+  const same = (row?.copies ?? []).filter((c) =>
+    c.source === copy.source && c.sourceId !== copy.sourceId && normGroup(c.scanlator ?? '') === group);
+  return same.length === 1 ? same[0].sourceId : null;
+}
+
 type Completion = 'completed' | 'improved' | 'unchanged' | 'gone';
 
 /**
@@ -255,7 +274,7 @@ export async function completePartial(
   // dirnameRel, not dirname: book.file is the stored `/` form (lib/relPath.ts), and this folder is handed
   // back to the downloader, whose chapterFileRel must land on the same row.
   const seriesFolder = dirnameRel(book.file);
-  const chapter: SourceChapter = {
+  let chapter: SourceChapter = {
     sourceId: manifest.chapterSourceId,
     number: book.number,
     source: manifest.source,
@@ -275,9 +294,24 @@ export async function completePartial(
     let urls: string[] | null = null;
     if (!(await admitted())) return result;
     if (!(await automaticallyAllowed(chapter))) break sameCopy;
-    try {
+    const pageList = async () => {
       await assertDownloadPreflight(preflightFor(chapter, src.id));
-      urls = await src.getPageUrls(manifest.chapterSourceId);
+      return src.getPageUrls(chapter.sourceId);
+    };
+    try {
+      try {
+        urls = await pageList();
+      } catch (e) {
+        // The engine gave the chapter a new id since the file was written. Asked by the old one it could only fail, every
+        // night, with the holes never filled. Reintroduce by rethrowing at once: "a partial whose chapter the engine
+        // gave a new id" in partialComplete.int.test.ts keeps its hole.
+        const id = isStaleChapterId((e as Error)?.message) ? await currentChapterId(book.series_id, chapter) : null;
+        if (!id) throw e;
+        console.log(`${label}: ${src.id} lists it under a new id now (${chapter.sourceId} → ${id})`);
+        chapter = { ...chapter, sourceId: id };
+        manifest = { ...manifest, chapterSourceId: id };
+        urls = await pageList();
+      }
     } catch (e) {
       if (e instanceof DownloadPreflightError) {
         if (e.reason === 'paused') return result;
@@ -295,7 +329,7 @@ export async function completePartial(
       try {
         got = await underGate(src.id, async () => {
           await assertDownloadPreflight(preflightFor(chapter, src.id));
-          return fetchPages(src, urls!, missing, { chapterSourceId: manifest.chapterSourceId, retry: false });
+          return fetchPages(src, urls!, missing, { chapterSourceId: chapter.sourceId, retry: false });
         });
       } catch (e) {
         if (!(e instanceof DownloadPreflightError)) throw e;

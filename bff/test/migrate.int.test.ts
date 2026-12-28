@@ -766,6 +766,32 @@ test("migrate: v0.55.3's data migration files a failed chapter under its series'
   }
 });
 
+test('migrate: chapters already filed as failed because their site keeps them locked are filed as locked', { skip }, async () => {
+  const ID = 't-locked';
+  const SEED: Array<[number, string, string]> = [
+    [1, 'error', 'suwayomi: Exception while fetching data (/fetchChapterPages) : Chapter locked java.io.IOException: Chapter locked at eu.kanade'],
+    [175.09, 'error', 'Chapter locked'],
+    [3, 'error', 'no page urls'],
+    // Another source's words: this one has not been tried where the row is filed now.
+    [4, 'moved', 'Chapter locked'],
+  ];
+  try {
+    await q(`INSERT INTO lib_series (id, source, title, folder) VALUES ($1, 'test', 'T', $1)`, [ID]);
+    for (const [n, status, reason] of SEED) {
+      await q(`INSERT INTO chapter_failures (series_id, number, source_id, status, reason, attempts) VALUES ($1, $2, 't-lock-src', $3, $4, 3)`, [ID, n, status, reason]);
+    }
+    // Reintroduce by leaving the step out of DATA_MIGRATIONS: the first two stay `error`.
+    await q(`DELETE FROM schema_migrations WHERE id = 'locked-chapters-have-their-own-status'`);
+    await migrate();
+    const rows = await q<{ status: string; attempts: number }>(
+      `SELECT status, attempts FROM chapter_failures WHERE series_id = $1 ORDER BY number`, [ID]);
+    // In number order: 1, 3, 4, 175.09. Their tries stay: this words them, it does not send them out again.
+    assert.deepEqual(rows.map((r) => [r.status, r.attempts]), [['locked', 3], ['error', 3], ['moved', 3], ['locked', 3]]);
+  } finally {
+    await q(`DELETE FROM lib_series WHERE id = $1`, [ID]);
+  }
+});
+
 test("migrate: v0.55.5's data migration takes a site's genre menu out of a series' genres and its override, and types what is left", { skip }, async () => {
   // The owner's library (2026-10-06): twelve series held Natomanga's whole 59-genre menu after their own genres, read
   // twice -- "Fantasy, Action, ..., Fantasy, Action, ..., All, Completed, Ongoing, Action, Adaptation, Adult, ...".

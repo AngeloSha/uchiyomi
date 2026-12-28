@@ -136,11 +136,13 @@ const withStatus = (p: P, say: (status: string) => string): string | null => {
 /**
  * What the chapter-failure ledger records (bff lib/chapterFailures.ts statusOf): its own two, or a source status; since
  * v0.55.3 also `moved`, a chapter filed under the series' main source from one it no longer uses (refileFailures), not
- * tried there yet -- the reason beside it is why it failed where it was.
+ * tried there yet -- the reason beside it is why it failed where it was -- and `locked`, one its site sells or keeps
+ * for paying readers first.
  */
 const failureStatus = (s: unknown): string | null =>
   s === 'incomplete' ? tr('pages missing') : s === 'error' ? tr('failed')
-    : s === 'moved' ? tr('from a source the series no longer uses') : statusText(s);
+    : s === 'moved' ? tr('from a source the series no longer uses')
+      : s === 'locked' ? tr('locked by its site') : statusText(s);
 
 /** "A, B and 3 more": the names a sentence lists, and how many it left out. */
 const namesText = (p: P): string => {
@@ -338,6 +340,12 @@ const WORDS: Record<string, (p: P) => string | null> = {
   'failures.alsoWaiting': (p) => (num(p, 'n') === 1
     ? tr('1 more waits for a site that asked for a pause')
     : tr('{n} more wait for a site that asked for a pause', { n: num(p, 'n') })),
+  'failures.locked': (p) => (num(p, 'n') === 1
+    ? tr('1 chapter is locked on its site, and is tried again by itself')
+    : tr('{n} chapters are locked on their site, and are tried again by themselves', { n: num(p, 'n') })),
+  'failures.alsoLocked': (p) => (num(p, 'n') === 1
+    ? tr('1 more is locked on its site')
+    : tr('{n} more are locked on their site', { n: num(p, 'n') })),
   'failures.note': (p) => tr('One entry per source, counting chapters still missing after an attempt and how often each has been tried. They clear themselves the moment the chapter lands. After {cap} failed tries the nightly sweep leaves a chapter alone until the nightly repair gives it another chance a week later; "Retry now" does that for this source at once, and "Find missing chapters" on the series still fetches it on purpose. A chapter saved with pages missing is listed on its series page and re-tried by the sweep, up to 10 a night.', { cap: num(p, 'cap') }),
   'failures.noteRefusals': (p) => tr('While "Finish downloads on their own" is on, a chapter a site refused (a rate limit or a block) is tried up to {cap} times.', { cap: num(p, 'cap') }),
   'failures.detail': (p) => {

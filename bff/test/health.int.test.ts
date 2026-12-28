@@ -1435,6 +1435,68 @@ test('chapters refused only for room are waiting, not failing', { skip: DSN ? fa
 });
 
 /**
+ * A chapter its site sells, or keeps for paying readers first, is not one an admin can fix (lib/chapterLocked.ts): the
+ * owner's card stayed amber for four of them for weeks. Greyed and said, like the ones waiting for a pause; and a row
+ * ignored for a real failure stays ignored when the site locks its next chapter.
+ *
+ * Reintroduce by leaving `locked` out of the row's info: the card is amber. By dropping the FILTER on `failing`: the
+ * last assertion finds the ignored row back.
+ */
+test('chapters a site keeps locked are waiting, not failing', { skip: DSN ? false : 'set TEST_DATABASE_URL to run' }, async () => {
+  const { migrate } = await import('../src/lib/migrate');
+  const { q } = await import('../src/lib/db');
+  const { runHealthChecks, findingOf } = await import('../src/lib/health') as any;
+  const { ignoreFinding } = await import('../src/lib/healthIgnore');
+  await migrate();
+  const S = 's_health_locked';
+  const SRC = 'health-locked-src';
+  const clean = async () => {
+    await q('DELETE FROM health_ignored WHERE item_key = $1', [`source:${SRC}`]);
+    await q('DELETE FROM chapter_failures WHERE series_id = $1', [S]);
+    await q('DELETE FROM lib_series WHERE id = $1', [S]);
+  };
+  await clean();
+  await q(`INSERT INTO lib_series (id, source, title, folder) VALUES ($1,'test','Locked Fixture',$1)`, [S]);
+  const fail = (number: number, status: string, reason: string) =>
+    q(`INSERT INTO chapter_failures (series_id, number, source_id, status, reason, attempts, at, first_at) VALUES ($1,$2,$3,$4,$5,3,now(),now())`,
+      [S, number, SRC, status, reason]);
+  const card = async () => {
+    const c = (await runHealthChecks()).checks.find((x: any) => x.id === 'chapter-failures');
+    const row = c.items.find((i: any) => i.sourceId === SRC);
+    // An ignored row's detail ends with when it was ignored, which its codes leave to the page.
+    if (!row?.ignored) await assertSaid([c]);
+    return { c, row };
+  };
+  try {
+    await fail(1, 'locked', 'Chapter locked');
+    await fail(2, 'locked', 'Chapter locked');
+    const a = await card();
+    assert.equal(a.row?.info, true, 'a source whose failing chapters are all locked is a statement, not a finding');
+    assert.equal(a.c.status, 'ok', 'locked chapters do not turn the card amber');
+    assert.match(a.c.summary, /^2 chapters are locked on their site, and are tried again by themselves$/);
+
+    // Beside one refused for room, both are said, each with its own count.
+    await fail(3, 'rate_limited', 'HTTP 429');
+    const b = await card();
+    assert.equal(b.c.status, 'ok');
+    assert.match(b.c.summary, /1 chapter waits for a site that asked for a pause.*2 more are locked on their site/);
+
+    // One failing any other way is a finding again; ignored, the chapter the site locks next does not bring it back.
+    await fail(4, 'error', 'HTTP 500');
+    const c = await card();
+    assert.notEqual(c.row?.info, true, 'one real failure keeps it a finding');
+    assert.equal(c.c.status, 'warn');
+    await ignoreFinding('chapter-failures', `source:${SRC}`, await findingOf('chapter-failures', `source:${SRC}`), null);
+    await fail(5, 'locked', 'Chapter locked');
+    assert.ok((await card()).row?.ignored, 'a newly locked chapter undid the ignore');
+    await fail(6, 'error', 'HTTP 500');
+    assert.ok(!(await card()).row?.ignored, 'a newly broken one is still news');
+  } finally {
+    await clean();
+  }
+});
+
+/**
  * v0.49.0: "failing since" is the FIRST failure (first_at), not the latest attempt, and a source that cannot
  * be asked right now says so on its Retry now before anyone presses it.
  *

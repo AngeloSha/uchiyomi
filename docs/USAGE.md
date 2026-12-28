@@ -1219,7 +1219,9 @@ If at least four pages in five arrived after an ordinary page failure, the chapt
 placeholder at every missing position rather than thrown away. Its row says how many pages are missing. The
 reader never hides a missing placeholder — even when that position was also marked as a repeated page — and
 labels it *Page {n} could not be fetched* and *It will be retried automatically.* The nightly update pass tries only those missing indices and
-heals at most ten partial chapters at a time; once every real page lands, the badge and captions disappear.
+heals at most ten partial chapters at a time; once every real page lands, the badge and captions disappear. A site that
+changes its chapters' addresses gives them new ids in the extension engine: the pass then asks for the same group's copy
+by its new id, and an id the engine no longer has is never held against the source on Health.
 
 **Downloads that finish on their own** (**Admin → Settings → Downloads → Finish downloads on their own**, on
 by default). Uchiyomi keeps downloading until every chapter of a series is here, whether the series came from Discover,
@@ -2822,6 +2824,13 @@ another tab.
   was refused with HTTP 429 (*too many requests*), *Chapters that would not download* lists that source greyed and
   says *2 chapters wait for a site that asked for a pause, and are tried again by themselves*; the card stays green
   for it. One chapter failing any other way keeps the source a finding.
+- **So are chapters a site keeps locked.** Some sites sell their newest chapters, or open them to everyone only after a
+  few weeks, and an extension answers *Chapter locked* for those. They are listed greyed as *locked by its site*, the
+  card says *4 chapters are locked on their site, and are tried again by themselves* and stays green for them, and they
+  do not count against the source. The nightly repair gives each another chance a week after its last try, so one that
+  opens is fetched then; **Retry now** asks at once, and another source the series follows can still bring it. To
+  stop asking for one altogether, hide the chapter on the series page. If you ignored the row, chapters the site locks
+  later do not bring it back.
 - **Failed chapters follow the series** (v0.55.3). A chapter that failed on a source the series no longer uses — moved
   off it by **Replace**, **Make main** or Fix everything, unfollowed, or a source turned off — is filed under the
   series' main source and tried there again from the start, keeping when it first failed; its row reads *from a source
