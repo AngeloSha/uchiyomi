@@ -25,21 +25,32 @@ export function stripTags(input: string): string {
   return t;
 }
 
+/** The named entities these sites actually emit. Any other name is left as it was written. */
+const NAMED: Record<string, string> = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+  lsquo: '\u2018', rsquo: '\u2019', ldquo: '\u201c', rdquo: '\u201d', ndash: '\u2013', mdash: '\u2014', hellip: '\u2026',
+};
+
 /**
- * Decode the handful of entities these sites actually emit.
+ * Decode the handful of named entities above, and any numeric one.
  *
- * ⚠️ `&amp;` LAST. Decoding it first turns `&amp;quot;` into `&quot;`, which the next rule then turns into
- * `"` -- so a source that wanted to show the literal text `&quot;` gets a quote character instead, and one
- * layer of escaping is silently peeled off content we did not author.
+ * The numeric ones matter because Madara and MangaThemesia are WordPress themes, and WordPress writes its
+ * typographic quotes and dashes by number: `The Villain&#8217;s Wife`, `Chapter 12 &#8211; The End`.
+ *
+ * ⚠️ `&amp;` is never decoded ahead of the rest: one pass over the text, so one layer. Decoding it first
+ * turns `&amp;quot;` into `&quot;`, which the next rule would turn into `"` -- so a source that wanted to
+ * show the literal text `&quot;` gets a quote character instead, and one layer of escaping is silently
+ * peeled off content we did not author.
+ *
+ * A number that is no character (0, a surrogate, past the end of Unicode) stays as it was written.
  */
 export function decodeEntities(input: string): string {
-  return input
-    .replace(/&#0?39;|&apos;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&');
+  return input.replace(/&(?:#(\d{1,7})|#x([\da-f]{1,6})|([a-z]+));/gi, (all: string, dec?: string, hex?: string, name?: string) => {
+    if (name) return Object.hasOwn(NAMED, name) ? NAMED[name] : all;
+    const code = dec ? Number(dec) : parseInt(hex as string, 16);
+    if (code < 1 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return all;
+    return String.fromCodePoint(code);
+  });
 }
 
 /** Tags out, entities decoded, whitespace collapsed. What a title or summary should look like. */
