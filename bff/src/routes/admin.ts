@@ -3899,7 +3899,8 @@ export default async function adminRoutes(app: FastifyInstance) {
   // The query lives in lib/seriesArt so a test can execute it; see the note there.
   app.get('/api/admin/art/overview', async (req) => {
     const { filter, limit, offset } = req.query as { filter?: string; limit?: string; offset?: string };
-    return artOverview({ filter: filter as any, limit: Number(limit) || undefined, offset: Number(offset) || undefined });
+    const viewer = await viewCtxFor(userIdOf(req), roleOf(req));
+    return artOverview({ filter: filter as any, limit: Number(limit) || undefined, offset: Number(offset) || undefined, viewer });
   });
 
   // Art options for one series: AniList matches (banner + cover) and MangaDex covers — the admin picks one.
