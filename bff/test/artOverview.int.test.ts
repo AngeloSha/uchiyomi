@@ -111,3 +111,57 @@ test('series with art sort after series without, so the gallery leads with what 
     await q(`DELETE FROM lib_series WHERE id = $1`, [other]).catch(() => {});
   }
 });
+
+test('another account\'s private series is neither listed nor counted, and its owner still gets it', { skip }, async () => {
+  // The admin response filter takes such rows off the finished page, so an overview that counted them said "Missing
+  // banner (828)" over an empty gallery. Asked through the route: the query and the filter only disagree together.
+  const names = ['art-private-owner', 'art-private-admin'];
+  const hidden = ['s_art_private_1', 's_art_private_2'];
+  const clear = async () => {
+    await q(`DELETE FROM lib_series WHERE id = ANY($1)`, [hidden]);
+    await q(`DELETE FROM private_resource_owners WHERE resource_id = ANY($1)`, [hidden]);
+    await q(`DELETE FROM libraries WHERE owner_user_id IN (SELECT id FROM users WHERE username = ANY($1))`, [names]);
+    await q(`DELETE FROM users WHERE username = ANY($1)`, [names]);
+  };
+  await clear();
+  const app = (await import('fastify')).default();
+  try {
+    const [owner, admin] = await Promise.all(names.map(async (n) => (await q<{ id: string }>(
+      `INSERT INTO users (username, display_name, password_hash, role, auth_kind) VALUES ($1,$1,'x','admin','password') RETURNING id`, [n]))[0].id));
+    await app.register((await import('@fastify/jwt')).default, { secret: process.env.JWT_SECRET! });
+    await app.register((await import('../src/routes/admin')).default);
+    await app.ready();
+    const ask = async (sub: string, query: string) => {
+      const r = await app.inject({ url: `/api/admin/art/overview?${query}`, headers: { authorization: `Bearer ${(app as any).jwt.sign({ sub, role: 'admin' })}` } });
+      assert.equal(r.statusCode, 200, r.body);
+      return r.json() as Awaited<ReturnType<typeof artOverview>>;
+    };
+    const before = await ask(admin, 'filter=nobanner&limit=1');
+
+    const { ensurePrivateLibrary } = await import('../src/lib/contentScope');
+    const lib = await ensurePrivateLibrary(owner);
+    // Titles that sort first, so they would fill the page: this is what left it empty.
+    for (const id of hidden) {
+      await q(
+        `INSERT INTO lib_series (id, source, title, folder, books_count, library_id, owner_user_id, is_private)
+         VALUES ($1,'T!art','!! ' || $1,$2 || '/' || $1,1,$3,$4,true)`, [id, lib.folderPrefix, lib.libraryId, owner]);
+    }
+    await q(`INSERT INTO series_overrides (series_id, cover) VALUES ($1,'x.jpg')`, [hidden[1]]);
+
+    const others = await ask(admin, 'filter=nobanner&limit=1');
+    assert.deepEqual(others.counts, before.counts, 'another account\'s private series were counted');
+    assert.equal(others.total, before.total);
+    assert.equal(others.content.length, 1, 'the page lost its rows to series this admin may not see');
+    assert.ok(!JSON.stringify(await ask(admin, 'filter=all&limit=200')).includes('s_art_private_'));
+
+    const own = await ask(owner, 'filter=nobanner&limit=200');
+    assert.equal(own.counts.all, before.counts.all + 2, 'the owner\'s own private series are theirs to fix');
+    assert.equal(own.counts.nobanner, before.counts.nobanner + 2);
+    assert.equal(own.counts.nocover, before.counts.nocover + 1);
+    assert.equal(own.counts.fixed, before.counts.fixed + 1);
+    assert.ok(own.content.some((r) => r.id === hidden[0]));
+  } finally {
+    await app.close();
+    await clear().catch(() => {});
+  }
+});

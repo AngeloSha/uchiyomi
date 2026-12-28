@@ -13800,7 +13800,7 @@ paths:
       description: Requires an admin account and a token carrying the admin scope. Scopes only ever restrict. Each row
         says `first_page` when an admin made the series' first page its cover (v0.55.7). One page at a time since
         v0.111.0, worst first (no banner, then no cover, before the rest; art an admin set last); it answered every
-        visible series in one list before.
+        visible series in one list before. Another account's private series is neither listed nor counted.
       parameters:
         - name: filter
           in: query

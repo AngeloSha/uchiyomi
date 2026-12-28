@@ -6,7 +6,7 @@ import { join } from 'path';
 import { env } from '../env';
 import { q } from './db';
 import { containedPath } from './fsGuard';
-import { visibleToAll } from './visibility';
+import { Params, SHARED_CTX, visible, type ViewCtx } from './visibility';
 import { noticeBook, noticeShown } from './noticeChapters';
 
 export const ART_DIR = join(env.CONFIG_DIR, 'series-art');
@@ -138,13 +138,21 @@ const artFilter = (f: unknown): ArtFilter => (f === 'nobanner' || f === 'nocover
  *
  * Paged since v0.111.0: it returned every visible series (53 MB on a 189k library, 7 s), which the tab then
  * rendered and refetched in full after every single art change.
+ *
+ * ⚠️ `viewer` is the admin asking, and both queries go by what they may see: another account's private series is
+ * neither counted nor given a place on a page. The admin response filter (lib/privateAdmin.ts) drops such rows from
+ * the finished page, so counting them here showed "Missing banner (828)" over an empty gallery, "0 of 828". Without
+ * a viewer only shared series are read. Reintroduce with visibleToAll('s'): "another account's private series" in
+ * artOverview.int.test.ts finds them counted.
  */
 export const artOverview = async (
-  { filter = 'all', limit = 60, offset = 0 }: { filter?: ArtFilter; limit?: number; offset?: number } = {},
+  { filter = 'all', limit = 60, offset = 0, viewer = SHARED_CTX }:
+    { filter?: ArtFilter; limit?: number; offset?: number; viewer?: ViewCtx } = {},
 ): Promise<ArtPage> => {
   const f = artFilter(filter);
   const size = Math.min(Math.max(Math.trunc(limit) || 60, 1), 200);
   const skip = Math.max(Math.trunc(offset) || 0, 0);
+  const page = new Params(), tally = new Params();
   const [content, counts] = await Promise.all([
     q<ArtOverviewRow>(
       `SELECT s.id, s.title, s.books_count,
@@ -152,15 +160,15 @@ export const artOverview = async (
               (a.cover  IS NOT NULL AND a.cover  <> '') AS has_cover,
               (o.banner IS NOT NULL) AS override_banner,
               (o.cover  IS NOT NULL) AS override_cover,
-              COALESCE(o.cover = $1, false) AS first_page,
+              COALESCE(o.cover = ${page.add(FIRST_PAGE)}, false) AS first_page,
               EXTRACT(EPOCH FROM o.updated_at) * 1000 AS override_v
          FROM lib_series s
          LEFT JOIN series_art a ON a.series_id = s.id
          LEFT JOIN series_overrides o ON o.series_id = s.id
-        WHERE ${visibleToAll('s')} AND (${FILTERED[f]})
+        WHERE ${visible('s', viewer, page)} AND (${FILTERED[f]})
         ORDER BY (o.banner IS NOT NULL OR o.cover IS NOT NULL), (a.banner IS NOT NULL AND a.banner <> ''),
                  (a.cover IS NOT NULL AND a.cover <> ''), s.title
-        LIMIT $2 OFFSET $3`, [FIRST_PAGE, size, skip],
+        LIMIT ${page.add(size)} OFFSET ${page.add(skip)}`, page.values,
     ),
     q<ArtOverviewCounts>(
       `SELECT count(*)::int AS "all",
@@ -170,7 +178,7 @@ export const artOverview = async (
          FROM lib_series s
          LEFT JOIN series_art a ON a.series_id = s.id
          LEFT JOIN series_overrides o ON o.series_id = s.id
-        WHERE ${visibleToAll('s')}`,
+        WHERE ${visible('s', viewer, tally)}`, tally.values,
     ).then((r) => r[0] ?? { all: 0, nobanner: 0, nocover: 0, fixed: 0 }),
   ]);
   return { content, total: counts[f], counts };
