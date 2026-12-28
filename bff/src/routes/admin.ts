@@ -1135,6 +1135,10 @@ export default async function adminRoutes(app: FastifyInstance) {
     if (b.comicvineApiKey !== undefined) {
       const key = (b.comicvineApiKey ?? '').trim();
       await q('UPDATE server_settings SET comicvine_api_key = $1, updated_at = now() WHERE id = 1', [key || null]);
+      // #552 (Kedryn): the library's box ticked first and the key pasted after is the natural order, and the look the box
+      // starts had stopped for want of a key. So the key starts it too. Reintroduce by dropping it: "saving the key looks
+      // the ComicVine libraries up" in comicvine.int.test.ts waits for a link that only the nightly makes.
+      if (key) kickComicVine();
     }
     if (b.fillDetails !== undefined) {
       await q('UPDATE server_settings SET fill_details = $1, updated_at = now() WHERE id = 1', [b.fillDetails]);
@@ -3410,11 +3414,16 @@ export default async function adminRoutes(app: FastifyInstance) {
   /**
    * A library just chose ComicVine: look its series up now, in the background, rather than at the next nightly -- the
    * same bounded run the nightly makes (lib/comicvineDetails.ts), which does nothing without a key and nothing while
-   * another run is going.
+   * another run is going. Every library that chose it when none is named (a key was just saved). The descriptions follow
+   * at once where Fill in missing details is on, as they do in the nightly.
    */
-  const kickComicVine = (libraryId: string) => {
-    void comicVineLookups({ libraryId, log: app.log }).catch((e) => app.log.warn(`comicvine: ${(e as Error)?.message || e}`));
-  };
+  function kickComicVine(libraryId?: string): void {
+    void (async () => {
+      const r = await comicVineLookups({ libraryId, log: app.log });
+      if (r.stopped) app.log.warn(`comicvine: stopped after ${r.asked} series: ${r.stopped}`);
+      if (r.linked && (await fillDetailsOn())) await fillDetailsFromComicVine();
+    })().catch((e) => app.log.warn(`comicvine: ${(e as Error)?.message || e}`));
+  }
 
   app.get('/api/admin/libraries', async (req) => {
     const viewer = await viewCtxFor(userIdOf(req),roleOf(req));

@@ -146,7 +146,8 @@ test('the 18+ reveal still renders on Library and Home when only the 18+ filter 
   }
   // A save that changes the lists must refresh the answer, or the switch appears (or goes) only after
   // five minutes.
-  assert.match(section(), /qc\.invalidateQueries\(\{ queryKey: \['adult-filter'\] \}\)/, 'a save does not refresh the reveal');
+  assert.match(section(), /save\(\{ \[field\]: next \}\)\s*\.then\(\(\) => qc\.invalidateQueries\(\)\)/, 'a save does not refresh the reveal and the listings');
+  assert.match(section(), /save\(\{ adultGenreLibraries: next \}\)\.then\(\(\) => qc\.invalidateQueries\(\)\)/, 'a scoped genre does not refresh the listings');
 });
 
 test("the server's own switch saves adultHiding, and the genre list goes while nothing is hidden (#406)", () => {

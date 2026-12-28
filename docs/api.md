@@ -2126,7 +2126,7 @@ Nothing is sent to ComicVine unless a key is set: `comicvineApiKey` on `PATCH /a
 `''` or null clears it), else the `COMICVINE_API_KEY` environment variable. The key is write-only: `GET
 /api/admin/settings` answers `comicvine: {set, from}` (`from` is `settings`, `env` or null), and the audit log records
 only `set` or `cleared`. With a key, the nightly repair's `details` step first looks up the series of the libraries that
-chose ComicVine (at most `COMICVINE_LOOKUP_MAX`, default 50, a run): one volume search each, by the series' name without
+chose ComicVine (at most `COMICVINE_LOOKUP_MAX`, default 150, a run; saving a key starts one such run at once): one volume search each, by the series' name without
 bracketed asides, kept only when the volume is named as the series is and, when the series' name carries a year in
 brackets (`Batman (2016)`), started that year -- two candidates left is no match. A match is stored as the series' link
 (`series_comicvine`) and gives the series its volume's cover where its automatic cover is empty; a miss is asked again

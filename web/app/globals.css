@@ -164,14 +164,16 @@
     text-rendering: optimizeLegibility;
   }
   /* An app on the iPhone Home Screen opens in a view shorter than the screen by the status bar, with a black band under
-     every page (#544, WebKit bug 313800). A root as tall as 100vh, the one length iOS has right at launch, makes it take
+     every page (#544, WebKit bug 313800). A page as tall as 100vh, the one length iOS has right at launch, makes it take
      the whole screen; the resize that follows sets --vh (app/providers.tsx). Only there: `-webkit-touch-callout` is iOS
-     alone, and in a browser tab 100vh is taller than what shows. `min-height` on the body, so a long page's background
-     goes on past the first screen. */
+     alone, and in a browser tab 100vh is taller than what shows.
+     ⚠️ `!important`: Lenis's own `html.lenis, html.lenis body { height: auto }` below is outside every layer, so without
+     it that rule wins wherever Lenis runs, phones included, and the band stays (v0.115.0 and v0.116.0 shipped that).
+     The root's background is the page's: the body ends with the first screen now, and what is under it shows the root. */
   @supports (-webkit-touch-callout: none) {
     @media (display-mode: standalone) {
-      html { height: 100vh; }
-      body { min-height: 100vh; }
+      html, body { height: 100vh !important; }
+      html { background: var(--color-ink-950); }
     }
   }
   /* honor iPhone notches / home indicator everywhere */

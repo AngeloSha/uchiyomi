@@ -1,6 +1,7 @@
 'use client';
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { HOME_KEYS } from '@/lib/homeQueries';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { t as tr } from '@/lib/i18n';
@@ -38,7 +39,7 @@ export function PrivateLibraryManager({ seriesId }: { seriesId?: string }) {
       });
       if (currentOwner.current !== actor) return;
       setConfirmation(null);
-      for (const key of [['private-series', actor], ['series', row.id], ['series-privacy'], ['library'], ['home'], ['collection']]) {
+      for (const key of [['private-series', actor], ['series', row.id], ['series-privacy'], ['library'], ...HOME_KEYS, ['collection']]) {
         await qc.invalidateQueries({ queryKey: key });
       }
     } catch (e) {

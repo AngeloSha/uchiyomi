@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { HOME_KEYS } from '@/lib/homeQueries';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { t as tr } from '@/lib/i18n';
@@ -48,7 +49,7 @@ export function SeriesPrivacyControls({ id, isPrivate }: { id: string; isPrivate
       await api(`/api/series/${encodeURIComponent(id)}/privacy`, {
         method: 'PUT', json: { isPrivate: !sharing, ...(sharing ? { libraryId: destination } : {}) },
       });
-      for (const key of [['series', id], ['series-privacy'], ['library'], ['home'], ['collection'], ['src-detail'], ['content-privacy']]) {
+      for (const key of [['series', id], ['series-privacy'], ['library'], ...HOME_KEYS, ['collection'], ['src-detail'], ['content-privacy']]) {
         await qc.invalidateQueries({ queryKey: key });
       }
       setOpen(false);

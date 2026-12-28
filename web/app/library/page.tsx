@@ -5,6 +5,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import Link from 'next/link';
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { HOME_KEYS } from '@/lib/homeQueries';
 import { api, ApiError } from '@/lib/api';
 import { Page, Series } from '@/lib/types';
 import { SeriesRow, SeriesTile } from '@/components/cards';
@@ -337,8 +338,7 @@ function LibraryInner({ device }: { device: DeviceView | null }) {
     setSelecting(false);
     setPicked(new Set());
     qc.invalidateQueries({ queryKey: ['library'] });
-    qc.invalidateQueries({ queryKey: ['home'] });
-    for (const key of [['collections'], ['lists-all'], ['collection']]) qc.invalidateQueries({ queryKey: key });
+    for (const key of [...HOME_KEYS, ['collections'], ['lists-all'], ['collection']]) qc.invalidateQueries({ queryKey: key });
   };
 
   const bulkFailure = (error: unknown, fallback: string) => {
@@ -1001,7 +1001,7 @@ function LibraryInner({ device }: { device: DeviceView | null }) {
             setActing(true);
             try {
               const result = await moveSeriesToLibrary([...picked], libraryId, options);
-              for (const key of [['library'], ['home'], ['collection'], ['series'], ['series-privacy'], ['content-privacy']]) qc.invalidateQueries({ queryKey: key });
+              for (const key of [['library'], ...HOME_KEYS, ['collection'], ['series'], ['series-privacy'], ['content-privacy']]) qc.invalidateQueries({ queryKey: key });
               if (!result.skipped.length) settle();
               return result;
             } finally { setActing(false); }

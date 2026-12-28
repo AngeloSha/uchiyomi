@@ -141,6 +141,21 @@ test('ComicVine: only with a key, only for libraries that chose it, never over w
       assert.ok(!JSON.stringify(audit).includes(KEY), 'the key was written to the audit log');
     });
 
+    // #552: the library had chosen ComicVine before there was a key, and nothing looked it up until the night.
+    // Reintroduce by dropping kickComicVine() from the settings PATCH: no link is ever made here.
+    await t.test('saving the key looks the ComicVine libraries up at once', async () => {
+      const until = Date.now() + 10_000;
+      const all = () => q('SELECT 1 FROM series_comicvine WHERE series_id = ANY($1)', [[SAGA, BAT, AMBIG, HAND]]);
+      while ((await all()).length < 4 && Date.now() < until) await new Promise((r) => setTimeout(r, 25));
+      assert.equal((await link(SAGA))?.volume_id, '43350', 'nothing was looked up when the key was saved');
+      assert.equal(await one('SELECT 1 FROM series_comicvine WHERE series_id = $1', [MANGA]), null, 'the AniList library was looked up');
+      const asked = cvAsked.length;
+      assert.equal((await settings({ comicvineApiKey: '' })).statusCode, 200);
+      assert.equal((await settings({ comicvineApiKey: KEY })).statusCode, 200);
+      await new Promise((r) => setTimeout(r, 200));
+      assert.equal(cvAsked.length, asked, 'a series already looked at was asked about again');
+    });
+
     // Reintroduce by dropping `l.comicvine_lookup` from lookupTargets: the AniList library's Monstress is searched too.
     await t.test('the nightly links the ComicVine library by name and year; the AniList library is not asked about', async () => {
       await run();

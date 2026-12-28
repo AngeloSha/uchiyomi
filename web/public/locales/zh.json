@@ -2,7 +2,7 @@
   "_meta": {
     "language": "zh",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4968
+    "strings": 4970
   },
   "AniList manga URL or ID": "AniList 漫画网址或 ID",
   "Could not load the AniList link.": "无法加载 AniList 链接。",
@@ -4971,5 +4971,7 @@
   "Could not remove the selected series from favourites.": "无法将所选系列从收藏中移除。",
   "Could not add the selected series to the list.": "无法将所选系列添加到列表。",
   "Leading zeros in chapter file names": "章节文件名补零",
-  "Off by default. Chapters are saved as “Chapter 0005” instead of “Chapter 5”, so e-readers and other apps list them in the right order. Chapters already downloaded are renamed too, and your own library folder is not touched.": "默认关闭。章节保存为“Chapter 0005”而不是“Chapter 5”，让电子阅读器和其他应用按正确顺序排列。已下载的章节也会一并重命名，您自己的书库文件夹不会改动。"
+  "Off by default. Chapters are saved as “Chapter 0005” instead of “Chapter 5”, so e-readers and other apps list them in the right order. Chapters already downloaded are renamed too, and your own library folder is not touched.": "默认关闭。章节保存为“Chapter 0005”而不是“Chapter 5”，让电子阅读器和其他应用按正确顺序排列。已下载的章节也会一并重命名，您自己的书库文件夹不会改动。",
+  "This library uses ComicVine, but no ComicVine API key is set. An admin adds it in Admin → Settings → Series & chapters.": "此书库使用 ComicVine，但尚未设置 ComicVine API 密钥。管理员可在“管理 → 设置 → 系列与章节”中添加。",
+  "ComicVine was asked, but no single volume fits this series’ name and year. Search to pick it by hand.": "已查询 ComicVine，但没有唯一符合此系列名称和年份的卷。请搜索并手动选择。"
 }

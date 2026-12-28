@@ -2,7 +2,7 @@
   "_meta": {
     "language": "ru",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4968
+    "strings": 4970
   },
   "AniList manga URL or ID": "URL или ID манги на AniList",
   "Could not load the AniList link.": "Не удалось загрузить привязку к AniList.",
@@ -4971,5 +4971,7 @@
   "Could not remove the selected series from favourites.": "Не удалось убрать выбранные серии из избранного.",
   "Could not add the selected series to the list.": "Не удалось добавить выбранные серии в список.",
   "Leading zeros in chapter file names": "Ведущие нули в именах файлов глав",
-  "Off by default. Chapters are saved as “Chapter 0005” instead of “Chapter 5”, so e-readers and other apps list them in the right order. Chapters already downloaded are renamed too, and your own library folder is not touched.": "По умолчанию выключено. Главы сохраняются как «Chapter 0005» вместо «Chapter 5», чтобы электронные книги и другие приложения показывали их в правильном порядке. Уже загруженные главы тоже переименовываются, а ваша собственная папка библиотеки не затрагивается."
+  "Off by default. Chapters are saved as “Chapter 0005” instead of “Chapter 5”, so e-readers and other apps list them in the right order. Chapters already downloaded are renamed too, and your own library folder is not touched.": "По умолчанию выключено. Главы сохраняются как «Chapter 0005» вместо «Chapter 5», чтобы электронные книги и другие приложения показывали их в правильном порядке. Уже загруженные главы тоже переименовываются, а ваша собственная папка библиотеки не затрагивается.",
+  "This library uses ComicVine, but no ComicVine API key is set. An admin adds it in Admin → Settings → Series & chapters.": "Эта библиотека использует ComicVine, но ключ API ComicVine не задан. Администратор добавляет его в разделе Администрирование → Настройки → Серии и главы.",
+  "ComicVine was asked, but no single volume fits this series’ name and year. Search to pick it by hand.": "ComicVine опрошен, но ни один том не подходит однозначно по названию и году этой серии. Найдите и выберите его вручную."
 }

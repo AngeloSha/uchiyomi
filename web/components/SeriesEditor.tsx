@@ -18,6 +18,7 @@ import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type Keybo
 import { motion, useReducedMotion } from 'framer-motion';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { HOME_KEYS } from '@/lib/homeQueries';
 import { api, ApiError, img, getCurrentUser } from '@/lib/api';
 import type { Series } from '@/lib/types';
 import { languageName } from '@/lib/format';
@@ -408,7 +409,8 @@ function volumeFacts(v: { publisher: string | null; startYear: number | null; is
 }
 
 /**
- * #508: the series' ComicVine volume, and a search to pick it by hand. Nothing at all while no ComicVine key is set (bff
+ * #508: the series' ComicVine volume, and a search to pick it by hand. While no ComicVine key is set, one line saying so in
+ * a library that chose ComicVine (#552: the row was simply missing there), and nothing at all in any other (bff
  * GET /api/admin/series/:id/comicvine says `configured`), so an install that never set one sees Edit details as it was.
  * Link stores the volume (bff lib/comicvineDetails.ts: an empty automatic cover follows it, and the automatic look leaves
  * a hand-made link alone); Use description writes the volume's description into Description, as typing it would.
@@ -426,7 +428,12 @@ function ComicVineRow({ id, save, onSaved }: { id: string; save: (p: Partial<Ser
   const [term, setTerm] = useState<string | null>(null);
   const [found, setFound] = useState<ComicVineVolume[] | null>(null);
   const [busy, setBusy] = useState(false);
-  if (!info?.configured) return null;
+  if (!info) return null;
+  if (!info.configured) {
+    return info.automatic
+      ? <Row label={tr('ComicVine')} stacked help={tr('This library uses ComicVine, but no ComicVine API key is set. An admin adds it in Admin → Settings → Series & chapters.')}><span data-comicvine-no-key /></Row>
+      : null;
+  }
   const query = term ?? info.query;
   const search = async () => {
     if (!query.trim() || busy) return;
@@ -451,6 +458,7 @@ function ComicVineRow({ id, save, onSaved }: { id: string; save: (p: Partial<Ser
     <Row label={tr('ComicVine')} htmlFor={fid} stacked
       help={link?.volumeId
         ? undefined
+        : info.automatic && link && !link.manual ? tr('ComicVine was asked, but no single volume fits this series’ name and year. Search to pick it by hand.')
         : info.automatic ? tr('This library looks series up on ComicVine by itself, by name and year. Search to pick the volume by hand.')
           : tr('Search ComicVine for this series’ volume. Linking it gives the series its cover where it has none.')}>
       <div data-comicvine>
@@ -839,7 +847,7 @@ function LibraryRow({ id, series, onSaved }: { id: string; series: Series; onSav
         setBusy(true);
         try {
           const result = await moveSeriesToLibrary([id], libraryId, options);
-          for (const key of [['library'], ['home'], ['collection'], ['series', id], ['series-privacy'], ['content-privacy']]) qc.invalidateQueries({ queryKey: key });
+          for (const key of [['library'], ...HOME_KEYS, ['collection'], ['series', id], ['series-privacy'], ['content-privacy']]) qc.invalidateQueries({ queryKey: key });
           onSaved();
           return result;
         } finally { setBusy(false); }

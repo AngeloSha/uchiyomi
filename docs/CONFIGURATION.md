@@ -103,7 +103,7 @@ The ones worth knowing:
   of AniList. Unset by default. A key pasted under **Admin → Settings → Series & chapters → ComicVine API key** wins
   over it; the page says which one is in use and never shows either. Without a key nothing is sent to ComicVine. See
   [ComicVine](#comicvine) below.
-- `COMICVINE_LOOKUP_MAX` (default `50`, 1–150): series one run looks up on ComicVine (one search each).
+- `COMICVINE_LOOKUP_MAX` (default `150`, 1–150): series one run looks up on ComicVine (one search each).
 
 
 ## What leaves your server
@@ -235,7 +235,7 @@ somewhere else.
 
 **ComicVine** (`comicvine.gamespot.com`, #508) — *nothing is sent until an admin sets a key* (above) *and ticks **Look
 up comic details on ComicVine automatically** on a library* (Admin → Libraries; a library uses AniList or ComicVine,
-never both, and every library starts on AniList as before). Then, right after the box is ticked and with each nightly
+never both, and every library starts on AniList as before). Then, once the box is ticked and a key is set, and with each nightly
 repair, the server searches ComicVine for the series of that library that it has not matched yet, at most
 `COMICVINE_LOOKUP_MAX` a run: one request per series, carrying your key, the series' name (without bracketed asides
 such as the year or *(Digital)*) and a generic `User-Agent: Uchiyomi`, from your server's IP address. Nothing about

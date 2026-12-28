@@ -9,6 +9,7 @@ import { useArtUnderChrome } from '@/lib/overArt';
 import { useReduceEffects } from '@/lib/effects';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { HOME_KEYS } from '@/lib/homeQueries';
 import { api, img,getCurrentUser } from '@/lib/api';
 import { Book, EditionRow, Ghost, Listing, Page, Series, VersionCopy, Versions } from '@/lib/types';
 import { bookCountText, chapterLabel, chapterName, isVolumeName, languageName, relativeTime, relativeTimeShort } from '@/lib/format';
@@ -1957,6 +1958,7 @@ function SeriesInner({ onUnavailable }: { onUnavailable: (hasCatalog: boolean) =
     setBusyAdmin(true);
     try {
       await api(`/api/admin/series/${id}`, { method: 'DELETE' });
+      for (const k of [['library'], ...HOME_KEYS, ['collection']]) qc.invalidateQueries({ queryKey: k });
       toast(tr('Series removed from the library'), 'success');
       router.push('/library');
     } catch (e) {
@@ -2463,7 +2465,7 @@ function SeriesInner({ onUnavailable }: { onUnavailable: (hasCatalog: boolean) =
           setMoveBusy(true);
           try {
             const result = await moveSeriesToLibrary([id], libraryId, options);
-            for (const k of [['series', id], ['series-books', id], ['series-privacy'], ['library'], ['home'], ['collection'], ['content-privacy']]) qc.invalidateQueries({ queryKey: k });
+            for (const k of [['series', id], ['series-books', id], ['series-privacy'], ['library'], ...HOME_KEYS, ['collection'], ['content-privacy']]) qc.invalidateQueries({ queryKey: k });
             return result;
           } finally { setMoveBusy(false); }
         }} />
@@ -2480,7 +2482,7 @@ function SeriesInner({ onUnavailable }: { onUnavailable: (hasCatalog: boolean) =
       {editing && series && (
         // Keyed by the series: its fields are seeded once, from the series it opened on.
         <SeriesEditor key={id} id={id} series={series} tab={editing} onClose={() => setEditing(null)}
-          onSaved={() => { for (const k of [['series', id], ['series-books', id], ['home'], ['library']]) qc.invalidateQueries({ queryKey: k }); }}
+          onSaved={() => { for (const k of [['series', id], ['series-books', id], ...HOME_KEYS, ['library']]) qc.invalidateQueries({ queryKey: k }); }}
           // Its Sources & translations link closes it first: one at a time, as the sheets above.
           onOpenSources={() => { setEditing(null); setSourcesOpen(true); }}
           onNewBanner={newBanner} />

@@ -16,7 +16,7 @@
 //     for a series an admin set to Use the first page, for which nothing online is shown (lib/seriesArt.ts FIRST_PAGE).
 //   Nothing else: no title, no author, no genres. ComicVine's volumes name no genres, and its credits are per issue.
 //
-// HOW MANY. COMICVINE_LOOKUP_MAX series a run (default 50): one search each, a little over a second apart, well inside
+// HOW MANY. COMICVINE_LOOKUP_MAX series a run (default 150): one search each, a little over a second apart, well inside
 // the 200 an hour ComicVine allows a resource -- and the client refuses past its own cap, so a run that meets an admin's
 // searches in the same hour stops early rather than spending the key's hour.
 import { q, one } from './db';
@@ -35,7 +35,7 @@ export const COMICVINE_RETRY_MS = 30 * 24 * 3600_000;
 /** Series one run looks up. An integer knob, clamped; anything unparseable is the default. */
 export const COMICVINE_LOOKUP_MAX = (() => {
   const n = Number(process.env.COMICVINE_LOOKUP_MAX);
-  return Number.isFinite(n) && n > 0 ? Math.min(150, Math.max(1, Math.floor(n))) : 50;
+  return Number.isFinite(n) && n > 0 ? Math.min(150, Math.max(1, Math.floor(n))) : 150;
 })();
 
 /** A series' link as the routes answer it. */

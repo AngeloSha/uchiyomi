@@ -1,5 +1,18 @@
 # Changelog
 
+## v0.116.1 — 2026-12-28
+
+**Fixes: 18+ series staying in Home's banner, the black bar in the iPhone Home Screen app, ComicVine doing nothing until the night, and the missing sidebar buttons on folding iPhones.**
+
+- **A series you rate 18+ leaves the banner at the top of Home right away** ([#542](https://github.com/AngeloSha/uchiyomi/discussions/542), found by **Kedryn**). It left the rails but stayed in the banner for up to ten minutes. The same goes for a series you remove, make private or move to another library, and for a change to the 18+ filter's genres.
+- **The black bar at the bottom of the iPhone Home Screen app** ([#544](https://github.com/AngeloSha/uchiyomi/issues/544)): the fix in v0.115.0 was cancelled by another style rule. **the-ice-1** found which one, and the rule they confirmed on their own iPhone is the one used now.
+- **ComicVine starts as soon as you save its key** ([#552](https://github.com/AngeloSha/uchiyomi/discussions/552), reported by **Kedryn**). If you ticked the library's box first and added the key after, nothing was looked up until the nightly run. A run now also covers up to 150 series instead of 50, and **Edit details → Details** says when the key is missing or when no single volume fitted the name and year.
+- **iPhone app: folding iPhones show all the sidebar buttons again**, not only Home ([#551](https://github.com/AngeloSha/uchiyomi/pull/551) by **nVitius**).
+
+### Upgrading
+
+- Nothing to do: pull and restart.
+
 ## v0.116.0 — 2026-12-27
 
 **Downloaded chapters can have leading zeros in their file names, so e-readers and other apps list them in the right order.**
