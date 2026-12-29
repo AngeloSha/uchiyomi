@@ -91,8 +91,11 @@ after(async () => {
 });
 
 test('a read-through counts once', { skip }, async (t) => {
-  // A minute ago, so every window below -- today, this week, this UTC year -- holds it.
-  const at = Date.now() - 60_000;
+  // Keep all five completions on the same UTC day, even during the first minute after midnight.
+  const now = Date.now();
+  const midnight = new Date(now).setUTCHours(0, 0, 0, 0);
+  const pingAt = (offset: number) => Math.max(midnight, now - 60_000 + offset);
+  const at = pingAt(0);
   const year = new Date(at).getUTCFullYear();
 
   // Chapter 3 is ticked from the list and never opened: a silent mark writes no event, so it never counts.
@@ -102,15 +105,15 @@ test('a read-through counts once', { skip }, async (t) => {
   await q(`INSERT INTO read_progress (user_id, book_id, series_id, page, completed) VALUES ($1,$2,$3,$4,true)`,
     [reader, A, SERIES, PAGES]);
   // Chapter 1 as the reader reads it: page 18, then the page before the last (its debounced ping says
-  // completed:false and the server upgrades it), then the last page's completion ping 9 s later, then the outbox
+  // completed:false and the server upgrades it), then the last page's completion ping, then the outbox
   // replaying that ping once more.
   await put(A, 18, false, at);
-  await put(A, PAGES - 1, false, at + 3_000);
-  await put(A, PAGES, true, at + 12_000);
-  await put(A, PAGES, true, at + 12_000);
+  await put(A, PAGES - 1, false, pingAt(3_000));
+  await put(A, PAGES, true, pingAt(12_000));
+  await put(A, PAGES, true, pingAt(12_000));
   // Chapter 2, read the same way.
-  await put(B, PAGES - 1, false, at + 40_000);
-  await put(B, PAGES, true, at + 49_000);
+  await put(B, PAGES - 1, false, pingAt(40_000));
+  await put(B, PAGES, true, pingAt(49_000));
 
   const done = (await q(`SELECT count(*)::int AS c FROM reading_events WHERE user_id = $1 AND completed`, [reader]))[0].c;
   assert.equal(done, 5, 'the premise: five completed events for two chapters (the page before the last counts as the end)');
