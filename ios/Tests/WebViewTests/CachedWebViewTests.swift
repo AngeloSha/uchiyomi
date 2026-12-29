@@ -245,6 +245,12 @@ final class CachedWebViewTests: XCTestCase {
     }
 
     func testAutomaticUIUpdateAndFailedStartupRecoveryPreserveOfflineData() async throws {
+        #if targetEnvironment(simulator)
+        // On hosted Duo simulators, WebKit can spend nearly five minutes waiting
+        // on ScreenTimeSettingsAgent across reader restarts. Keep the shorter
+        // startup and recovery deadlines below for each individual transition.
+        executionTimeAllowance = 8 * 60
+        #endif
         let export = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "out", withExtension: nil))
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = ProfileStore(root: root)
