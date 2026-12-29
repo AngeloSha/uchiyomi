@@ -1,4 +1,4 @@
-"""Run each discovered XCTest method in its own app host, in one result bundle."""
+"""Isolate WebKit fixtures in fresh app hosts and keep one XCTest result bundle."""
 
 import json
 from pathlib import Path
@@ -13,15 +13,23 @@ metadata = built["__xctestrun_metadata__"]
 if metadata["FormatVersion"] != 1 or len(listing["values"]) != 1 or listing["errors"]:
     raise SystemExit("Expected a single scheme configuration with an enumerated XCTest target")
 
-configs = []
+groups = {}
 for test in listing["values"][0]["enabledTests"]:
     target, method = test["identifier"].split("/", 1)
     # Xcode prints Swift method identifiers with (), while the run file uses XCTest selectors.
     selector = method.removesuffix("()")
+    # DownloadTrackingTests uses a fresh tracker per test and never opens WebKit.
+    # Share one app launch for that suite. All other fixtures stay isolated.
+    suite = selector.partition("/")[0]
+    host = suite if suite == "DownloadTrackingTests" else selector
+    groups.setdefault((target, host), []).append(selector)
+
+configs = []
+for (target, host), selectors in groups.items():
     configs.append({
-        "Name": f"{target}.{selector.replace('/', '.')}",
+        "Name": f"{target}.{host.replace('/', '.')}",
         "IsEnabled": True,
-        "TestTargets": [{**built[target], "OnlyTestIdentifiers": [selector]}],
+        "TestTargets": [{**built[target], "OnlyTestIdentifiers": selectors}],
     })
 if not configs:
     raise SystemExit("No WebKit tests were discovered")
