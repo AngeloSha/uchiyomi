@@ -9,6 +9,10 @@ export function bytes(n?: number | null): string {
     v /= 1024;
     i++;
   }
+  if (i < u.length - 1 && Math.round(v) >= 1024) {
+    v /= 1024;
+    i++;
+  }
   return `${v.toFixed(v >= 10 || i === 0 ? 0 : 1)} ${u[i]}`;
 }
 
