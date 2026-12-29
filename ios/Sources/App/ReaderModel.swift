@@ -2,7 +2,7 @@ import SwiftUI
 import WebKit
 
 @MainActor
-final class ReaderModel: ObservableObject {
+final class ReaderModel: NSObject, ObservableObject {
     @Published var address = ""
     @Published var progress: String?
     @Published var error: String?
@@ -32,6 +32,9 @@ final class ReaderModel: ObservableObject {
     private var appControlsFallbackTask: Task<Void, Never>?
     private var profile: ServerProfile?
     private var gateway: Gateway?
+    private var documentGETURL: URL?
+    private var provisionalNavigation: WKNavigation?
+    private var retryingAccess = false
     private var client: RemoteClient?
     private var cache: AssetCache?
     private var activeUI: PreparedUI?
@@ -48,6 +51,8 @@ final class ReaderModel: ObservableObject {
     private var outageProfileID: UUID?
     private var outageMonitorTask: Task<Void, Never>?
     private var foreground = true
+    private let localProbe: @MainActor (Gateway) async -> Bool
+    private var resumeTask: Task<Void, Never>?
     private lazy var store = ProfileStore(root: root)
     private var catalog = ProfileStore.Catalog()
 
@@ -55,10 +60,12 @@ final class ReaderModel: ObservableObject {
          startupTimeout: UInt64 = 30_000_000_000,
          assetClient: ((RemoteClient) -> any AssetFetching)? = nil,
          outageRetryInterval: UInt64 = 30_000_000_000,
+         localProbe: @escaping @MainActor (Gateway) async -> Bool = { await $0.isReachable() },
          serverProbe: @escaping @Sendable (URL) async -> ServerAvailability = { await ServerAvailability.check($0) }) {
         self.root = root
         self.startupTimeout = startupTimeout
         self.assetClient = assetClient
+        self.localProbe = localProbe
         self.serverProbe = serverProbe
         self.outageRetryInterval = outageRetryInterval
     }
@@ -110,6 +117,7 @@ final class ReaderModel: ObservableObject {
 
     func suspend() {
         foreground = false
+        resumeTask?.cancel(); resumeTask = nil
         outageMonitorTask?.cancel(); outageMonitorTask = nil
     }
 
@@ -168,6 +176,8 @@ final class ReaderModel: ObservableObject {
     @discardableResult
     private func stopReader() async -> Bool {
         readerID = UUID(); activeUI = nil
+        resumeTask?.cancel(); resumeTask = nil
+        documentGETURL = nil; provisionalNavigation = nil; retryingAccess = false
         appControlsFallbackTask?.cancel(); appControlsFallbackTask = nil
         appControlsDocument = UUID(); appControlsReady = false; showServerFallback = false
         serverSignIn?.retire(); serverSignIn = nil; signInAvailability = nil
@@ -283,6 +293,9 @@ final class ReaderModel: ObservableObject {
                 Task { await self?.confirmUI(readerID: readerID) }
             }
             serverName = selected.origin.host ?? "Uchiyomi"
+            // Observe even the first response, before SwiftUI mounts the reader.
+            view.navigationDelegate = self
+            view.uiDelegate = self
             webView = view
             scheduleAppControlsFallback()
             addingServer = false; showingServers = false
@@ -388,6 +401,7 @@ final class ReaderModel: ObservableObject {
                 address = ""; status = nil
             }
             // Remove credentials before files; keep a failed removal listed so it can be retried.
+            try await BackgroundTransfers.shared.removeProfile(forgotten.id)
             try KeychainCookieVault(profileID: forgotten.id).remove()
             try await NativeWebView.removeStore(for: forgotten.id)
             let directory = store.directory(for: forgotten)
@@ -402,14 +416,34 @@ final class ReaderModel: ObservableObject {
         } catch { self.error = "Could not finish removing this server. Retry to remove its remaining local data. \(error.localizedDescription)" }
     }
     func resume() async {
+        let returning = !foreground
         foreground = true
         guard !busy, let gateway else { return }
-        let readerID = self.readerID
-        do { try await gateway.start() } catch {
-            guard self.readerID == readerID else { return }
-            self.error = "Cannot restart the reader: \(error.localizedDescription)"
+        if let resumeTask { await resumeTask.value; return }
+        let task = Task { await self.restoreAccess(to: gateway, checkingListener: returning) }
+        resumeTask = task
+        await task.value
+        if resumeTask == task { resumeTask = nil }
+    }
+
+    private func restoreAccess(to gateway: Gateway, checkingListener: Bool) async {
+        guard !Task.isCancelled, self.gateway === gateway else { return }
+        if checkingListener, !(await localProbe(gateway)) {
+            guard !Task.isCancelled, self.gateway === gateway else { return }
+            // Rebind just the local gateway on its saved port. The reader, its JS jobs
+            // and the separate background URLSession all stay alive.
+            await gateway.stop()
         }
-        guard self.readerID == readerID else { return }
+        guard !Task.isCancelled, self.gateway === gateway else { return }
+        do { try await gateway.start() } catch {
+            guard !Task.isCancelled, self.gateway === gateway else { return }
+            self.error = Self.reconnectError
+            return
+        }
+        guard !Task.isCancelled, self.gateway === gateway, let view = webView else { return }
+        // WebKit can lose session cookies while the reader and its listener survive.
+        await NativeWebView.installGatewayCookie(gateway.policy, in: view.configuration.websiteDataStore)
+        guard !Task.isCancelled, webView === view else { return }
         startOutageMonitor(checkImmediately: true)
     }
     func reload() async {
@@ -423,8 +457,109 @@ final class ReaderModel: ObservableObject {
         guard let profile else { return false }
         return url.scheme == "http" && url.host == "localhost" && url.port == Int(profile.port)
     }
+    private static let reconnectError = "Uchiyomi couldn’t reconnect to the reader on this device. Tap Try again."
+
     func navigationFailed(_ view: WKWebView, error: Error) {
-        guard webView === view, (error as NSError).code != NSURLErrorCancelled else { return }
+        let failure = error as NSError
+        guard webView === view, failure.code != NSURLErrorCancelled else { return }
+        if failure.domain == NSURLErrorDomain, failure.code == NSURLErrorCannotConnectToHost,
+           let url = (failure.userInfo[NSURLErrorFailingURLErrorKey] as? URL) ?? documentGETURL, isLocal(url) {
+            self.error = Self.reconnectError
+            return
+        }
         self.error = error.localizedDescription
+    }
+}
+
+extension ReaderModel: WKNavigationDelegate, WKUIDelegate {
+    func webView(_ view: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        guard webView === view else { return }
+        provisionalNavigation = navigation
+        readerDocumentStarted(view)
+    }
+
+    func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
+        guard webView === view else { return }
+        documentGETURL = nil; provisionalNavigation = nil; retryingAccess = false
+        appActions?.documentDidFinish()
+        navigationBridge?.documentDidFinish()
+        serverSignIn?.documentDidFinish()
+    }
+
+    func webView(_ view: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        guard webView === view, action.targetFrame == nil, let url = action.request.url else { return nil }
+        if isLocal(url) { view.load(action.request) }
+        else if action.navigationType == .linkActivated, ["https", "http", "mailto"].contains(url.scheme ?? "") { UIApplication.shared.open(url) }
+        return nil
+    }
+
+    func webView(_ view: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        guard webView === view, let url = action.request.url else { decisionHandler(.cancel); return }
+        if isLocal(url) {
+            if action.targetFrame?.isMainFrame == true {
+                documentGETURL = action.request.httpMethod == "GET" ? url : nil
+            }
+            decisionHandler(.allow)
+        } else {
+            decisionHandler(.cancel)
+            if action.navigationType == .linkActivated, ["https", "http", "mailto"].contains(url.scheme ?? "") {
+                UIApplication.shared.open(url)
+            }
+        }
+    }
+
+    func webView(_ view: WKWebView, decidePolicyFor response: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        guard webView === view else { decisionHandler(.cancel); return }
+        // Only a prepared HTML document can be retried. Proxy responses, mutations
+        // and subframes must never trigger another request with fresh credentials.
+        guard response.isForMainFrame, (response.response as? HTTPURLResponse)?.statusCode == 403,
+              let url = response.response.url, isLocal(url), let request = documentGETURL, let gateway else {
+            decisionHandler(.allow)
+            return
+        }
+        // HTTP can normalize the root path and omit the fragment. Keep the original URL.
+        let path = url.path.isEmpty ? "/" : url.path
+        guard path == (request.path.isEmpty ? "/" : request.path), url.query == request.query,
+              !gateway.policy.isProxyPath(path), !path.hasPrefix("/__uchiyomi/"),
+              activeUI?.asset(for: path)?.path.hasSuffix(".html") == true else {
+            decisionHandler(.allow)
+            return
+        }
+        // WebKit reports the canceled response as a provisional load failure.
+        provisionalNavigation = nil
+        decisionHandler(.cancel)
+        guard !retryingAccess else {
+            // A local access failure says nothing about the saved UI's compatibility.
+            startupTask?.cancel(); startupTask = nil
+            error = "Uchiyomi couldn’t reopen the reader. Tap Try again to reconnect."
+            return
+        }
+        retryingAccess = true
+        let document = appControlsDocument
+        Task { [weak self, weak view] in
+            guard let self, let view, self.webView === view else { return }
+            await NativeWebView.installGatewayCookie(gateway.policy, in: view.configuration.websiteDataStore)
+            guard self.webView === view, self.appControlsDocument == document,
+                  self.documentGETURL == request else { return }
+            view.load(URLRequest(url: request))
+        }
+    }
+
+    func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard let navigation, navigation === provisionalNavigation else { return }
+        navigationFailed(view, error: error)
+    }
+
+    func webViewWebContentProcessDidTerminate(_ view: WKWebView) {
+        guard webView === view else { return }
+        readerDocumentStarted(view)
+        Task { [weak self, weak view] in
+            guard let self, let view, self.webView === view else { return }
+            await self.reload()
+        }
+    }
+
+    func webView(_ view: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        navigationFailed(view, error: error)
     }
 }

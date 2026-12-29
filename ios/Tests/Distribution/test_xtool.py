@@ -36,6 +36,8 @@ class XtoolTests(unittest.TestCase):
         self.assertEqual(info['CFBundleIdentifier'], 'com.uchiyomi.reader')
         self.assertEqual(info['CFBundleVersion'], '2026111002')
         self.assertEqual(info['UIDeviceFamily'], [1, 2])
+        self.assertEqual(info['UIBackgroundModes'], ['processing'])
+        self.assertEqual(info['BGTaskSchedulerPermittedIdentifiers'], [info['CFBundleIdentifier'] + '.downloads.*'])
         self.assertEqual(info['WKAppBoundDomains'], ['localhost'])
         self.assertEqual(info['NSAppTransportSecurity'], {'NSAllowsLocalNetworking': True})
         self.assertEqual(info['MinimumOSVersion'], '17.0')

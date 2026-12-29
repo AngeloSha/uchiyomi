@@ -37,15 +37,25 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, {'Content-Type': 'application/octet-stream', 'Cache-Control': 'private, no-store', 'Vary': '*', 'X-Uchiyomi-Private': '1'});
     res.end(Buffer.from([0,255,9,128])); return;
   }
-  if (req.url === '/api/stream') {
+  if (req.url === '/api/stream' || req.url === '/api/stream-until-cancel') {
     res.setHeader('Content-Type', 'application/octet-stream');
     stats.streaming++;
+    res.once('finish', () => { stats.completed++; });
+    res.once('close', () => { stats.streaming--; });
+    if (req.url === '/api/stream-until-cancel') {
+      // Deliver one proxy chunk, then wait for the client to disconnect. If cancellation
+      // breaks, the watchdog finishes the response so the test fails instead of hanging.
+      res.write(Buffer.alloc(65536));
+      const watchdog = setTimeout(() => res.end(Buffer.alloc(31 * 65536)), 10000);
+      res.once('close', () => clearTimeout(watchdog));
+      return;
+    }
     let count = 0;
     const interval = setInterval(() => {
       res.write(Buffer.alloc(65536, count++ % 256));
-      if (count === 32) { stats.completed++; clearInterval(interval); res.end(); }
+      if (count === 32) { clearInterval(interval); res.end(); }
     }, 20);
-    res.on('close', () => { stats.streaming--; clearInterval(interval); });
+    res.once('close', () => clearInterval(interval));
     return;
   }
   if (req.url === '/auth/slow-login') {

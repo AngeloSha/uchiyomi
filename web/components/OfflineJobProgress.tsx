@@ -8,6 +8,7 @@ export function offlineSavedCount(saved: number, total: number): string {
 
 export function offlineFailureText(error: OfflineJob['error']): string {
   if (error === 'storage') return tr('Free up space on this device and try again.');
+  if (error === 'import') return tr('Couldn’t save the chapter for offline reading. Retry to use the copy already on this device.');
   if (error === 'network') return tr('The connection to the server failed. Check your connection and try again.');
   return tr('The download could not be completed.');
 }
@@ -45,7 +46,7 @@ export function OfflineJobProgress({ job, onRetry, onDismiss, onControl }: {
   const pending = job.state === 'pausing' || job.state === 'cancelling';
   const count = job.bookIds.length;
   const chapters = offlineSavedCount(job.saved, count);
-  const showPages = job.state === 'saving' && job.pagesTotal > 0;
+  const showPages = (job.state === 'saving' || job.state === 'preparing') && job.pagesTotal > 0;
   const pages = tr('{done}/{total} pages', { done: job.pagesDone, total: job.pagesTotal });
   const received = transferSize(job.received);
   const downloaded = job.totalBytes == null ? received : tr('{done} of {total}', { done: received, total: transferSize(job.totalBytes) });

@@ -14,7 +14,8 @@ import { learnDirectionWith, directionFromAniListMatch } from '../lib/readingDir
 import { learnTypeFromAniListWith } from '../lib/seriesType';
 import { automaticAniListAllowed, withAniListMutation } from '../lib/anilistPolicy';
 import { linkSeriesWith } from '../lib/trackers';
-import { LIBRARY_ROOT, cbzPageAt } from '../lib/library';
+import { LIBRARY_ROOT, cbzPageAt, openChapterPages } from '../lib/library';
+import type { BundlePage } from '../lib/offlineTransfer';
 import { cfSession, withSolverDeadline } from '../lib/sources/flaresolverr';
 import { solverMayVisit } from '../lib/sources/imageHosts';
 import { getSource, isSwAdapterId } from '../lib/sources';
@@ -27,6 +28,8 @@ import { suwayomiUrl, suwayomiBase, suwayomiFetch, onEngineOrigin } from '../lib
 import { fetchPublic, readCapped, withoutCredentials, MAX_COVER_BYTES, MAX_ICON_BYTES, MAX_HTML_BYTES } from '../lib/safeFetch';
 import { env } from '../env';
 import { readLocalSeriesArt } from '../lib/localSeriesArt';
+import { Readable } from 'node:stream';
+import { MAX_PAGE_BYTES } from '../lib/archiveCaps';
 import { basename, join, resolve, sep } from 'path';
 import { readFile, stat } from 'fs/promises';
 import { q, one } from '../lib/db';
@@ -49,12 +52,13 @@ async function fetchUpstream(path: string): Promise<Buffer> {
 
 async function fetchUpstreamWithType(path: string): Promise<{ buffer: Buffer; contentType: string }> {
   const res = await komgaImage(path);
-  if (res.statusCode >= 400) {
-    const t = await res.body.text();
-    throw Object.assign(new Error(`upstream ${res.statusCode}`), { statusCode: res.statusCode, body: t });
+  if (res.statusCode !== 200) {
+    res.body.destroy();
+    throw Object.assign(new Error('upstream page unavailable'), { statusCode: res.statusCode >= 400 ? res.statusCode : 502 });
   }
+  const stream = Readable.toWeb(res.body) as ReadableStream<Uint8Array>;
   return {
-    buffer: Buffer.from(await res.body.arrayBuffer()),
+    buffer: await readCapped(new Response(stream), MAX_PAGE_BYTES),
     contentType: (res.headers['content-type'] as string) || 'image/jpeg',
   };
 }
@@ -846,6 +850,42 @@ export const serveLibBookThumb = async (req: FastifyRequest, reply: FastifyReply
     return { buffer, contentType: 'image/webp' };
   });
 };
+async function versionedPage(abs: string, pageNo: number, fileVersion: string, source?: ReturnType<typeof openChapterPages>) {
+  const page = source ? await source.read(pageNo - 1) : await pageOrGone(abs, pageNo - 1);
+  if (await pageFileVersion(abs) !== fileVersion)
+    throw Object.assign(new Error('The chapter changed while reading this page. Restart its download.'), { statusCode: 409 });
+  return page;
+}
+
+/** One reader per transfer. Recheck visibility and version before using an open archive for each page. */
+export function offlinePageReader(ctx: ViewCtx, id: string) {
+  let book: { abs: string; version: string; source: ReturnType<typeof openChapterPages> } | undefined;
+  async function current(contentVersion?: string) {
+    const abs = await bookFileAbs(id, ctx);
+    if (!abs) throw Object.assign(new Error('chapter unavailable'), { statusCode: 404 });
+    const version = pageFileVersionOf(await stat(abs));
+    if ((contentVersion !== undefined && contentVersion !== version) ||
+        (book && (book.abs !== abs || book.version !== version)))
+      throw Object.assign(new Error('page_version_changed'), { statusCode: 409 });
+    return book ??= { abs, version, source: openChapterPages(abs) };
+  }
+  return {
+    async pageSizes(first: BundlePage) {
+      if (!id.startsWith('b_')) return;
+      const { source } = await current(first.contentVersion);
+      return source.pageSizes?.();
+    },
+    async read({ number, contentVersion }: BundlePage): Promise<Buffer> {
+      if (!id.startsWith('b_')) return (await fetchUpstreamWithType(komga.bookPagePath(id, number))).buffer;
+      const { abs, version, source } = await current(contentVersion);
+      const page = await versionedPage(abs, number, version, source);
+      if (!page) throw new Error('page unavailable');
+      return page.bytes;
+    },
+    async close() { await book?.source.close(); },
+  };
+}
+
 /**
  * One page of a chapter, 1-based. `w` in 64..2000 answers a webp downscale; `fit` in 64..2000 the page for a screen that
  * shows it that wide (pageForScreen, #234); anything else the original bytes.
@@ -869,12 +909,7 @@ export const serveLibBookPage = async (req: FastifyRequest, reply: FastifyReply,
   const requestedVersion = (req.query as Record<string, unknown>).cv;
   if (requestedVersion !== undefined && requestedVersion !== fileVersion)
     return reply.code(409).send({ error: 'page_version_changed', message: 'The chapter changed. Reload its page list or restart this download.' });
-  const currentPage = async () => {
-    const page = await pageOrGone(abs, pageNo - 1);
-    if (await pageFileVersion(abs) !== fileVersion)
-      throw Object.assign(new Error('The chapter changed while reading this page. Restart its download.'), { statusCode: 409 });
-    return page;
-  };
+  const currentPage = () => versionedPage(abs, pageNo, fileVersion);
   if (tl && !w) {
     const engine = (await translateOn()) ? await engineKey(tlAll) : null;
     const done = engine ? await doneTranslation(id, pageNo, tl, engine) : null;

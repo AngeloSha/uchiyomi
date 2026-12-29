@@ -2,7 +2,7 @@
   "_meta": {
     "language": "fr",
     "note": "Machine-assisted translation, reviewed for tone but not by a native speaker. Corrections are very welcome: edit this file and open a pull request. Keys are the English source strings, so a missing entry falls back to English.",
-    "strings": 4970
+    "strings": 4971
   },
   "AniList manga URL or ID": "URL ou identifiant du manga sur AniList",
   "Could not load the AniList link.": "Impossible de charger le lien AniList.",
@@ -3645,6 +3645,7 @@
   "{n} series match": "{n} séries correspondent",
   "Couldn’t load your library": "Impossible de charger votre bibliothèque",
   "Couldn’t load more": "Impossible d’en charger plus",
+  "Couldn’t save the chapter for offline reading. Retry to use the copy already on this device.": "Impossible d’enregistrer le chapitre pour le lire hors ligne. Réessayez pour utiliser la copie déjà présente sur cet appareil.",
   "AniList score": "Note AniList",
   "Actions for {title}": "Actions pour {title}",
   "That is a client ID, not the token.": "C’est un identifiant client, pas le jeton.",

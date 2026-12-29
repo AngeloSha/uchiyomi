@@ -31,6 +31,7 @@ final class Gateway: @unchecked Sendable {
     let policy: GatewayPolicy
     private let ui: PreparedUI
     private let client: RemoteClient
+    private let transfers: BackgroundTransfers
     private let queue = DispatchQueue(label: "uchiyomi.loopback")
     private var listener: NWListener?
     private var connections: [UUID: HTTPConnection] = [:]
@@ -39,10 +40,41 @@ final class Gateway: @unchecked Sendable {
     private var startWaiters: [CheckedContinuation<Void, Error>] = []
     private var stopWaiters: [CheckedContinuation<Void, Never>] = []
 
-    init(profile: ServerProfile, ui: PreparedUI, client: RemoteClient) {
+    init(profile: ServerProfile, ui: PreparedUI, client: RemoteClient, transfers: BackgroundTransfers = .shared) {
         policy = GatewayPolicy(profile: profile, token: SymmetricKey(size: .bits256).withUnsafeBytes { Data($0).base64EncodedString() })
         self.ui = ui
         self.client = client
+        self.transfers = transfers
+    }
+
+    // An NWListener can still report ready after suspension even if new connections fail.
+    // Check the actual loopback path. An anonymous request must reach our local access
+    // check, without sending a reader token or asking the remote server for anything.
+    func isReachable() async -> Bool {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.urlCache = nil
+        config.timeoutIntervalForResource = 2
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        do {
+            let (bytes, response) = try await session.bytes(from: policy.profile.localOrigin, delegate: ProbeDelegate())
+            guard (response as? HTTPURLResponse)?.statusCode == 403 else { return false }
+            var body = Data()
+            for try await byte in bytes {
+                guard body.count < 128 else { return false }
+                body.append(byte)
+            }
+            return try JSONDecoder().decode([String: String].self, from: body)["error"] == "local_access_denied"
+        } catch { return false }
+    }
+
+    private final class ProbeDelegate: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
     }
 
     func start() async throws {
@@ -69,6 +101,7 @@ final class Gateway: @unchecked Sendable {
                             self.ready = true
                             self.finishStarting()
                         case .failed(let error):
+                            self.ready = false
                             self.finishStarting(error)
                             listener?.cancel()
                         case .cancelled:
@@ -126,6 +159,7 @@ final class Gateway: @unchecked Sendable {
         guard let path = request.path else { return .message(400, "invalid_path") }
         // Browser authorization happens on the server and only the native transport redeems its code.
         if path == "/auth/mobile" || path.hasPrefix("/auth/mobile/") { return .message(404, "not_found") }
+        if path.hasPrefix(BackgroundTransfers.route) { return await transfers.respond(request, profile: policy.profile) }
         if policy.isProxyPath(path) { return await client.proxy(request) }
         guard request.method == "GET" || request.method == "HEAD" else { return .message(405, "method_not_allowed") }
         guard let asset = ui.asset(for: path) else { return .message(404, "asset_not_prepared") }
@@ -146,7 +180,8 @@ private final class HTTPConnection: @unchecked Sendable {
     private lazy var decoder = HTTPRequestDecoder(accept: accept, bodyLimit: { request in
         // The server caps a file/image chapter at 16 GiB even when UPLOAD_MAX_MB is increased.
         // Multipart headers need additional room; ordinary JSON/import routes stay bounded separately.
-        request.path == "/api/library/upload" ? 16 * 1024 * 1024 * 1024 + 16 * 1024 * 1024 : 32 * 1024 * 1024
+        if request.path?.hasPrefix(BackgroundTransfers.route) == true { return 16_384 }
+        return request.path == "/api/library/upload" ? 16 * 1024 * 1024 * 1024 + 16 * 1024 * 1024 : 32 * 1024 * 1024
     })
     private var task: Task<Void, Never>?
     private var timeout: DispatchWorkItem?

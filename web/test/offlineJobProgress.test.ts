@@ -39,7 +39,7 @@ test('queued chapters show the saved count before the first byte or speed measur
 test('routine transitions keep the saved count directly under the title', () => {
   // Reintroduce by moving the status line below the bars, or showing Retry remaining for a healthy job: the
   // title-then-count match or the doesNotMatch fails.
-  for (const state of ['queued', 'saving'] as const) {
+  for (const state of ['queued', 'transferring', 'saving', 'preparing', 'reconnecting'] as const) {
     const { html } = render({ state, saved: 2 });
     assert.match(html, /Test Series<\/h3><p[^>]*role="status">2 of 4 chapters saved\.<\/p>/);
     assert.doesNotMatch(html, /downloader|background|checking progress|retry remaining|dismiss/i);
@@ -50,6 +50,21 @@ test('a failed transfer offers recovery without naming the downloader', () => {
   // Reintroduce by dropping the Retry remaining button for 'transfer' errors: the last match fails and a failed
   // batch has no way forward but Dismiss.
   const { html } = render({ state: 'failed', error: 'transfer', saved: 2 });
+  assert.doesNotMatch(html, /downloader|reconnect/i);
+  assert.match(html, /The download could not be completed\./);
+  assert.match(html, />Retry remaining<\/button>/);
+});
+
+test('a temporary interruption keeps the same progress bars and download size', () => {
+  const progress = { saved: 2, received: 4096, totalBytes: 8192 };
+  const active = render({ ...progress, state: 'transferring' });
+  const waiting = render({ ...progress, state: 'reconnecting' });
+  assert.equal(waiting.stats.Downloaded, '4.0 KB of 8.0 KB');
+  assert.deepEqual(waiting.bars, active.bars);
+});
+
+test('a device failure offers recovery without naming the downloader', () => {
+  const { html } = render({ state: 'failed', error: 'device', saved: 2 });
   assert.doesNotMatch(html, /downloader|reconnect/i);
   assert.match(html, /The download could not be completed\./);
   assert.match(html, />Retry remaining<\/button>/);

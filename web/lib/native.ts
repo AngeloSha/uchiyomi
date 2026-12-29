@@ -5,6 +5,7 @@ export interface NativeHost {
   serverOrigin: string;
   ready?: () => void;
   serverSignIn?: { version: 1; hostedOnly?: boolean };
+  offlineTransfers?: { version: 1; batchStatus?: boolean };
   appActions?: { version: 1; request: (action: NativeAppAction | 'controls-ready' | 'controls-unavailable') => void };
 }
 
@@ -55,6 +56,12 @@ export function nativeSignInHost(enabled?: boolean): string | null {
 
 export function usesNativeCache(): boolean {
   return nativeHost() !== null;
+}
+
+/** Cached frontends and the wrapper can update independently. Only an explicit opt-in changes the queue. */
+export function nativeTransfers() {
+  const capability = nativeHost()?.offlineTransfers;
+  return capability?.version === 1 ? capability : null;
 }
 
 /** Copy/share links must leave the phone with the public server origin. */

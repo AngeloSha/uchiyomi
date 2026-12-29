@@ -68,6 +68,11 @@ components:
       in: header
       name: x-auth-key
       description: KOReader sends the MD5 of its dummy password; the API token in x-auth-user authenticates the account.
+    offlineGrant:
+      type: http
+      scheme: basic
+      description: >-
+        HTTP Basic for the Uchiyomi Offline Transfer realm. The username is offline and the password is the chapter grant.
     refreshCookie:
       type: apiKey
       in: cookie
@@ -7846,6 +7851,61 @@ paths:
           description: Not found, or not visible to this account
         "410":
           description: The chapter is a pruned tombstone and has no pages to download.
+  /api/books/{id}/offline-transfer:
+    post:
+      tags: [downloads]
+      summary: Authorize a background transfer of one visible chapter.
+      operationId: createOfflineTransfer
+      security:
+        - bearer: []
+          refreshCookie: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                deviceId:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                  description: Registers this device's download before background handoff. A repeated request preserves an existing complete copy.
+      responses:
+        "400": { description: Invalid device ID. }
+        "200":
+          description: The grant is retryable until its session ends or it expires, within 24 hours.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [path, grant]
+                properties:
+                  path: { type: string, const: /api/offline-transfer }
+                  grant: { type: string }
+        "401": { description: The access token and live session cookie are required. }
+        "404": { description: Chapter unavailable to the viewer. }
+        "410": { description: The chapter file was pruned. }
+  /api/offline-transfer:
+    get:
+      tags: [downloads]
+      summary: Stream the authorized chapter's offline manifest and page bytes.
+      operationId: getOfflineTransfer
+      security:
+        - offlineGrant: []
+      responses:
+        "200":
+          description: UYO1 framed file, in manifest page order. See the Offline downloads section in docs/api.md.
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401": { description: Invalid or expired grant, inactive session or local-only session outside the local network. }
+        "404": { description: Chapter unavailable to the viewer. }
+        "410": { description: The chapter file was pruned. }
+        "413": { description: The chapter exceeds the transfer size limit. }
+        "422": { description: Empty or invalid chapter page list. }
   /api/downloads:
     get:
       tags:
