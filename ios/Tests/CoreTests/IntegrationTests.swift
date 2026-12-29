@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import Network
 import Testing
 @testable import UchiyomiCore
 
@@ -192,6 +193,23 @@ final class IntegrationTests {
         #expect(unavailable.status == 503)
     }
 
+    // A parallel test or a client connection can own a randomly chosen port. Only
+    // retry the initial bind. Restarting a saved gateway must still reuse its port.
+    private func startGateway(ui: PreparedUI, client: RemoteClient) async throws -> Gateway {
+        var retries = 3
+        while true {
+            let profile = ServerProfile(id: UUID(), origin: origin, port: UInt16.random(in: 49152...60999))
+            let gateway = Gateway(profile: profile, ui: ui, client: client)
+            do {
+                try await gateway.start()
+                return gateway
+            } catch NWError.posix(.EADDRINUSE) where retries > 0 {
+                await gateway.stop()
+                retries -= 1
+            }
+        }
+    }
+
     @Test func testCachedRoutesWithoutUpstreamAndListenerRestart() async throws {
         let client = try RemoteClient(origin: origin, vault: MemoryVault())
         defer { client.cancel() }
@@ -204,9 +222,8 @@ final class IntegrationTests {
         let loaded = try await cache.load()
         let ui = try #require(loaded)
         fixture.terminate(); fixture.waitUntilExit()
-        let profile = ServerProfile(id: UUID(), origin: origin, port: UInt16.random(in: 49152...60999))
-        let gateway = Gateway(profile: profile, ui: ui, client: client)
-        try await gateway.start()
+        let gateway = try await startGateway(ui: ui, client: client)
+        let profile = gateway.policy.profile
         let session = URLSession(configuration: .ephemeral)
         defer { session.invalidateAndCancel() }
         func get(_ path: String, authorized: Bool = true) async throws -> (Data, Int) {
@@ -238,11 +255,10 @@ final class IntegrationTests {
         defer { client.cancel() }
         let cache = AssetCache(root: directory)
         let ui = try await cache.prepare(client: client) { _, _ in }
-        let profile = ServerProfile(id: UUID(), origin: origin, port: UInt16.random(in: 49152...60999))
-        let gateway = Gateway(profile: profile, ui: ui, client: client)
-        try await gateway.start()
+        let gateway = try await startGateway(ui: ui, client: client)
+        let profile = gateway.policy.profile
         let session = URLSession(configuration: .ephemeral)
-        var request = URLRequest(url: profile.localOrigin.appendingPathComponent("api/stream"))
+        var request = URLRequest(url: profile.localOrigin.appendingPathComponent("api/stream-until-cancel"))
         request.httpShouldHandleCookies = false
         request.setValue("\(gateway.policy.cookieName)=\(gateway.policy.token)", forHTTPHeaderField: "Cookie")
         func stats() async throws -> [String: Any] {
@@ -255,6 +271,7 @@ final class IntegrationTests {
             var iterator = bytes.makeAsyncIterator()
             #expect(try await iterator.next() == 0)
             let during = try await stats()
+            #expect(during["streaming"] as? Int == 1)
             #expect(during["completed"] as? Int == 0, "The gateway buffered the whole download before delivering it")
             session.invalidateAndCancel()
             var stopped = false
@@ -267,6 +284,7 @@ final class IntegrationTests {
             #expect(end["completed"] as? Int == 0)
             let complete = try await client.proxy(HTTPRequest(method: "GET", target: "/api/stream", headers: [:], body: Data())).collected()
             #expect(complete.body.count == 32 * 65536)
+            #expect(try await stats()["completed"] as? Int == 1)
             for n in 0..<32 { #expect(complete.body[n * 65536] == UInt8(n)) }
             let truncated = await client.proxy(HTTPRequest(method: "GET", target: "/api/truncated", headers: [:], body: Data()))
             if truncated.status == 200 {
@@ -316,7 +334,7 @@ final class IntegrationTests {
         let client = try RemoteClient(origin: origin, vault: MemoryVault())
         let observer = try RemoteClient(origin: origin, vault: MemoryVault())
         defer { client.cancel(); observer.cancel() }
-        let reply = await client.proxy(HTTPRequest(method: "GET", target: "/api/stream", headers: [:], body: Data()))
+        let reply = await client.proxy(HTTPRequest(method: "GET", target: "/api/stream-until-cancel", headers: [:], body: Data()))
         #expect(reply.status == 200)
         let stream = try #require(reply.stream)
         var received = 0
