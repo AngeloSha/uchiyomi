@@ -75,6 +75,28 @@ test('bytes formats human sizes', () => {
   assert.equal(bytes(null), bytes(0));
 });
 
+test('bytes carries rounded sizes into the next unit', () => {
+  assert.equal(bytes(1023.4), '1023 B');
+  assert.equal(bytes(1023.5), '1.0 KB');
+  assert.equal(bytes(1023.6), '1.0 KB');
+  assert.equal(bytes(1024), '1.0 KB');
+  assert.equal(bytes(1_048_063), '1023 KB');
+  assert.equal(bytes(1_048_064), '1.0 MB');
+  assert.equal(bytes(1_048_570), '1.0 MB');
+  assert.equal(bytes(1_048_575), '1.0 MB');
+  assert.equal(bytes(1_048_576), '1.0 MB');
+  assert.equal(bytes(1_073_217_535), '1023 MB');
+  assert.equal(bytes(1_073_217_536), '1.0 GB');
+  assert.equal(bytes(1_073_741_000), '1.0 GB');
+  assert.equal(bytes(1024 ** 4), '1024 GB', 'GB remains the largest unit');
+  assert.equal(bytes(1.5 * 1024 ** 4), '1536 GB');
+  assert.equal(bytes(1536), '1.5 KB');
+  assert.equal(bytes(10 * 1024), '10 KB');
+  assert.equal(bytes(2.5 * 1024 ** 3), '2.5 GB');
+  assert.equal(bytes(-1), '0 MB');
+  assert.equal(bytes(0), '0 MB');
+});
+
 test('progressOf reports a 0..1 fraction for the progress bar', () => {
   assert.equal(progressOf({ media: { pagesCount: 100 }, readProgress: { page: 50, completed: false } }), 0.5);
   assert.equal(progressOf({ media: { pagesCount: 100 }, readProgress: { page: 10, completed: true } }), 1, 'completed is always full');
