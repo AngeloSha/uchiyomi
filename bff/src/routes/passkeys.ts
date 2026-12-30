@@ -436,7 +436,7 @@ export async function registerPasskeys(app: FastifyInstance, { origin, signedIn 
       return refuse(req, reply, invalid);
     };
     if (!pending || !body.success) return fail();
-    const { response } = body.data;
+    const { response, ...device } = body.data;
     const key = await one<Passkey>(
       'SELECT id, user_id, public_key, counter, device_type FROM passkeys WHERE credential_id = $1 AND rp_id = $2',
       [response.id, rpID],
@@ -464,7 +464,7 @@ export async function registerPasskeys(app: FastifyInstance, { origin, signedIn 
         const setCookie = await saveChallenge(query, origin, 'code', { user, passkeyId: key.id });
         return { setCookie };
       }
-      return startSession(req, user, 'passkey', body.data, query);
+      return startSession(req, user, { ...device, via: 'passkey' }, query);
     });
     if (!result) return fail();
     if ('setCookie' in result) {
@@ -479,6 +479,7 @@ export async function registerPasskeys(app: FastifyInstance, { origin, signedIn 
     const token = req.cookies[cookie('code')];
     const body = codeBody.safeParse(req.body);
     if (!token || !body.success) return refuse(req, reply, invalid);
+    const { code, ...device } = body.data;
     const params = [sha256(token), origin];
     const lookup = `SELECT user_id, account_state FROM passkey_challenges WHERE cookie_hash = $1 AND origin = $2
                     AND purpose = 'code' AND expires_at > clock_timestamp()`;
@@ -489,10 +490,10 @@ export async function registerPasskeys(app: FastifyInstance, { origin, signedIn 
       if (!user?.totp_enabled || pending.account_state !== accountState(user)) return invalid;
       // Recheck after waiting on the account lock. Deleting the passkey cascades to this row.
       if (!(await query(lookup + ' FOR UPDATE', params)).length) return invalid;
-      const denied = lockedRefusal(user) ?? await checkSecondFactor(user, body.data.code, query);
+      const denied = lockedRefusal(user) ?? await checkSecondFactor(user, code, query);
       if (denied?.body.error === 'totp_invalid') return denied; // Retry within the original deadline and lock budget.
       await query('DELETE FROM passkey_challenges WHERE cookie_hash = $1', [params[0]]);
-      return denied ?? startSession(req, user, 'passkey', body.data, query);
+      return denied ?? startSession(req, user, { ...device, via: 'passkey' }, query);
     });
     if (!('status' in result) || result.body.error !== 'totp_invalid') reply.clearCookie(cookie('code'), cookieOptions);
     if ('status' in result) return refuse(req, reply, result);

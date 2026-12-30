@@ -108,14 +108,15 @@ export async function checkSecondFactor(user: FullUser, code?: string, query = q
 }
 
 export async function startSession(
-  req: FastifyRequest, user: FullUser, via: 'password' | 'passkey',
-  device: { deviceId?: string; deviceName?: string; remember?: boolean }, query = q,
+  req: FastifyRequest, user: Pick<FullUser, 'id' | 'username' | 'role'>,
+  options: { via: 'password' | 'passkey'; deviceId?: string; deviceName?: string; remember?: boolean }, query = q,
 ) {
+  const { via, deviceId, deviceName, remember } = options;
   await resetFailedLogins(user.id, query);
   const refresh = await issueRefreshToken(user.id, {
-    deviceId: device.deviceId, deviceName: device.deviceName, via,
+    deviceId, deviceName, via,
     ip: clientIp(req), userAgent: req.headers['user-agent'] || null,
   }, query);
-  return { refresh, via, id: user.id, username: user.username, role: user.role, remember: device.remember };
+  return { refresh, via, id: user.id, username: user.username, role: user.role, remember };
 }
 export type StartedSession = Awaited<ReturnType<typeof startSession>>;

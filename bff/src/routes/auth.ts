@@ -218,7 +218,7 @@ export default async function authRoutes(app: FastifyInstance) {
   if (local || rescueAdmin()) app.post('/auth/login', { config: SIGN_IN_LIMIT }, async (req, reply) => {
     const parsed = loginBody.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: 'bad_request' });
-    const { password, code } = parsed.data;
+    const { password, code, deviceId, deviceName, remember } = parsed.data;
     const username = (parsed.data.username || 'admin').trim();
     const budget = await signInPair(req, { increment: false });
     if (!budget.isAllowed && budget.isExceeded) {
@@ -263,7 +263,8 @@ export default async function authRoutes(app: FastifyInstance) {
     }
     const denied = lockedRefusal(user) ?? await checkSecondFactor(user, code);
     if (denied) return refuse(req, reply, denied);
-    return signedIn(req, reply, await startSession(req, user, 'password', parsed.data));
+    const session = await startSession(req, user, { via: 'password', deviceId, deviceName, remember });
+    return signedIn(req, reply, session);
   });
 
   // public branding + whether sign-up is open (for the login screen)
