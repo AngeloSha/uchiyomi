@@ -77,7 +77,7 @@ test('mobile sign-in uses the approved account and proof of possession', { skip:
     });
 
     // ⚠️ The security boundary. Reintroduce by dropping the userIdOf(req) comparison in /auth/mobile/authorize, or by
-    // adding 'switch', 'local-pick' or 'mobile' to canAuthorize in lib/mobileSignIn.ts: a home profile or another phone
+    // adding 'switch', 'local-pick' or 'mobile' to browserCredential in lib/auth.ts: a home profile or another phone
     // could then mint a full session, and this test fails.
     await t.test('authorization requires the same account and a credential-bearing browser session', async () => {
       const foreign = await issueRefreshToken(otherUser, { via: 'password' });

@@ -153,7 +153,25 @@ export const refreshExpiresAt = () => Date.now() + env.REFRESH_TTL_DAYS * 24 * 6
  * each is good only from the local network (clientZone), on every request, and creates no credential
  * (requireCredentialSession).
  */
-export type SessionVia = 'password' | 'oidc' | 'desktop' | 'mobile' | 'register' | 'setup' | 'switch' | 'local-pick';
+export type SessionVia = 'password' | 'passkey' | 'oidc' | 'desktop' | 'mobile' | 'register' | 'setup' | 'switch' | 'local-pick';
+
+// Null predates session provenance. Those browser sessions were opened with credentials.
+// ⚠️ An allowlist on purpose: a home profile ('switch', 'local-pick') or another phone ('mobile') must never mint a
+// full session. A new SessionVia stays refused until it is added here deliberately.
+export const browserCredential = (via: string | null) =>
+  via === null || via === 'password' || via === 'passkey' || via === 'oidc' || via === 'setup' || via === 'register';
+
+// Call with the account locked. The client may have refreshed while a sign-in or enrollment was
+// being verified. Follow its stable session ID and exclude concurrent revocation until commit.
+export async function liveCredentialSession(
+  query: typeof q, userId: string, sessionId: string, accepts: (via: string | null) => boolean,
+): Promise<boolean> {
+  const [source] = await query<{ via: string | null }>(
+    `SELECT via FROM refresh_tokens WHERE COALESCE(session_id, id) = $1 AND user_id = $2
+       AND revoked_at IS NULL AND expires_at > clock_timestamp() FOR SHARE`, [sessionId, userId],
+  );
+  return !!source && accepts(source.via);
+}
 
 /** A session entered without a credential: held to the local network. A row from before the column (null) had one. */
 export const withoutCredential = (via: string | null | undefined): boolean => via === 'switch' || via === 'local-pick';
@@ -482,8 +500,8 @@ export function passwordError(pw: string): string | null {
  * one statement, so failures racing each other still each count. Reintroduce by dropping the `locked_until <= now()`
  * cases: "a failure after a lock has run out counts from one" in accountLock.int.test.ts is locked again at once.
  */
-export async function recordFailedLogin(userId: string): Promise<boolean> {
-  const row = await one<{ failed_logins: number }>(
+export async function recordFailedLogin(userId: string, query = q): Promise<boolean> {
+  const [row] = await query<{ failed_logins: number }>(
     `UPDATE users SET
        failed_logins = CASE WHEN locked_until <= now() THEN 1 ELSE failed_logins + 1 END,
        locked_until = CASE
@@ -495,8 +513,8 @@ export async function recordFailedLogin(userId: string): Promise<boolean> {
   );
   return (row?.failed_logins ?? 0) >= MAX_FAILED;
 }
-export const resetFailedLogins = (userId: string) =>
-  q('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = $1', [userId]);
+export const resetFailedLogins = (userId: string, query = q) =>
+  query('UPDATE users SET failed_logins = 0, locked_until = NULL WHERE id = $1', [userId]);
 
 /**
  * Spend a two-factor code's step (lib/totp.ts totpStep): true when it is later than the last step this account used,
@@ -504,11 +522,11 @@ export const resetFailedLogins = (userId: string) =>
  * once (RFC 6238 section 5.2); the ±1 step drift window had made each one good for about a minute and a half.
  * Reintroduce by accepting any matching step: "a code signs in once" in totpReplay.int.test.ts signs in twice.
  */
-export const spendTotpStep = async (userId: string, step: number): Promise<boolean> =>
-  !!(await one(
+export const spendTotpStep = async (userId: string, step: number, query = q): Promise<boolean> =>
+  !!(await query(
     'UPDATE users SET totp_last_step = $2 WHERE id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2) RETURNING id',
     [userId, step],
-  ));
+  )).length;
 
 /** Returns the unlock time if the account is currently locked, else null. */
 export function lockedUntil(user: { locked_until?: string | Date | null }): Date | null {

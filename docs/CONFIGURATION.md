@@ -16,7 +16,11 @@ The ones worth knowing:
 - `SOURCES_PATH`: host path to a built source pack (empty by default = no sources).
 - `WEB_PORT`: host port the app is published on — `8080` everywhere. (`SPLIT_WEB_PORT`, default `8081`, is
   the split's own port under `--profile split`, so both can run side by side.)
-- `PUBLIC_ORIGIN`: the URL the app is served from (match your domain behind a reverse proxy).
+- `PUBLIC_ORIGIN` sets the URL the app is served from. To enable passkeys, use a stable HTTPS origin such as
+  `https://reader.example.com`, including the port if nonstandard, with no subpath. The reverse proxy must
+  preserve the browser's Origin header. Uchiyomi uses the hostname as the WebAuthn relying party ID and
+  offers passkeys at this exact origin. Other addresses keep their usual sign-in methods. Before moving to
+  a new hostname, check that your password and any second factor work, then enroll again on the new site.
 - `TRUST_PROXY`: which peers may tell the app the visitor's address in `X-Forwarded-For` (sign-in rate limits and
   the activity log use it). The default, `loopback, linklocal, uniquelocal`, trusts a proxy on this machine, in
   Docker or on your LAN: nginx, Nginx Proxy Manager, Caddy, Traefik, an Umbrel or CasaOS app proxy, a Cloudflare

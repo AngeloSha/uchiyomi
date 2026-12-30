@@ -25,6 +25,7 @@
     "@fastify/swagger": "^9.10.0",
     "@fastify/swagger-ui": "^6.1.5",
     "@node-rs/argon2": "^2.2.2",
+    "@simplewebauthn/server": "^14.2.1",
     "adm-zip": "^0.6.1",
     "fastify": "^5.12.10",
     "mupdf": "^1.28.6",
@@ -46,6 +47,7 @@
     "@types/node": "^24.19.5",
     "@types/pg": "^8.11.10",
     "@types/qrcode": "^1.5.5",
+    "ajv": "^8.20.0",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "yaml": "^2.9.1"

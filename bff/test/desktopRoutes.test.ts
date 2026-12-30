@@ -1,4 +1,4 @@
-// On desktop, the hidden routes answer 404 and the route table is the server's minus external-reader APIs,
+// On desktop, the hidden routes answer 404 and the route table is the server's minus external-reader and passkey APIs,
 // plus the sign-in handshake -- nothing else moves.
 //
 // Builds the app the way openapiCoverage.test.ts does (the real route plugins, in server.ts's order), with the
@@ -116,19 +116,19 @@ test('every hidden route is a real route of the server build', async () => {
   assert.equal(new Set(DESKTOP_HIDDEN_ROUTES).size, DESKTOP_HIDDEN_ROUTES.length, 'a hidden route is listed twice');
 });
 
-test('the desktop route table = the server table - external-reader APIs + POST /auth/desktop', async () => {
+test('the desktop route table excludes external-reader and passkey APIs and adds only POST /auth/desktop', async () => {
   const { app, table } = await desktopApp();
   await app.close();
   const off = offTable();
   const sharing = await sharingRoutes();
   assert.ok(sharing.size >= 26, `only ${sharing.size} external-reader routes found -- did a plugin fail to load?`);
-  const expected = new Set([...off].filter((r) => !sharing.has(r)));
+  const expected = new Set([...off].filter((r) => !sharing.has(r) && !/^\w+ \/auth\/passkeys(?:\/|$)/.test(r)));
   expected.add('POST /auth/desktop');
   // Reintroduce by registering a route only when isDesktop() anywhere else, or by skipping another plugin on
   // desktop: the diff names it.
   assert.deepEqual(sorted([...table].filter((r) => !expected.has(r))), [], 'routes only the desktop app has');
   assert.deepEqual(sorted([...expected].filter((r) => !table.has(r))), [], 'server routes the desktop app lost');
-  // Only sharing APIs are excluded; owner-private management remains available to the desktop's account.
+  // The sharing plugins exclude only reader APIs. Owner-private management remains available.
   assert.deepEqual(sorted([...sharing].filter((r) => !/^\w+ \/(opds|api\/v[12]|api\/external-readers)\b/.test(r))), []);
 });
 
@@ -176,10 +176,10 @@ test('every hidden route answers 404 JSON on desktop, even to a valid admin', as
   } finally { await app.close(); }
 });
 
-test('external-reader APIs do not exist on desktop and never fall through to the app shell', async () => {
+test('external-reader and passkey APIs never fall through to the desktop app shell', async () => {
   const { app } = await desktopApp();
   try {
-    for (const url of ['/opds', '/opds/v1.2/catalog', '/api/v1/libraries', '/api/v2/users/me']) {
+    for (const url of ['/opds', '/opds/v1.2/catalog', '/api/v1/libraries', '/api/v2/users/me', '/auth/passkeys', '/auth/passkeys/mobile']) {
       const res = await app.inject({ method: 'GET', url, headers: { host: HOST } });
       assert.equal(res.statusCode, 404, url);
       assert.deepEqual(res.json(), { error: 'not_found' }, `${url} fell through to the app shell`);

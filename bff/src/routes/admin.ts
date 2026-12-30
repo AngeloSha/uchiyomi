@@ -68,6 +68,7 @@ import { env } from '../env';
 import { oidcEnabled, oidcName } from '../lib/oidc';
 import { authMode, ssoOnly } from '../lib/authMode';
 import { placeholderPasswordHash, profileKind, profileRefusal, type ProfileRow } from '../lib/profiles';
+import { resetMemberPassword } from '../lib/signIn';
 import { readFile, writeFile, mkdir, rm, rename, stat } from 'fs/promises';
 import { dirname, resolve, sep } from 'path';
 import sharp from 'sharp';
@@ -6028,14 +6029,11 @@ export default async function adminRoutes(app: FastifyInstance) {
     if (b.password) {
       const pwErr = passwordError(b.password);
       if (pwErr) return reply.code(400).send({ error: 'weak_password', message: pwErr });
-      await q('UPDATE users SET password_hash = $2, password_login = true, password_changed_at = now(), failed_logins = 0, locked_until = NULL WHERE id = $1', [id, await hash(b.password)]);
+      await resetMemberPassword(id, b.password);
       await revokeAllSessions(id); // force re-login after an admin password reset
     }
     if (b.removePassword) {
-      // The second factor goes with the password it confirmed.
-      await q(`UPDATE users SET password_hash = $2, password_login = false, password_changed_at = now(), failed_logins = 0, locked_until = NULL,
-                      totp_enabled = false, totp_secret = NULL, recovery_codes = '{}', totp_last_step = NULL WHERE id = $1`,
-        [id, await placeholderPasswordHash()]);
+      await resetMemberPassword(id, null);
       await revokeAllSessions(id);
       // And the long-lived credentials it made while it had one: an API or OPDS token opens the library from anywhere,
       // and an account without a password opens from home only. Kept while the provider still signs it in. Reintroduce
