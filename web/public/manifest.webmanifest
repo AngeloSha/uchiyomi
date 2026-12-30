@@ -4,7 +4,7 @@
   "description": "Your self-hosted manga server. Read, download, keep up.",
   "start_url": "/",
   "scope": "/",
-  "display": "standalone",
+  "display": "fullscreen",
   "orientation": "portrait",
   "background_color": "#000000",
   "theme_color": "#000000",

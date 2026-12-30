@@ -171,7 +171,7 @@
      it that rule wins wherever Lenis runs, phones included, and the band stays (v0.115.0 and v0.116.0 shipped that).
      The root's background is the page's: the body ends with the first screen now, and what is under it shows the root. */
   @supports (-webkit-touch-callout: none) {
-    @media (display-mode: standalone) {
+    @media (display-mode: standalone), (display-mode: fullscreen) {
       html, body { height: 100vh !important; }
       html { background: var(--color-ink-950); }
     }

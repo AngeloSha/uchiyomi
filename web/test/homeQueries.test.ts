@@ -39,5 +39,5 @@ test('the installed iPhone app keeps its full height where Lenis runs (#544)', (
   // Reintroduce by dropping !important: Lenis's rule is outside every layer and later, so it wins and the band is back.
   const css = read('app/globals.css').replace(/\/\*[\s\S]*?\*\//g, '');
   assert.match(css, /html\.lenis, html\.lenis body \{ height: auto; \}/, 'PREMISE: Lenis no longer sets the height');
-  assert.match(css, /@supports \(-webkit-touch-callout: none\) \{\s*@media \(display-mode: standalone\) \{\s*html, body \{ height: 100vh !important; \}/);
+  assert.match(css, /@supports \(-webkit-touch-callout: none\) \{\s*@media \(display-mode: standalone\), \(display-mode: fullscreen\) \{\s*html, body \{ height: 100vh !important; \}/);
 });
