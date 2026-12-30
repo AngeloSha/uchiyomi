@@ -95,5 +95,7 @@ export async function finishPasskeyRegistration(
   expectedOwnerId: string, name: string, optionsJSON: PublicKeyCredentialCreationOptionsJSON, signal: AbortSignal,
 ) {
   const response = await startRegistration({ optionsJSON, overrideCreateOptions: (options) => ({ ...options, signal }) });
-  await api('/auth/passkeys/register/verify', { json: { response, name }, expectedOwnerId, signal });
+  await api('/auth/passkeys/register/verify', {
+    json: { response, name }, expectedOwnerId, signal, retryOnRotation: true,
+  });
 }

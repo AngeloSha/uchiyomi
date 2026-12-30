@@ -369,7 +369,8 @@ export async function registerPasskeys(app: FastifyInstance, { origin, signedIn 
     const { credential: key, credentialDeviceType, credentialBackedUp } = result.registrationInfo;
     const denied = await tx(async (query) => {
       const user = await account(query, session.userId, session.sessionId);
-      if (!user || pending.account_state !== accountState(user)) return ineligible;
+      // The challenge is spent. Only a credential_required refusal before takeChallenge can be retried.
+      if (!user || pending.account_state !== accountState(user)) return invalidRequest;
       const locked = lockedRefusal(user);
       if (locked) return locked;
       const hash = pending.mobile_request_hash;

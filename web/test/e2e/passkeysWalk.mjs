@@ -38,7 +38,7 @@ const pin = createHash('sha256').update(new X509Certificate(tls.cert).publicKey.
 let listFailures = 0;
 const held = new Map();
 const proxy = createServer(tls, async (req, res) => {
-  if (req.method === 'GET' && held.has(req.url)) await held.get(req.url);
+  if (held.has(req.url)) await held.get(req.url);
   // Simulate a network outage on unlock without interfering with session refresh.
   if (req.method === 'GET' && req.url === '/auth/passkeys/mobile' && listFailures > 0) {
     listFailures--;
@@ -256,10 +256,11 @@ try {
     return user;
   };
   const registration = allowRegistration => fixture('/api/admin/settings', admin.accessToken, { allowRegistration }, 'PATCH');
+  const verifyRegistration = '/auth/passkeys/register/verify';
   const enrollmentRequests = [];
   const observe = req => {
     const path = new URL(req.url()).pathname;
-    if (path.startsWith('/auth/passkeys/register/')) enrollmentRequests.push(path);
+    if (path.startsWith('/auth/passkeys/register/')) enrollmentRequests.push(req);
   };
   page.on('request', observe);
   try {
@@ -270,14 +271,25 @@ try {
     assert.ok(await page.$eval(name, input => input.value.trim()));
     await page.$eval(name, input => input.select());
     await page.keyboard.type('New reader key');
-    await click(create, '/auth/passkeys/register/verify');
+    // Rotate the cookie after the device has created its key but before the server sees the proof.
+    const gate = Promise.withResolvers();
+    held.set(verifyRegistration, gate.promise);
+    await Promise.all([page.waitForRequest(origin + verifyRegistration), page.click(create)]);
+    const [refresh] = await Promise.all([
+      response('/auth/refresh'), page.evaluate(() => window.dispatchEvent(new Event('online'))),
+    ]);
+    assert.equal(refresh.status(), 200);
+    const stale = response(verifyRegistration);
+    held.delete(verifyRegistration);
+    gate.resolve();
+    assert.equal((await stale).status(), 403);
     await account(accepted);
     assert.equal(await page.$eval('#passkeys bdi', el => el.textContent), 'New reader key');
     await signOut();
     assert.equal((await click(button, verify)).user.id, accepted.id);
     await account(accepted);
     await signOut();
-    console.log('✓ optional enrollment at sign-up without retyping a password, then passkey sign-in');
+    console.log('✓ sign-up enrollment survives session rotation and the saved key signs in');
 
     await cdp.send('WebAuthn.clearCredentials', device);
     const skipped = await signUp();
@@ -292,7 +304,9 @@ try {
     assert.equal((await submitPasswordForm(page, skipped.username, password)).status(), 200);
     await account(skipped);
     await signOut();
-    assert.deepEqual(enrollmentRequests, ['/auth/passkeys/register/verify'], 'no second password check or verification after cancellation');
+    assert.deepEqual(enrollmentRequests.map(req => new URL(req.url()).pathname), [verifyRegistration, verifyRegistration],
+      'one retry, no second password check or verification after cancellation');
+    assert.ok(enrollmentRequests[0].postData() === enrollmentRequests[1].postData(), 'reuse the original device response');
     console.log('✓ cancelling enrollment keeps Not now available, and the password still works');
   } finally {
     page.off('request', observe);

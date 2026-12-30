@@ -691,7 +691,7 @@ test('passkeys', { skip: !dsn }, async (t) => {
     const next = await registration(me);
     ok(await app.inject({ method: 'POST', url: '/auth/password', payload: { current: password, next: password + '-new' },
       headers: { authorization: 'Bearer ' + me.bearer }, cookies: me.cookies }));
-    refused(await finishRegistration(next), 'credential_required');
+    refused(await finishRegistration(next), 'invalid_request');
     ok(await login(key));
   });
 

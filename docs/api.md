@@ -1195,8 +1195,10 @@ These routes are absent on Desktop, in SSO-only mode (including rescue) and with
 - Management requires a password-enabled account, browser access JWT and matching live browser session.
   GET `/auth/passkeys` lists each key's removal ID, name, creation and last use. POST `{password, code?}`
   to `/auth/passkeys/register/options`, create a discoverable credential with the returned options and send
-  `{name, response}` to `/auth/passkeys/register/verify`. POST `{id, password, code?}` to `/auth/passkeys/remove`
-  to revoke one. The code is required when two-factor authentication is on.
+  `{name, response}` to `/auth/passkeys/register/verify`. If a concurrent refresh rotated the same session's
+  cookie and verification returned **403** `credential_required`, retry once with the same device response.
+  That refusal precedes challenge consumption. POST `{id, password, code?}` to `/auth/passkeys/remove` to
+  revoke one. The code is required when two-factor authentication is on.
 - Each POST allows ten attempts per address in five minutes, except login options (60 for AutoFill).
   Both registration and authentication require user verification. Passkey sessions can approve a mobile sign-in.
 
