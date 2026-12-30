@@ -671,7 +671,7 @@ function DeviceSection() {
     setCanInstall(!!(window as any).__yomiInstall);
     setIsIOS(/iphone|ipad|ipod/i.test(navigator.userAgent));
     // Uchiyomi Desktop's window (either mode) is an installed app already: nothing to install from it.
-    setStandalone(window.matchMedia('(display-mode: standalone)').matches || (navigator as any).standalone === true || inDesktopWindow() || usesNativeCache());
+    setStandalone(window.matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || (navigator as any).standalone === true || inDesktopWindow() || usesNativeCache());
   }, []);
 
   const install = async () => {
