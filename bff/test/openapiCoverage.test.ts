@@ -16,7 +16,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { parse as parseYaml } from 'yaml';
+import Ajv2020 from 'ajv/dist/2020';
 
+// Include routes available only at the configured HTTPS origin.
+process.env.PUBLIC_ORIGIN = 'https://reader.example.test';
 process.env.DATABASE_URL ||= 'postgres://unused:unused@127.0.0.1:1/unused';
 process.env.JWT_SECRET ||= 'test-secret-at-least-16-chars';
 process.env.CONFIG_DIR ||= '/tmp/uchiyomi-test-config';
@@ -136,6 +139,34 @@ test('every operation says what it does, where it belongs, what it answers, and 
   assert.equal(spec.info?.version, pkg.version, 'openapi.yaml info.version is not the package version');
   assert.equal(spec.paths['/api/admin/libraries'].post.requestBody?.required, true,
     'create-library rejects an absent body, but generated clients are told that its payload is optional');
+});
+
+test('the published passkey schemas support both reader enrollment and removal', () => {
+  const { spec } = specRoutes();
+  const ajv = new Ajv2020({ strict: false, validateFormats: false });
+  const validate = (body: any) => {
+    const schema = body.content['application/json'].schema;
+    return ajv.compile({ components: spec.components, ...schema });
+  };
+  const mobile = (action: string) => spec.paths['/auth/passkeys/mobile/' + action].post;
+  const id = '7288095b-ea19-49e2-8380-87c19848186b';
+  const key = { name: 'Phone', createdAt: '2026-12-01T00:00:00Z', lastUsedAt: null };
+  const list = validate(spec.paths['/auth/passkeys/mobile'].get.responses[200]);
+  assert.ok(list({ eligible: true, passkeys: [{ ...key, removeId: id }] }));
+  assert.ok(!list({ eligible: true, passkeys: [{ ...key, id }] }), 'a reader needs a removal handle');
+  const start = mobile('start').requestBody;
+  assert.equal(start.required, true);
+  const begin = validate(start);
+  assert.ok(begin({}) && begin({ removeId: id }) && !begin({ id }));
+  const preview = validate(mobile('check').responses[200]);
+  assert.ok(preview({ ok: true }) && preview({ ok: true, remove: { ...key, id } }));
+  assert.ok(!preview({ ok: true, remove: key }), 'the browser needs the selected key ID');
+  const remove = validate(spec.paths['/auth/passkeys/remove'].post.requestBody);
+  assert.ok(remove({ id, password: 'fixture', mobileRequest: 'a'.repeat(43) }));
+  assert.ok(!remove({ id, password: 'fixture', mobileRequest: 'short' }));
+  const finish = validate(mobile('finish').responses[200]);
+  assert.ok(finish({ added: true }) && finish({ removed: false }));
+  assert.ok(!finish({}) && !finish({ added: true, removed: true }), 'report exactly one outcome');
 });
 
 test('the documentation server serves the UI and the spec', async () => {

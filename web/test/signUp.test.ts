@@ -70,16 +70,11 @@ test('a sign-up refusal is said by its code first, and a closed server sends the
   // switched off while the form was open: the screen goes back to signing in and drops the link.
   const auth = code(read('lib/auth.tsx'));
   const register = slice(auth, 'const register = async', 'const logout');
-  assert.match(register, /api<[^>]*>\('\/auth\/register', \{\s*json: \{ username, password, deviceId: deviceId\(\), deviceName: deviceName\(\) \},/,
-    'the device does not name itself at sign-up');
-  assert.match(register, /await replaceAuthedSession\(res\);/,
-    'a sign-up does not adopt the session as a sign-in does');
   assert.match(register, /if \(body\.error === 'registration_disabled'\) \{\s*return \{ ok: false, closed: true, error: tr\('Sign-up is turned off on this server\. Ask whoever runs it for an account\.'\) \};/);
   assert.match(register, /const error = body\.error === 'username_taken' \|\| status === 409 \? tr\('That username is taken\.'\)/, 'a taken name is not said by its code first');
   assert.match(register, /: body\.error === 'weak_password' \? tr\('Password must be at least 8 characters\.'\)/);
   assert.match(register, /: body\.error === 'bad_request' \? tr\('Username: letters, numbers, \. _ - \(2–64 characters\)\.'\)/);
   assert.match(register, /: status === 429 \? tr\('Too many attempts\. Wait a few minutes and try again\.'\)/, 'the limiter\'s 429 carries no code of ours');
   assert.match(register, /: body\.message \|\| tr\('Could not create account'\);/, 'the server\'s sentence is not the last resort');
-  assert.match(auth, /login, firstRunSetup, register, logout,/, 'the provider does not hand out register');
   assert.match(login, /if \(r\.closed\) \{ setCanRegister\(false\); toMode\('login'\); \}/, 'a closed server leaves the sign-up form up');
 });

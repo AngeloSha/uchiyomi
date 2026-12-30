@@ -1,7 +1,8 @@
 import AuthenticationServices
 import WebKit
 
-/// Web content can report a signed-out screen. Only the native button can start authentication.
+/// Only the native button can start sign-in. A trusted tap in an active reader can
+/// open passkey management, which never accepts a login code or changes the reader session.
 @MainActor
 final class ServerSignInBridge: NSObject, WKScriptMessageHandler {
     static let world = WKContentWorld.world(name: "UchiyomiServerSignIn")
@@ -21,6 +22,68 @@ final class ServerSignInBridge: NSObject, WKScriptMessageHandler {
                 root.querySelector(':scope > .fx-vignette') ? root : null;
           }
           globalThis.uchiyomiSignInDocument = () => signedOutRoot() ? documentID : null;
+
+          // Page JS obtains the opaque request asynchronously. Keep the tap, element
+          // identity and attempt ID in this main document's isolated world.
+          let setup = null;
+          const addMarker = 'data-uchiyomi-add-passkey', removeMarker = 'data-uchiyomi-remove-passkey';
+          function accountAction(button) {
+            if (!button?.isConnected || button.ownerDocument !== document ||
+                (location.pathname !== '/profile/' && location.pathname !== '/profile')) return null;
+            const add = button.hasAttribute(addMarker), remove = button.hasAttribute(removeMarker);
+            if (add === remove || !document.querySelector('#signed-in') || signedOutRoot()) return null;
+            return add ? 'add' : 'remove';
+          }
+          function current() {
+            return setup && location.href === setup.href && accountAction(setup.button) === setup.action &&
+              (!setup.request || setup.request === setup.button.dataset.passkeyRequest);
+          }
+          function clear() {
+            watch.disconnect();
+            const old = setup;
+            setup = null;
+            return old;
+          }
+          function discard() {
+            const old = clear();
+            if (old?.request) window.webkit.messageHandlers.serverSignIn.postMessage({cancel: old.id});
+          }
+          function changedTap(r) {
+            if ([...r.removedNodes].some(n => n.contains(setup.button))) return true;
+            if (r.target !== setup.button) return false;
+            if (r.attributeName === addMarker || r.attributeName === removeMarker) return true;
+            return r.attributeName === 'data-passkey-request' && r.oldValue && r.oldValue !== setup.button.dataset.passkeyRequest;
+          }
+          const watch = new MutationObserver(records => {
+            if (!current() || records.some(changedTap)) discard();
+          });
+          window.addEventListener('pagehide', discard);
+          window.addEventListener('click', event => {
+            if (!event.isTrusted || setup?.request) return;
+            const button = event.target.closest('button');
+            const action = accountAction(button);
+            if (!action || button.disabled || button.dataset.passkeyRequest) return;
+            clear();
+            const id = crypto.randomUUID();
+            setup = {button, action, id, href: location.href, until: performance.now() + 30000};
+            watch.observe(document, {subtree: true, childList: true, attributes: true, attributeOldValue: true,
+                attributeFilter: ['data-passkey-request', addMarker, removeMarker, 'data-uchiyomi-hosted-sign-in', 'id']});
+            setTimeout(() => { if (setup?.id === id && !setup.request) clear(); }, 30000);
+          }, true);
+          window.addEventListener('uchiyomi:passkey-start', event => {
+            if (!current() || event.target !== setup.button || setup.request || performance.now() > setup.until) return;
+            const request = setup.button.dataset.passkeyRequest;
+            if (!request || !/^[A-Za-z0-9_-]{43}$/.test(request)) return;
+            setup.request = request;
+            window.webkit.messageHandlers.serverSignIn.postMessage({[setup.action]: setup.id});
+          }, true);
+          globalThis.uchiyomiPasskey = (id, action) => {
+            if (setup?.id !== id || !setup.request || !current()) return null;
+            if (action === 'request') return setup.request;
+            if (action === 'open') setup.button.dispatchEvent(new Event('uchiyomi:passkey-open', {bubbles: true}));
+            else clear().button.dispatchEvent(new CustomEvent('uchiyomi:passkey-result', {detail: action, bubbles: true}));
+            return null;
+          };
           let last = null;
           function update() {
             const root = signedOutRoot();
@@ -53,16 +116,20 @@ final class ServerSignInBridge: NSObject, WKScriptMessageHandler {
     private let didFinish: (Bool) -> Void
     private weak var webView: WKWebView?
     private var attemptID: UUID?
-    private var browser: ASWebAuthenticationSession?
-    private var anchor: BrowserAnchor?
+    typealias PresentBrowser = @MainActor (WKWebView, URL, @escaping ASWebAuthenticationSession.CompletionHandler) -> (() -> Void)?
+    private let present: PresentBrowser
+    private var cancelBrowser: (() -> Void)?
+    private var passkeyTapID: String?
     private var task: Task<Void, Never>?
 
     init(profile: ServerProfile, client: RemoteClient, isActive: @escaping () -> Bool,
          probe: @escaping (URL) async -> ServerSignInAvailability = { await ServerSignInAvailability.check($0) },
+         present: PresentBrowser? = nil,
          availabilityChanged: @escaping (ServerSignInAvailability?) -> Void, didFinish: @escaping (Bool) -> Void) {
         self.profile = profile
         self.client = client
         self.probe = probe
+        self.present = present ?? BrowserAnchor.present
         self.availabilityChanged = availabilityChanged
         self.isActive = isActive
         self.didFinish = didFinish
@@ -76,16 +143,22 @@ final class ServerSignInBridge: NSObject, WKScriptMessageHandler {
 
     func attach(_ webView: WKWebView) { self.webView = webView }
 
-    func cancel() {
+    func cancel() { end(.cancelled) }
+
+    private func end(_ result: MobilePasskeyChange.Result) {
         attemptID = nil
         task?.cancel()
         task = nil
-        browser?.cancel()
-        browser = nil
-        anchor = nil
+        cancelBrowser?()
+        cancelBrowser = nil
+        if let passkeyTapID {
+            notify(passkeyTapID, result.rawValue)
+            self.passkeyTapID = nil
+        }
     }
 
     func resetDocument() {
+        cancel() // A passkey change has no signed-out document ID to clear.
         observation = UUID()
         setDocument(nil)
     }
@@ -108,10 +181,65 @@ final class ServerSignInBridge: NSObject, WKScriptMessageHandler {
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard let webView, message.webView === webView, message.world == Self.world,
-              message.frameInfo.isMainFrame, isLocal(message.frameInfo.request.url), isLocal(webView.url),
-              let document = message.body as? String, UUID(uuidString: document) != nil else { return }
+              message.frameInfo.isMainFrame, isLocal(message.frameInfo.request.url), isLocal(webView.url) else { return }
+        if let action = message.body as? [String: String], action.count == 1, let (name, id) = action.first {
+            if name == "cancel", id == passkeyTapID { cancel() }
+            if let change = MobilePasskeyChange.Action(rawValue: name), UUID(uuidString: id) != nil {
+                changePasskey(change, tapID: id, in: webView)
+            }
+            return
+        }
+        guard let document = message.body as? String, UUID(uuidString: document) != nil else { return }
         // A message wakes us up; it never tells us which document is signed out.
         documentDidFinish()
+    }
+
+    private func notify(_ id: String, _ action: String) {
+        guard let webView, isLocal(webView.url) else { return }
+        webView.callAsyncJavaScript("globalThis.uchiyomiPasskey?.(id, action)",
+            arguments: ["id": id, "action": action], in: nil, in: Self.world, completionHandler: nil)
+    }
+
+    private func changePasskey(_ action: MobilePasskeyChange.Action, tapID: String, in view: WKWebView) {
+        guard tapID != passkeyTapID else { return }
+        guard attemptID == nil, document == nil, isActive(), !view.isLoading else {
+            notify(tapID, "cancelled")
+            return
+        }
+        let id = UUID()
+        attemptID = id
+        passkeyTapID = tapID
+        task = Task { [weak self, weak view] in
+            guard let self, let view else { return }
+            // A queued message can belong to a previous page at the same origin.
+            let request = try? await view.callAsyncJavaScript(
+                "return globalThis.uchiyomiPasskey?.(id, 'request')",
+                arguments: ["id": tapID], in: nil, contentWorld: Self.world)
+            guard self.attemptID == id else { return }
+            guard self.webView === view, self.isLocal(view.url), !view.isLoading,
+                  self.isActive(), self.document == nil else { self.cancel(); return }
+            guard let request = request as? String,
+                  let attempt = try? MobilePasskeyChange(origin: self.profile.origin, request: request, action: action) else {
+                self.end(.failed); return
+            }
+            self.cancelBrowser = self.present(view, attempt.browserURL) { [weak self] url, error in
+                Task { @MainActor in
+                    guard let self, self.attemptID == id else { return }
+                    self.cancelBrowser = nil
+                    guard self.isActive(), self.document == nil, let view = self.webView,
+                          self.isLocal(view.url), !view.isLoading,
+                          (error as? ASWebAuthenticationSessionError)?.code != .canceledLogin else {
+                        self.cancel(); return
+                    }
+                    guard error == nil, let url, let result = try? attempt.result(from: url) else {
+                        self.end(.failed); return
+                    }
+                    self.end(result)
+                }
+            }
+            guard self.cancelBrowser != nil else { self.end(.failed); return }
+            self.notify(tapID, "open")
+        }
     }
 
     func documentDidFinish() {
@@ -156,7 +284,7 @@ final class ServerSignInBridge: NSObject, WKScriptMessageHandler {
         attemptID = id
         task = Task { [weak self] in
             guard let self else { return }
-            guard await self.isCurrent(id, document: document), let window = self.webView?.window else {
+            guard await self.isCurrent(id, document: document), let view = self.webView else {
                 if self.attemptID == id { self.cancel() }
                 return
             }
@@ -165,8 +293,7 @@ final class ServerSignInBridge: NSObject, WKScriptMessageHandler {
                 let completion: ASWebAuthenticationSession.CompletionHandler = { [weak self] url, error in
                     Task { @MainActor in
                         guard let self, self.attemptID == id else { return }
-                        self.browser = nil
-                        self.anchor = nil
+                        self.cancelBrowser = nil
                         if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin {
                             self.cancel()
                             return
@@ -175,16 +302,8 @@ final class ServerSignInBridge: NSObject, WKScriptMessageHandler {
                         self.task = Task { await self.finish(id, attempt: attempt, document: document, url: url) }
                     }
                 }
-                let session: ASWebAuthenticationSession
-                if #available(iOS 17.4, *) {
-                    session = ASWebAuthenticationSession(url: attempt.browserURL, callback: .customScheme(MobileSignIn.scheme), completionHandler: completion)
-                } else {
-                    session = ASWebAuthenticationSession(url: attempt.browserURL, callbackURLScheme: MobileSignIn.scheme, completionHandler: completion)
-                }
-                self.anchor = BrowserAnchor(window: window)
-                self.browser = session
-                session.presentationContextProvider = self.anchor
-                if !session.start() { self.fail(id) }
+                self.cancelBrowser = self.present(view, attempt.browserURL, completion)
+                if self.cancelBrowser == nil { self.fail(id) }
             } catch { self.fail(id) }
         }
     }
@@ -211,6 +330,22 @@ final class ServerSignInBridge: NSObject, WKScriptMessageHandler {
 
 @MainActor
 private final class BrowserAnchor: NSObject, ASWebAuthenticationPresentationContextProviding {
+    static func present(_ view: WKWebView, _ url: URL,
+                        _ completion: @escaping ASWebAuthenticationSession.CompletionHandler) -> (() -> Void)? {
+        guard let window = view.window else { return nil }
+        let session: ASWebAuthenticationSession
+        if #available(iOS 17.4, *) {
+            session = ASWebAuthenticationSession(url: url, callback: .customScheme(MobileSignIn.scheme), completionHandler: completion)
+        } else {
+            session = ASWebAuthenticationSession(url: url, callbackURLScheme: MobileSignIn.scheme, completionHandler: completion)
+        }
+        let anchor = BrowserAnchor(window: window)
+        session.presentationContextProvider = anchor
+        guard session.start() else { return nil }
+        // The presentationContextProvider property is weak.
+        return { withExtendedLifetime(anchor) { session.cancel() } }
+    }
+
     private let window: UIWindow
     init(window: UIWindow) { self.window = window }
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { window }

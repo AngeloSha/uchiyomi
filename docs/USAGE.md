@@ -72,7 +72,8 @@ database, see the recovery notes in [Contributing](../CONTRIBUTING.md#tests) bef
 > ([desktop guide](DESKTOP.md#4-connect-to-your-own-server)).
 
 **In the iPhone or iPad app**, tap **Sign in** to open your server in the iOS sign-in sheet.
-Passwords can suggest the login saved for that server. To choose another server first, tap the
+Choose **Sign in with a passkey** if you have one, complete any two-factor check and confirm **Continue as**.
+Passwords can also suggest the login saved for that server. To choose another server first, tap the
 address below the Uchiyomi logo. [iOS setup and server requirements](IOS.md#compatible-server)
 
 **Signing in with your own identity provider.** If the admin has configured OIDC, a **Continue with …** button
@@ -91,6 +92,11 @@ admin has not signed in for the first time yet. An account you already had keeps
 Log in with the username/password you set in `setup.sh` (the first account is `admin`). If you've turned on
 two-factor auth, you'll be asked for your 6-digit code (or a recovery code) after the password.
 
+**Sign in with a passkey** lets you choose a saved account without typing a username or password. You may
+also see passkeys in the username field's AutoFill suggestions. Use the same HTTPS address where you set up
+the passkey. You can cancel the prompt and use your password instead. Both methods ask for your second
+factor when you have one.
+
 **Creating your own account** (since v0.61.0). When the admin has turned on **Admin → Settings → Server → Open registration**,
 the sign-in form offers **Create an account** under it: a username (letters, numbers, `.`, `_` and `-`), a password
 of at least 8 characters, typed twice, and you are signed in as a member. A name someone already has is taken,
@@ -98,6 +104,12 @@ whatever its capital letters: with `admin` here, `Admin` is taken too. What a ne
 libraries, an age limit, downloads) is the admin's choice, under **Admin → Members → When someone signs up**. With the
 switch off there is no such link, and accounts come from the admin (**Admin → Members**). The desktop app never offers
 it.
+
+On a supported browser at the server's configured HTTPS address, **Your account is ready** gives you a
+chance to **Create a passkey**. Keep the suggested name or choose one you'll recognize, then follow your
+device's prompt. You won't need to type your password again for this step. Choose **Not now** to continue
+without a passkey. Your password still works either way, and you can always add a passkey in
+**Profile → Account**. If you started in the iOS app, you'll still confirm **Continue as** before returning to it.
 
 **Profiles without a password.** A household can give the children, or anyone who reads on the family tablet, a
 profile of their own that opens without a password, with its own progress, favourites and history. Tap your profile
@@ -3941,6 +3953,19 @@ In **Profile → Account** (`/profile/?tab=Account`; every user has this):
   the identity you sign in with there to this account, so you can sign in with either. One identity links one account.
   On a server that signs in through its provider only, there is no password and no two-factor here: the provider has
   both.
+- **Passkeys** let you sign in without typing your password. Select **Add passkey** in a supported browser
+  at the server's configured HTTPS address or in the [iPhone or iPad app](IOS.md#add-a-passkey-while-signed-in).
+  The app opens that address in a system sheet and keeps your reader session open. If asked, sign in with
+  the same password-enabled account, even if you usually open a profile from home.
+  Give the passkey a name, confirm your password and any second factor, then select **Add passkey**.
+  Follow the prompt on your device. If you cancel, use a fresh two-factor code on your next attempt.
+  You can add more than one passkey. The list shows when you added each key and last used it.
+  If the list can't refresh, it stays read-only. Once you're connected, select **Try again** to update it.
+  To revoke a key, select **Remove** beside it and confirm with your password and any second factor.
+  If your app version lacks **Remove**, use the same Account page in a browser. Delete the saved copy from
+  your password manager separately. Revoke any sessions on a lost device under **Active sessions**.
+  Changing your own password keeps your passkeys. A password reset by an admin or profile manager, or
+  removal of the account password, revokes all of them.
 - **Two-factor authentication:** tap **Set up 2FA**, scan the QR with any authenticator app (Google
   Authenticator, Authy, 1Password…), enter a code to enable, and **save your recovery codes** (shown once).
   After that, logins ask for the 6-digit code. Disable it anytime by confirming your password.

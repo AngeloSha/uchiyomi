@@ -4,22 +4,26 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '@/lib/api';
 import { refusalBody, requestFailure } from '@/lib/refusals';
 import { useAuth } from '@/lib/auth';
-import { relativeTime } from '@/lib/format';
-import { shownDeviceName } from '@/lib/device';
+import { dayText, relativeTime } from '@/lib/format';
+import {
+  canCheckPasskeys, createPasskey, passkeyCancelled, passkeyListUnavailable, passkeySettings,
+  type PasskeyAction, type PasskeySettings, type PasskeySummary,
+} from '@/lib/passkeys';
+import { deviceName, shownDeviceName } from '@/lib/device';
 import { readShownOnce, writeShownOnce } from '@/lib/shownOnce';
 import { Avatar } from '@/components/Avatar';
 import { useToast } from '@/components/Toast';
 import { ConfirmDialog, msgOf } from '@/components/ConfirmDialog';
-import { IcCheck, IcGrid, IcLogOut, IcUser } from '@/components/icons';
+import { IcCheck, IcGrid, IcKey, IcLogOut, IcUser } from '@/components/icons';
 import { t as tr } from '@/lib/i18n';
 import { SETTINGS_GRID, Section, Row, useAutosave } from '@/components/settings';
 import { linkResultText, ssoOnly, useAuthConfig, type AuthConfig } from '@/lib/authConfig';
 
 /**
- * The profile's Account tab: Signed in as · Two-factor authentication · Active sessions · Sign out.
+ * The profile's Account tab: Signed in as · Passkeys · Two-factor authentication · Active sessions · Sign out.
  *
  * Before v0.39.0 this tab held eight cards, showed the identity three times and hid 2FA behind a collapsed
- * "Manage" chip that looked exactly like the one over API tokens and the one over OPDS. Four sections now,
+ * "Manage" chip that looked exactly like the one over API tokens and the one over OPDS. Separate sections now,
  * each with one job; the secrets (a password, a 2FA enrolment) keep an explicit button because a secret is
  * the one thing that must not save as you type, and everything else here is an action with a toast.
  */
@@ -27,13 +31,17 @@ export function ProfileAccount() {
   // SSO-only mode (v0.63.0, #208): no password and no second step to manage here -- the provider has both, and the
   // routes behind them are not there. Reintroduce either and "the profile manages no password and no 2FA in SSO-only
   // mode" in web/test/ssoOnly.test.ts fails.
-  const { data: config, isFetched } = useAuthConfig();
-  const { user, desktop } = useAuth();
+  const { data: config, isFetched, isPending } = useAuthConfig();
+  const { user, desktop, status } = useAuth();
+  const canCheck = status === 'authed' && user && (user.kind === 'password' || user.kind === 'hybrid');
+  const settings = canCheck ? passkeySettings(config, user.id) : null;
   return (
-    <div className={SETTINGS_GRID}>
+    <div className={`${SETTINGS_GRID} [&_form_.field]:max-w-none`}>
       <IdentitySection config={config} ready={isFetched} />
       {/* A member an admin let make profiles, and Uchiyomi Desktop's owner, who has no Members to make them in. */}
       {(user?.perms?.canManageProfiles || (desktop && user?.kind === 'desktop-owner')) && <ProfilesSection />}
+      {canCheck && isPending && canCheckPasskeys() && <PendingPasskeys />}
+      {settings && <PasskeysSection key={settings.key} settings={settings} totpEnabled={!!user?.totpEnabled} />}
       {!ssoOnly(config) && <TwoFactorSection />}
       <SessionsSection />
       <SignOutSection />
@@ -129,7 +137,7 @@ function IdentitySection({ config, ready }: { config: AuthConfig | undefined; re
       {/* v0.63.0 (#208): linked to the provider, or a way to link -- how an account that already exists moves to SSO before
           the server turns SSO-only mode on. A link, not a request: the server reads this browser's session. */}
       {provider && (
-        <Row label={tr('Single sign-on')}
+        <Row status={false} label={tr('Single sign-on')}
           help={user?.sso ? tr('You can sign in with {name}.', { name: `\u2068${provider}\u2069` }) : tr('Link this account to {name} to sign in with it.', { name: `\u2068${provider}\u2069` })}>
           {!user?.sso && <a href="/auth/oidc/link" className="btn-key" data-sso-link>{tr('Link to {name}', { name: `\u2068${provider}\u2069` })}</a>}
         </Row>
@@ -137,19 +145,184 @@ function IdentitySection({ config, ready }: { config: AuthConfig | undefined; re
 
       {/* The one explicit Save on this tab that is not an action: a password must never save as you type. */}
       {!ssoOnly(config) && <Row stacked label={tr('Change password')} status={status}>
-        <form onSubmit={changePw} className="space-y-2">
+        <form onSubmit={changePw} className="flex flex-col gap-2">
           <label htmlFor={curId} className="sr-only">{tr('Current password')}</label>
           <input id={curId} type="password" autoComplete="current-password" value={cur} onChange={(e) => setCur(e.target.value)}
             placeholder={tr('Current password')} className="field" />
           <label htmlFor={nextId} className="sr-only">{tr('New password (min 8 characters)')}</label>
           <input id={nextId} type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)}
             placeholder={tr('New password (min 8 characters)')} className="field" />
-          <button type="submit" disabled={!valid || status.kind === 'saving'} className="btn-accent px-4 py-2 text-sm disabled:opacity-50">
+          <button type="submit" disabled={!valid || status.kind === 'saving'} className="btn-accent self-end px-4 py-2 text-sm disabled:opacity-50">
             {tr('Update password')}
           </button>
         </form>
       </Row>}
     </Section>
+  );
+}
+
+/* ================================= Passkeys ================================= */
+
+// Keep the same grid cell through both initial reads. Only the server can confirm eligibility.
+function PendingPasskeys() {
+  return <div className="card skeleton box-content h-24" aria-busy="true" />;
+}
+
+function PasskeyDates({ createdAt, lastUsedAt }: PasskeySummary) {
+  return <>{tr('Created {when}', { when: dayText(Date.parse(createdAt), true) })} · {lastUsedAt
+    ? tr('last used {when}', { when: relativeTime(lastUsedAt) }) : tr('never used')}</>;
+}
+
+function PasskeysSection({ settings, totpEnabled }: { settings: PasskeySettings; totpEnabled: boolean }) {
+  const { owner, hosted } = settings;
+  const toast = useToast();
+  const formId = useId();
+  const [action, setAction] = useState<PasskeyAction | null>(null);
+  const [busy, setBusy] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  const qc = useQueryClient();
+  const queryKey = ['passkeys', settings.key];
+  const { data, error, isPending, isFetching, refetch } = useQuery({
+    // A focus refresh must not unmount the tapped row before the sheet's callback is checked.
+    queryKey, enabled: !busy,
+    retry: (failures, error) => failures < 2 && passkeyListUnavailable(error),
+    queryFn: ({ signal }) => settings.load(signal),
+  });
+  if (isPending) return <PendingPasskeys />;
+  // A hybrid profile may be open from home without a credential.
+  if (error instanceof ApiError && error.status === 403) return null;
+  if (!error && !data) return null;
+  // Keep a previous list read-only through an outage. A refused session must never show cached keys.
+  const list = !error || passkeyListUnavailable(error) ? data : null;
+
+  const done = (completed: PasskeyAction) => {
+    // The server confirmed removal even if the next list request cannot reach it.
+    if (completed !== 'add' && data?.passkeys) {
+      qc.setQueryData(queryKey, { passkeys: data.passkeys.filter(key => key.id !== completed.id) });
+    }
+    toast(completed === 'add' ? tr('Passkey added') : tr('Passkey removed'), 'success');
+    setAction(null);
+    void refetch();
+  };
+
+  const change = async (button: HTMLButtonElement, next: PasskeyAction) => {
+    if (!hosted) { setAction(action ? null : next); return; }
+    if (pending.current) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setAction(next);
+    setBusy(true);
+    const failure = next === 'add' ? tr('Could not confirm passkey setup. Check your passkeys in a browser.')
+      : tr('Could not confirm passkey removal. Check your passkeys in a browser.');
+    try {
+      const result = await hosted.open(button, controller.signal, next === 'add' ? undefined : next.id);
+      if (result === 'added' || result === 'removed') done(next);
+      if (result === 'cancelled') toast(tr('Cancelled'));
+      if (result === 'failed') toast(failure, 'error');
+    } catch (e) {
+      toast(requestFailure(e) || refusalText(e) || failure, 'error');
+    } finally {
+      pending.current = null;
+      setAction(null);
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Section id="passkeys" title={tr('Passkeys')} icon={<IcKey width={18} height={18} />}
+      action={list && <button type="button" className="btn-key" disabled={busy || (!!error && !action)} data-prevent-update-reload={busy || undefined}
+        {...(hosted?.addButtonProps ?? { 'aria-expanded': !!action, 'aria-controls': formId })}
+        onClick={event => void change(event.currentTarget, 'add')}>
+        {!hosted && action ? tr('Cancel') : action === 'add' ? tr('Opening…') : tr('Add passkey')}
+      </button>}>
+      {error ? <Row status={false} label={list ? tr('Could not refresh the list') : tr('Could not load these settings.')}>
+        <button type="button" className="btn-key" disabled={isFetching} onClick={() => void refetch()}>{tr('Try again')}</button>
+      </Row> : <Row status={false} label={tr('Sign in without typing your password.')} />}
+      {list?.passkeys?.map(({ id, ...key }, index) => (
+        <Row key={id ?? index} status={false} label={<bdi className="break-all">{key.name}</bdi>} help={<PasskeyDates {...key} />}>
+          {id && <button type="button" disabled={!!action || busy || !!error} aria-label={tr('Remove “{name}”?', { name: key.name })}
+            {...(hosted?.removeButtonProps ?? { 'aria-controls': formId })}
+            onClick={event => void change(event.currentTarget, { id, ...key })} className="btn-key btn-key-danger">
+            {hosted && action !== 'add' && action?.id === id ? tr('Opening…') : tr('Remove')}
+          </button>}
+        </Row>
+      ))}
+      {!hosted && list && action && <PasskeyForm {...{ formId, owner, totpEnabled, action, busy: busy || !!error, setBusy }} onDone={() => done(action)} />}
+    </Section>
+  );
+}
+
+/** The hosted page uses this same confirmation form and WebAuthn ceremony, with an additional account check. */
+export function PasskeyForm({ formId, owner, totpEnabled, action, busy, setBusy, onDone, mobileRequest, onRejected }: {
+  formId?: string; owner: string; totpEnabled: boolean; action: PasskeyAction;
+  busy: boolean; setBusy: (busy: boolean) => void; onDone: () => void;
+  mobileRequest?: string; onRejected?: () => void;
+}) {
+  const toast = useToast();
+  const { user, setTotpEnabled } = useAuth();
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (pending.current) return;
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    const name = String(fields.get('name') ?? '').trim();
+    if (action === 'add' && !name) return;
+    const proof = { password: String(fields.get('password')), code: String(fields.get('code') ?? '').trim() || undefined };
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(true);
+    try {
+      if (action === 'add') await createPasskey(owner, name, { ...proof, mobileRequest }, controller.signal);
+      else await api('/auth/passkeys/remove', {
+        json: { id: action.id, ...proof, mobileRequest }, expectedOwnerId: owner, signal: controller.signal,
+      });
+      if (!controller.signal.aborted) onDone();
+    } catch (e) {
+      if (controller.signal.aborted || passkeyCancelled(e)) return;
+      const reason = refusalBody(e)?.error;
+      if (onRejected && (reason === 'invalid_request' || reason === 'credential_required' || reason === 'wrong_account'
+        || reason === 'unauthorized' || reason === 'no_session')) { onRejected(); return; }
+      if (reason === 'totp_required') setTotpEnabled(true);
+      const duplicate = reason === 'passkey_exists' || (e instanceof Error && e.name === 'InvalidStateError');
+      toast(duplicate ? tr('That passkey is already registered.')
+        : reason === 'totp_required' ? tr('Enter the 6-digit code from your authenticator app, or a recovery code.')
+        : refusalText(e) || requestFailure(e) || tr('Could not change that'), 'error');
+    } finally {
+      // A registration cancelled at the browser prompt may already have spent the second factor.
+      for (const input of form.querySelectorAll<HTMLInputElement>('input[name=password], input[name=code]')) input.value = '';
+      pending.current = null;
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form method="post" id={formId} onSubmit={submit} className="flex flex-col gap-2 py-3 last:pb-0">
+      {action === 'add' ? (
+        <input name="name" defaultValue={mobileRequest ? deviceName() : undefined}
+          required maxLength={64} pattern=".*\S.*" autoComplete="off"
+          aria-label={tr('Passkey name')} placeholder={tr('Passkey name')} className="field" />
+      ) : <div>
+        <p className="break-words text-sm text-fog-100">{tr('Remove “{name}”?', { name: action.name })}</p>
+        <p className="text-xs text-fog-400"><PasskeyDates {...action} /></p>
+      </div>}
+      {user?.username && <input type="hidden" autoComplete="username" name="username" value={user.username} />}
+      <input name="password" type="password" autoComplete="current-password" required autoFocus
+        aria-label={tr('Current password')} placeholder={tr('Current password')} className="field" />
+      {totpEnabled && <>
+        <input name="code" type="text" autoComplete="one-time-code" autoCorrect="off" autoCapitalize="none" required maxLength={32}
+          aria-label={tr('Authentication code')} placeholder={tr('Authentication code')} className="field" />
+        <p className="text-xs text-fog-400">{tr('Enter the 6-digit code from your authenticator app, or a recovery code.')}</p>
+      </>}
+      <button type="submit" disabled={busy} className={mobileRequest
+        ? action === 'add' ? 'btn-accent w-full' : 'btn-ghost w-full text-rose-300'
+        : action === 'add' ? 'btn-key self-end' : 'btn-key btn-key-danger self-end'}>
+        {/* “Create a passkey” makes Safari suggest a new password here, even with current-password. */}
+        {action === 'add' ? tr('Add passkey') : tr('Remove')}
+      </button>
+    </form>
   );
 }
 
@@ -231,18 +404,18 @@ function TwoFactorSection() {
 
   return (
     <Section id="two-factor" title={tr('Two-factor authentication')} icon={<IcCheck width={18} height={18} />} action={action}>
-      <Row label={totpOn ? tr('Your account is protected with an authenticator app.') : tr('Add a second step at login with an authenticator app.')} />
+      <Row status={false} label={totpOn ? tr('Your account is protected with an authenticator app.') : tr('Add a second step at login with an authenticator app.')} />
 
       {recovery && (
         <div className="py-3 last:pb-0">
           <p className="mb-2 max-w-prose text-sm text-fog-300">{tr('Save these recovery codes somewhere safe. Each works once if you lose your authenticator.')}</p>
           <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-ink-900 p-3 font-mono text-xs text-fog-100">{recovery.map((c) => <span key={c}>{c}</span>)}</div>
-          <button type="button" onClick={() => setRecovery(null)} className="btn-accent mt-3 px-4 py-2 text-sm">{tr('Done')}</button>
+          <button type="button" onClick={() => setRecovery(null)} className="btn-accent ms-auto mt-3 flex px-4 py-2 text-sm">{tr('Done')}</button>
         </div>
       )}
 
       {setup && !totpOn && (
-        <form id={boxId} onSubmit={(e) => { e.preventDefault(); if (code.trim().length >= 6 && enPw) void enableTotp(); }} className="space-y-3 py-3 last:pb-0">
+        <form id={boxId} onSubmit={(e) => { e.preventDefault(); if (code.trim().length >= 6 && enPw) void enableTotp(); }} className="flex flex-col gap-3 py-3 last:pb-0">
           <p className="text-sm text-fog-300">{tr('Scan with Google Authenticator, Authy, 1Password, etc.')}</p>
           {setup.qr && /* eslint-disable-next-line @next/next/no-img-element */ <img src={setup.qr} alt={tr('QR code')} className="mx-auto h-44 w-44 rounded-lg bg-white p-1" />}
           <p className="break-all text-center font-mono text-[11px] text-fog-500">{tr('or enter key: {key}', { key: setup.secret })}</p>
@@ -252,17 +425,17 @@ function TwoFactorSection() {
           <label htmlFor={codeId} className="sr-only">{tr('6-digit code')}</label>
           <input id={codeId} type="text" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value)}
             placeholder={tr('6-digit code')} className="field text-center tracking-[0.3em]" />
-          <button type="submit" disabled={code.trim().length < 6 || !enPw} className="btn-accent px-4 py-2 text-sm disabled:opacity-50">{tr('Verify and enable')}</button>
+          <button type="submit" disabled={code.trim().length < 6 || !enPw} className="btn-accent self-end px-4 py-2 text-sm disabled:opacity-50">{tr('Verify and enable')}</button>
         </form>
       )}
 
       {disabling && totpOn && (
-        <form id={boxId} onSubmit={(e) => { e.preventDefault(); if (disPw) void disableTotp(); }} className="space-y-2 py-3 last:pb-0">
+        <form id={boxId} onSubmit={(e) => { e.preventDefault(); if (disPw) void disableTotp(); }} className="flex flex-col gap-2 py-3 last:pb-0">
           <label htmlFor={pwId} className="sr-only">{tr('Confirm password to disable')}</label>
           <input id={pwId} type="password" autoComplete="current-password" value={disPw} onChange={(e) => setDisPw(e.target.value)}
             placeholder={tr('Confirm password to disable')} className="field" />
           <button type="submit" disabled={!disPw}
-            className="btn-key btn-key-danger text-red-300">{tr('Disable 2FA')}</button>
+            className="btn-key btn-key-danger self-end text-red-300">{tr('Disable 2FA')}</button>
         </form>
       )}
     </Section>
@@ -306,7 +479,7 @@ function ProfilesSection() {
     <Section id="profiles" title={tr('Profiles')} icon={<IcUser width={18} height={18} />}
       description={tr('They open without a password on your home network: switch to one from your profile photo.')}>
       {(data?.content ?? []).map((p) => (
-        <Row key={p.id} label={<span className="flex items-center gap-2"><Avatar avatar={p.avatar} size={24} />{p.displayName}</span>}>
+        <Row key={p.id} status={false} label={<span className="flex items-center gap-2"><Avatar avatar={p.avatar} size={24} />{p.displayName}</span>}>
           <button type="button" onClick={() => setRemoving(p)} className="btn-key btn-key-danger">{tr('Remove')}</button>
         </Row>
       ))}
@@ -351,7 +524,7 @@ function SessionsSection() {
     <Section id="sessions" title={tr('Active sessions')} icon={<IcGrid width={18} height={18} />}
       action={rows.length > 1 ? <button type="button" onClick={logoutAll} className="btn-key">{tr('Log out others')}</button> : undefined}>
       {rows.map((s) => (
-        <Row key={s.id}
+        <Row key={s.id} status={false}
           label={<>
             {shownDeviceName(s.device_name) || tr('Device')}
             {s.current && <span className="ms-2 rounded bg-accent/20 px-1.5 py-0.5 text-[10px] font-semibold text-accent">{tr('This device')}</span>}
@@ -377,7 +550,7 @@ function SignOutSection() {
   const { logout } = useAuth();
   return (
     <Section id="sign-out" title={tr('Sign out')} icon={<IcLogOut width={18} height={18} />}>
-      <Row label={tr('Sign out of this device')} help={tr('Other devices stay signed in.')}>
+      <Row status={false} label={tr('Sign out of this device')} help={tr('Other devices stay signed in.')}>
         <button type="button" onClick={logout} className="btn-key btn-key-danger text-red-300">
           {tr('Sign out')}
         </button>

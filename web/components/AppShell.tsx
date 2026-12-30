@@ -20,6 +20,7 @@ import { Sidebar } from './Sidebar';
 import { HealthBanner } from './HealthAlert';
 import { TrackerAlert } from './TrackerAlert';
 import { LoginScreen } from './LoginScreen';
+import { SignupPasskey } from './SignupPasskey';
 import { DesktopReconnect } from './DesktopReconnect';
 import { CinematicFX } from './CinematicFX';
 import { PageTransition } from './PageTransition';
@@ -80,6 +81,7 @@ function OfflineBanner({ name }: { name: string }) {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
+  const { signupPasskey } = useAuth();
   useEffect(() => {
     if (!['/', '/login', '/login/'].includes(path)) return;
     try {
@@ -87,7 +89,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       if (resume) window.location.replace(resume);
     } catch { /* The browser may disable storage. Ordinary sign-in still works. */ }
   }, [path]);
-  if (path === '/mobile-sign-in' || path === '/mobile-sign-in/') return <>{children}</>;
+  // After enrollment or dismissal, resume the original destination (including explicit mobile approval).
+  if (signupPasskey) return <SignupPasskey {...signupPasskey} />;
+  if (/^\/mobile-(sign-in|passkey)\/?$/.test(path)) return <>{children}</>;
   return <><HostNavigation /><AppShellContent>{children}</AppShellContent></>;
 }
 

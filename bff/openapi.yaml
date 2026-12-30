@@ -73,6 +73,21 @@ components:
       in: cookie
       name: yomi_rt
       description: HttpOnly cookie for the browser's live session.
+    passkeyRegistration:
+      type: apiKey
+      in: cookie
+      name: __Host-uchiyomi-register
+      description: Five-minute HttpOnly cookie issued with registration options.
+    passkeyAssertion:
+      type: apiKey
+      in: cookie
+      name: __Host-uchiyomi-login
+      description: Five-minute HttpOnly cookie issued with sign-in options.
+    passkeySecondFactor:
+      type: apiKey
+      in: cookie
+      name: __Host-uchiyomi-code
+      description: Three-minute HttpOnly cookie issued after successful user verification when 2FA is enabled.
     imgCookie:
       type: apiKey
       in: cookie
@@ -144,6 +159,38 @@ components:
                   title: { type: [string, "null"] }
                   manual: { type: boolean }
   schemas:
+    Passkey:
+      type: object
+      required: [id, name, createdAt, lastUsedAt]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        createdAt: {type: string, format: date-time}
+        lastUsedAt: {type: [string, "null"], format: date-time}
+    MobilePasskeyRequest:
+      type: object
+      required: [request]
+      properties:
+        request:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{43}$'
+          description: Opaque request for one addition or removal. Never a login or session credential.
+    PasskeyConfirmation:
+      type: object
+      required: [password]
+      properties:
+        password: {type: string, format: password, minLength: 1}
+        code: {type: string, maxLength: 32, description: Authenticator or recovery code required with 2FA.}
+        mobileRequest:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{43}$'
+          description: Include the original reader request for hosted enrollment or removal.
+    PasskeyDevice:
+      type: object
+      properties:
+        deviceId: {type: string, maxLength: 128}
+        deviceName: {type: string, maxLength: 128}
+        remember: {type: boolean}
     OfflineSeriesMetadata:
       type: object
       description: Locally browsable series details and the viewer's Library preferences at download time.
@@ -1564,10 +1611,269 @@ paths:
         Since v0.63.0 `mode` is `local` or `oidc-only` (AUTH_MODE): in SSO-only mode the provider is the only way in,
         and `rescue: true` says password sign-in is open for one admin while AUTH_RESCUE_ADMIN names one.
         `allowRegistration` is always false in SSO-only mode. `mobileSignIn: true` advertises browser sign-in for the mobile app.
+        `passkeyOrigin`, when present, is the one HTTPS origin allowed on all passkey POSTs. Its hostname is the RP ID.
+        `mobilePasskey: true` advertises hosted enrollment for signed-in readers. A key with a `removeId` also supports hosted removal.
+        Passkey routes are absent in SSO-only mode (even during rescue), on Desktop and without an eligible HTTPS origin.
       security: []
       responses:
         "200":
           description: OK
+  /auth/passkeys:
+    get:
+      tags: [auth]
+      operationId: listPasskeys
+      summary: List the signed-in account's passkeys.
+      security: [{bearer: [], refreshCookie: []}]
+      description: Requires a password-enabled account and a matching live browser session. API tokens and local profile sessions are refused.
+      responses:
+        "200":
+          description: Management IDs and labels, ordered by creation date.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [passkeys]
+                properties:
+                  passkeys:
+                    type: array
+                    items: {$ref: '#/components/schemas/Passkey'}
+        "401": {description: Missing or expired JWT}
+        "403": {description: Ineligible account or session}
+  /auth/passkeys/mobile:
+    get:
+      tags: [auth]
+      operationId: mobilePasskeyEligibility
+      summary: List passkeys the signed-in reader can manage on this server.
+      security: [{bearer: [], refreshCookie: []}]
+      responses:
+        "200":
+          description: Keys for the current RP ID. Earlier servers may omit the list or removal IDs.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [eligible, passkeys]
+                properties:
+                  eligible: {type: boolean, const: true}
+                  passkeys:
+                    type: array
+                    items:
+                      type: object
+                      required: [removeId, name, createdAt, lastUsedAt]
+                      properties:
+                        removeId: {type: string, format: uuid, description: Selects a key for hosted removal only.}
+                        name: {type: string}
+                        createdAt: {type: string, format: date-time}
+                        lastUsedAt: {type: [string, "null"], format: date-time}
+        "401": {description: Missing or expired JWT}
+        "403": {description: Ineligible account, origin or mobile session}
+  /auth/passkeys/mobile/start:
+    post:
+      tags: [auth]
+      operationId: startMobilePasskey
+      summary: Start a hosted passkey addition or removal.
+      security: [{bearer: [], refreshCookie: []}]
+      requestBody:
+        required: true
+        description: 'Send {} to add a passkey or {removeId} to remove a listed key.'
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                removeId: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Bound to the issuing origin, account and mobile session for at most ten minutes.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MobilePasskeyRequest'}
+        "400": {description: Invalid request or unavailable removal target}
+        "401": {description: Missing or expired JWT}
+        "403": {description: Ineligible account, origin or mobile session}
+        "429": {description: Too many attempts}
+  /auth/passkeys/mobile/check:
+    post:
+      tags: [auth]
+      operationId: checkMobilePasskey
+      summary: Match a signed-in browser to the reader and identify the requested action.
+      security: [{bearer: [], refreshCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MobilePasskeyRequest'}
+      responses:
+        "200":
+          description: For removal, show the returned key and use its id in the confirmation. Otherwise show enrollment.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: {type: boolean, const: true}
+                  remove: {$ref: '#/components/schemas/Passkey'}
+        "400": {description: Invalid, expired or spent request}
+        "401": {description: Missing or expired JWT}
+        "403": {description: Wrong browser account, ineligible session or invalid origin}
+        "429": {description: Too many attempts}
+  /auth/passkeys/mobile/finish:
+    post:
+      tags: [auth]
+      operationId: finishMobilePasskey
+      summary: Consume a request from the original reader and cancel any unfinished change.
+      security: [{bearer: [], refreshCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/MobilePasskeyRequest'}
+      responses:
+        "200":
+          description: The requested action and whether it completed.
+          content:
+            application/json:
+              schema:
+                type: object
+                oneOf:
+                  - required: [added]
+                  - required: [removed]
+                properties:
+                  added: {type: boolean}
+                  removed: {type: boolean}
+        "400": {description: Invalid, expired, spent or mismatched request}
+        "401": {description: Missing or expired JWT}
+        "403": {description: Ineligible account, origin or mobile session}
+        "429": {description: Too many attempts}
+  /auth/passkeys/register/options:
+    post:
+      tags: [auth]
+      operationId: beginPasskeyRegistration
+      summary: Confirm the current password and any second factor to add a passkey.
+      security: [{bearer: [], refreshCookie: []}]
+      description: Every passkey POST requires the configured HTTPS Origin. Use the same browser session to finish.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PasskeyConfirmation'}
+      responses:
+        "200": {description: PublicKeyCredentialCreationOptionsJSON with a five-minute registration cookie.}
+        "400": {description: Invalid request}
+        "401": {description: Missing or incorrect credentials or second factor}
+        "403": {description: Ineligible account, session or origin}
+        "423": {description: Account locked}
+        "429": {description: Too many attempts}
+  /auth/passkeys/register/verify:
+    post:
+      tags: [auth]
+      operationId: finishPasskeyRegistration
+      summary: Verify and store a discoverable credential.
+      description: >-
+        Use the same session and registration cookie that received creation options from /auth/passkeys/register/options or /auth/register.
+        A mobile request, if supplied with the options request, must still be valid and is completed atomically with the insert.
+      security: [{bearer: [], refreshCookie: [], passkeyRegistration: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, response]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 64}
+                response: {type: object, description: WebAuthn RegistrationResponseJSON}
+      responses:
+        "200": {description: Passkey added}
+        "400": {description: Invalid or expired registration}
+        "401": {description: Missing or expired JWT}
+        "403": {description: Ineligible account, session or origin}
+        "409": {description: Credential already registered}
+        "423": {description: Account locked}
+        "429": {description: Too many attempts}
+  /auth/passkeys/remove:
+    post:
+      tags: [auth]
+      operationId: removePasskey
+      summary: Confirm the password and any second factor to revoke one passkey.
+      security: [{bearer: [], refreshCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/PasskeyConfirmation'}
+                - type: object
+                  required: [id]
+                  properties:
+                    id: {type: string, format: uuid}
+      responses:
+        "200": {description: Passkey removed}
+        "400": {description: Invalid request}
+        "401": {description: Missing or incorrect credentials or second factor}
+        "403": {description: Ineligible account, session or origin}
+        "404": {description: No such passkey on this account}
+        "423": {description: Account locked}
+        "429": {description: Too many attempts}
+  /auth/passkeys/login/options:
+    post:
+      tags: [auth]
+      operationId: beginPasskeyLogin
+      summary: Request a discoverable passkey without a username.
+      security: []
+      responses:
+        "200": {description: PublicKeyCredentialRequestOptionsJSON with a five-minute sign-in cookie.}
+        "403": {description: Incorrect origin}
+        "429": {description: Too many requests}
+  /auth/passkeys/login/verify:
+    post:
+      tags: [auth]
+      operationId: verifyPasskeyLogin
+      summary: Verify a passkey and sign in or request a second factor.
+      security: [{passkeyAssertion: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/PasskeyDevice'}
+                - type: object
+                  required: [response]
+                  properties:
+                    response: {type: object, description: WebAuthn AuthenticationResponseJSON with a user handle}
+      responses:
+        "200": {description: Signed in with the same response and cookies as password sign-in.}
+        "401": {description: "invalid_credentials, or totp_required with a pending cookie and no session."}
+        "403": {description: Incorrect origin}
+        "423": {description: Account locked}
+        "429": {description: Too many attempts}
+  /auth/passkeys/login/code:
+    post:
+      tags: [auth]
+      operationId: completePasskeyLogin
+      summary: Spend an authenticator or recovery code to finish a pending sign-in.
+      security: [{passkeySecondFactor: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: '#/components/schemas/PasskeyDevice'}
+                - type: object
+                  required: [code]
+                  properties:
+                    code: {type: string, minLength: 1, maxLength: 32}
+      responses:
+        "200": {description: Signed in with the same response and cookies as password sign-in.}
+        "401": {description: Retry totp_invalid within three minutes. Start over on invalid_credentials.}
+        "403": {description: Incorrect origin}
+        "423": {description: Account locked}
+        "429": {description: Too many attempts}
   /auth/mobile/authorize:
     post:
       tags: [auth]
@@ -1702,10 +2008,17 @@ paths:
                   type: string
                   maxLength: 128
                   description: Since v0.61.0. Shown for this session in GET /auth/sessions.
+                offerPasskey:
+                  type: boolean
+                  default: false
+                  description: Request an optional passkey enrollment challenge from the configured HTTPS origin.
       security: []
       responses:
         "200":
-          description: Signed in as the new account, as from POST /auth/login.
+          description: >-
+            Signed in as the new account, as from POST /auth/login. If requested and available, passkeyOptions
+            contains PublicKeyCredentialCreationOptionsJSON, with a five-minute registration cookie.
+            Finish via POST /auth/passkeys/register/verify or skip enrollment and keep the session.
         "400":
           description: "`bad_request` (a name outside the rules, or a malformed body) or `weak_password`"
         "403":

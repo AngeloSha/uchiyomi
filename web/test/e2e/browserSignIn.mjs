@@ -1,5 +1,5 @@
 // The account page has password fields too. Only sign in on the current-password form.
-export const LOGIN_FORM = 'form:has(input[autocomplete="username"]):has(input[autocomplete="current-password"])';
+export const LOGIN_FORM = 'form:has(input[autocomplete~="username"]):has(input[autocomplete="current-password"])';
 
 // On first install providers.tsx reloads on controllerchange. Chromium can report network idle
 // while the first form is still visible, and the worker can claim that document just before
@@ -17,7 +17,7 @@ export async function submitPasswordForm(page, username, password) {
   const [response] = await Promise.all([
     page.waitForResponse((r) => new URL(r.url()).pathname === '/auth/login' && r.request().method() === 'POST', { timeout: 30000 }),
     submit.evaluate((button, username, password) => {
-      button.form.querySelector('input[autocomplete="username"]').value = username;
+      button.form.querySelector('input[autocomplete~="username"]').value = username;
       button.form.querySelector('input[autocomplete="current-password"]').value = password;
       button.click();
     }, username, password),

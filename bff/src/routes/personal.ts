@@ -23,6 +23,7 @@ import { ADAPTERS, isProvider, verdictOf, type Provider } from '../lib/trackerPr
 import { logAudit } from '../lib/audit';
 import { ssoOnly } from '../lib/authMode';
 import { MAX_MANAGED_PROFILES, freeUsername, inheritRestrictions, placeholderPasswordHash, profileKind, profileRefusal } from '../lib/profiles';
+import { resetMemberPassword } from '../lib/signIn';
 import { noticeBook } from '../lib/noticeChapters';
 import { devicesOf, hourIn, lastDays, loadTimeline, summarize, validTz, yearRange } from '../lib/readingTime';
 import { listFor, ownListFor, listsFor, listItems, kindOf, ownerOf, type ListRow } from '../lib/lists';
@@ -239,8 +240,7 @@ export default async function personalRoutes(app: FastifyInstance) {
     if (password) {
       const pwErr = passwordError(password);
       if (pwErr) return reply.code(400).send({ error: 'weak_password', message: pwErr });
-      await q(`UPDATE users SET password_hash = $2, password_login = true, password_changed_at = now(), failed_logins = 0, locked_until = NULL
-                WHERE id = $1`, [id.data, await hash(password)]);
+      await resetMemberPassword(id.data, password);
     }
     if (displayName) await q('UPDATE users SET display_name = $2 WHERE id = $1', [id.data, displayName]);
     if (localOpen !== undefined) await q('UPDATE users SET local_open = $2 WHERE id = $1', [id.data, localOpen]);

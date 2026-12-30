@@ -1,13 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { q, tx } from './db';
-import { issueRefreshToken, type LiveSession } from './auth';
+import { browserCredential, issueRefreshToken, liveCredentialSession, type LiveSession } from './auth';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('base64url');
-// Null predates session provenance. Those browser sessions were opened with credentials.
-// ⚠️ An allowlist on purpose: a home profile ('switch', 'local-pick') or another phone ('mobile') must never mint a
-// full session. A new SessionVia stays refused until it is added here deliberately.
-const canAuthorize = (via: string | null) =>
-  via === null || via === 'password' || via === 'oidc' || via === 'setup' || via === 'register';
 
 /**
  * ⚠️ The code reaches the app through the fixed custom scheme com.uchiyomi.reader (web lib/mobileSignIn.ts). Inside
@@ -16,7 +11,7 @@ const canAuthorize = (via: string | null) =>
  * "Continue as" confirmation, the 90-second lifetime and single use are the guard. Never skip the confirmation step.
  */
 export async function authorizeMobileSignIn(session: LiveSession, challenge: string): Promise<string | null> {
-  if (!canAuthorize(session.via)) return null;
+  if (!browserCredential(session.via)) return null;
   const code = randomBytes(32).toString('base64url');
   await q('DELETE FROM mobile_sign_in_grants WHERE expires_at <= now()');
   await q(
@@ -47,12 +42,7 @@ export async function exchangeMobileSignIn(code: string, verifier: string, devic
     // A wrong verifier leaves the grant usable; only one of two correct exchanges can consume it.
     const spent = await query('DELETE FROM mobile_sign_in_grants WHERE code_hash = $1 AND expires_at > clock_timestamp() RETURNING code_hash', [codeHash]);
     if (!account || !spent.length) return null;
-    // A browser refresh may have rotated the cookie in the meantime. Its session ID stays stable.
-    const [source] = await query<{ via: string | null }>(
-      `SELECT via FROM refresh_tokens WHERE COALESCE(session_id, id) = $1 AND user_id = $2
-         AND revoked_at IS NULL AND expires_at > clock_timestamp() FOR SHARE`, [grant.session_id, grant.user_id],
-    );
-    if (!source || !canAuthorize(source.via)) return null;
+    if (!await liveCredentialSession(query, grant.user_id, grant.session_id, browserCredential)) return null;
     const token = await issueRefreshToken(grant.user_id, { ...device, via: 'mobile' }, query);
     return { token, userId: grant.user_id };
   });

@@ -1161,6 +1161,12 @@ database outage, and at `/healthz` if you want it to take the app out of rotatio
 GET    /api/setup/status          POST   /api/setup
 GET    /auth/config               POST   /auth/login
 POST   /auth/mobile/authorize     POST   /auth/mobile/exchange
+GET    /auth/passkeys                     POST   /auth/passkeys/remove
+POST   /auth/passkeys/register/options    POST   /auth/passkeys/register/verify
+GET    /auth/passkeys/mobile              POST   /auth/passkeys/mobile/start
+POST   /auth/passkeys/mobile/check        POST   /auth/passkeys/mobile/finish
+POST   /auth/passkeys/login/options       POST   /auth/passkeys/login/verify
+POST   /auth/passkeys/login/code
 POST   /auth/register             POST   /auth/refresh
 POST   /auth/logout               POST   /auth/logout-all
 GET    /auth/me                   POST   /auth/password
@@ -1174,6 +1180,74 @@ GET    /auth/ring                 POST   /auth/resume
 GET    /auth/pick                 POST   /auth/profile-login
 POST   /auth/leave
 ```
+
+**Passkeys.** When `GET /auth/config` returns `passkeyOrigin`, offer WebAuthn only in a supported browser
+at that exact HTTPS origin. The server checks the Origin header on every passkey POST. Each options
+response includes a five-minute challenge bound to a Secure, HttpOnly cookie. Keep cookies across requests.
+These routes are absent on Desktop, in SSO-only mode (including rescue) and without a suitable HTTPS origin.
+
+- For username-free sign-in, POST `{}` to `/auth/passkeys/login/options`. Use the returned request options
+  with SimpleWebAuthn and send `{response}` to `/auth/passkeys/login/verify`. A successful sign-in returns the
+  same body and cookies as password sign-in. A **401** `totp_required` sets a three-minute pending cookie.
+  Send `{code}` to `/auth/passkeys/login/code` with an authenticator or recovery code. Retry `totp_invalid`
+  within the original window. Start over on `invalid_credentials`. Both steps accept `deviceId`, `deviceName`
+  and `remember` on the request that completes sign-in.
+- Management requires a password-enabled account, browser access JWT and matching live browser session.
+  GET `/auth/passkeys` lists each key's removal ID, name, creation and last use. POST `{password, code?}`
+  to `/auth/passkeys/register/options`, create a discoverable credential with the returned options and send
+  `{name, response}` to `/auth/passkeys/register/verify`. If a concurrent refresh rotated the same session's
+  cookie and verification returned **403** `credential_required`, retry once with the same device response.
+  That refusal precedes challenge consumption. POST `{id, password, code?}` to `/auth/passkeys/remove` to
+  revoke one. The code is required when two-factor authentication is on.
+- Each POST allows ten attempts per address in five minutes, except login options (60 for AutoFill).
+  Both registration and authentication require user verification. Passkey sessions can approve a mobile sign-in.
+
+**Managing passkeys from a reader.** A server advertising `mobilePasskey: true` supports hosted enrollment.
+Each API call needs the caller's access JWT and matching live refresh cookie. The reader and the browser keep
+their own sessions throughout.
+
+1. The reader calls `GET /auth/passkeys/mobile` when opening Account and after a confirmed change.
+   Eligible sessions receive `{eligible: true, passkeys}`. Each entry contains `name`, `createdAt`,
+   `lastUsedAt` and a `removeId` for the signed-in account and configured RP ID. Earlier servers can omit
+   the ID or the list. POST `{}` for Add or `{removeId}` for Remove to `/auth/passkeys/mobile/start`.
+   The returned `request` is bound to the action and selected key. It expires after ten minutes or with
+   the issuing mobile session, whichever comes first.
+   On returning to the foreground, the reader retries a failed list GET up to twice for network errors,
+   HTTP 408 or 5xx responses. It keeps a previous list read-only if the outage continues.
+   List, start, check and finish wait for an ongoing session refresh. If a concurrent refresh rotated
+   the same account's cookie, these calls can retry a **403** `credential_required` once. A refusal
+   alone never triggers a refresh.
+2. The app opens `/mobile-passkey/#state=…&request=…` at the selected HTTPS origin. The browser signs in if
+   needed and posts `{request}` to `/auth/passkeys/mobile/check`. On **403** `wrong_account`, ask the user to
+   sign in with the matching account in the browser. The request cannot sign anyone in.
+3. For `{ok: true}`, add `mobileRequest: request` to the normal registration options request. For
+   `{ok: true, remove}`, show the name and dates from `remove`. On confirmation, POST
+   `{id: remove.id, mobileRequest: request, password, code?}` to `/auth/passkeys/remove`.
+   Both actions require a password and any second factor. The server rechecks the original reader session
+   and records completion in the same transaction as the change. On **400** `invalid_request`, start over
+   from the app.
+4. The fixed `com.uchiyomi.reader:/mobile-passkey` callback carries only `state`, `iss` and `result`.
+   After the sheet closes, the original reader posts `{request}` to `/auth/passkeys/mobile/finish` once,
+   including on cancellation. This cancels unfinished requests. A successful callback must match the
+   requested action and the server result, `{added: true}` or `{removed: true}`.
+
+**Reader bridge for passkeys.** The same Account controls work in a browser and in a compatible reader.
+At document start, the reader exposes `window.uchiyomiNative` with `protocolVersion: 2`, `platform`
+(`ios` or `android`), its exact HTTPS `serverOrigin` and `passkeyEnrollment: { version: 1 }`.
+The origin must match the server's `passkeyOrigin`. Offer **Remove** only when the reader also advertises
+`passkeyManagement: { version: 1 }` and the server supplies a `removeId`. The same contract works across
+readers independently of their cache and navigation features.
+
+- Bind a trusted tap on `button[data-uchiyomi-add-passkey]` or `button[data-uchiyomi-remove-passkey]` to
+  that button, action, active Account document, account and server. Accept one bubbling
+  `uchiyomi:passkey-start` from that button within 30 seconds.
+  Read only its opaque `data-passkey-request` (43 base64url characters). The reader generates its own
+  state and builds the fixed HTTPS URL above. Never accept a destination URL from the page.
+- Dispatch `uchiyomi:passkey-open` on the same button when presenting the system browser. After checking
+  the fixed callback, state, issuer and action, dispatch `uchiyomi:passkey-result` with `detail` set to
+  `added`, `removed`, `cancelled` or `failed`. Report dismissal as cancellation.
+- Retire the sheet if the button or request marker disappears, or if the document, account or server
+  changes. Discard stale results. The bridge never passes a password, session or sign-in code.
 
 When `GET /auth/config` advertises `mobileSignIn: true`, the iOS app can open the server's
 `/mobile-sign-in/` page. After the user confirms the account, the page posts its state and S256
@@ -1189,13 +1263,19 @@ signed in on that browser to an identity at the provider. The whole mode is unde
 [Single sign-on (OIDC)](#single-sign-on-oidc), below.
 
 **Signing up** (the form since v0.61.0). `POST /auth/register` `{username, password, displayName?, deviceId?,
-deviceName?}` works only while **Admin → Settings → Server → Open registration** is on — `GET /auth/config` says so as
+deviceName?, offerPasskey?}` works only while **Admin → Settings → Server → Open registration** is on — `GET /auth/config` says so as
 `allowRegistration`, which the sign-in screen reads to offer *Create an account*, and which is always false on
 Uchiyomi Desktop — and is otherwise **403** `registration_disabled`. It makes a member (role `user`), with the
 new-member defaults (`newMemberDefaults` under [Admin](#admin)), and signs them in exactly as `/auth/login` does: the same body, cookies and session, named by `deviceId`/`deviceName` like a sign-in's.
 A name that differs from an existing one only in case is taken (**409** `username_taken`, as is the name itself),
 and two sign-ups racing for one name end in one account and a 409, never a 500. **400** is `bad_request` (a name
 outside letters, numbers, `.`, `_`, `-`, 2–64 long) or `weak_password`.
+
+At the configured `passkeyOrigin`, a WebAuthn-capable browser can send `offerPasskey: true` to request an
+optional `passkeyOptions` field alongside the new session. These are the same creation options and five-minute
+cookie as `/auth/passkeys/register/options`. If the user chooses to enroll, complete `/auth/passkeys/register/verify`
+in that session. No second password submission is needed. A missing, declined or expired offer leaves the account
+signed in. Use the usual password confirmation for any later enrollment.
 
 **Two-factor enrolment is one way.** `POST /auth/totp/setup` writes a *pending* secret and answers
 `{secret, otpauth, qr}`; nothing is enforced until `POST /auth/totp/enable` `{code, password}` confirms a code from

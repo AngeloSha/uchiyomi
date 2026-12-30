@@ -44,10 +44,15 @@ export function Providers({ children }: { children: ReactNode }) {
   // so we proactively check for a new worker on launch/foreground and reload once it takes control.
   useEffect(() => {
     if (usesNativeCache() || !('serviceWorker' in navigator)) return;
-    // A controllerchange reload must not interrupt credentials or the provider redirect.
-    if (window.location.pathname.replace(/\/$/, '') === '/mobile-sign-in') return;
+    // A controllerchange reload must not interrupt a hosted credential or its callback.
+    if (/^\/mobile-(sign-in|passkey)\/?$/.test(window.location.pathname)) return;
     let reloaded = false;
-    const onController = () => { if (!reloaded) { reloaded = true; window.location.reload(); } };
+    const onController = () => {
+      // An update can take control during a user action. Leave the new worker in place for the next navigation.
+      if (reloaded || document.querySelector('[data-prevent-update-reload]')) return;
+      reloaded = true;
+      window.location.reload();
+    };
     navigator.serviceWorker.addEventListener('controllerchange', onController);
     let onVis: (() => void) | null = null;
     navigator.serviceWorker.register('/sw.js').then((reg) => {

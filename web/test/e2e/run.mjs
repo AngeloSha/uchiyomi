@@ -105,7 +105,7 @@ try {
   else {
     // A password manager can populate both fields without sending a keyboard or change event.
     await form.evaluate((form, username, password) => {
-      form.querySelector('input[autocomplete="username"]').value = username;
+      form.querySelector('input[autocomplete~="username"]').value = username;
       form.querySelector('input[autocomplete="current-password"]').value = password;
     }, USER, PASS);
     await form.$eval('button[type="submit"]', (button) => button.click());

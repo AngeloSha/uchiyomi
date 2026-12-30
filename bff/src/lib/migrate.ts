@@ -45,6 +45,56 @@ CREATE TABLE IF NOT EXISTS mobile_sign_in_grants (
 );
 CREATE INDEX IF NOT EXISTS idx_mobile_sign_in_expiry ON mobile_sign_in_grants(expires_at);
 
+-- The discoverable credential's user handle is random and separate from the public account id.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS passkey_handle uuid NOT NULL DEFAULT gen_random_uuid();
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_passkey_handle ON users(passkey_handle);
+CREATE TABLE IF NOT EXISTS passkeys (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  rp_id text NOT NULL,
+  name text NOT NULL,
+  credential_id text NOT NULL UNIQUE,
+  public_key bytea NOT NULL,
+  counter bigint NOT NULL,
+  transports text[] NOT NULL,
+  device_type text NOT NULL,
+  backed_up boolean NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  last_used_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS idx_passkeys_user ON passkeys(user_id);
+
+-- The reader may find out whether a passkey change succeeded. This request never grants a session.
+CREATE TABLE IF NOT EXISTS mobile_passkey_requests (
+  request_hash text PRIMARY KEY,
+  origin text NOT NULL,
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  session_id uuid NOT NULL,
+  expires_at timestamptz NOT NULL,
+  passkey_id uuid REFERENCES passkeys(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_mobile_passkey_expiry ON mobile_passkey_requests(expires_at);
+-- NULL remove_id keeps existing enrollment requests valid. A removal must retain its target and
+-- outcome after the key is deleted, so remove_id intentionally has no cascading foreign key.
+ALTER TABLE mobile_passkey_requests ADD COLUMN IF NOT EXISTS remove_id uuid;
+ALTER TABLE mobile_passkey_requests ADD COLUMN IF NOT EXISTS removed_at timestamptz;
+
+-- A browser holds the random cookie, the server holds its digest. Removing a key also cancels its pending 2FA.
+CREATE TABLE IF NOT EXISTS passkey_challenges (
+  cookie_hash text PRIMARY KEY,
+  purpose text NOT NULL CHECK (purpose IN ('register', 'login', 'code')),
+  origin text NOT NULL,
+  challenge text,
+  user_id uuid REFERENCES users(id) ON DELETE CASCADE,
+  session_id uuid,
+  account_state text,
+  passkey_id uuid REFERENCES passkeys(id) ON DELETE CASCADE,
+  expires_at timestamptz NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_passkey_challenges_expiry ON passkey_challenges(expires_at);
+-- Keep this digest after cancellation. Clearing it would turn a stale request into ordinary enrollment.
+ALTER TABLE passkey_challenges ADD COLUMN IF NOT EXISTS mobile_request_hash text;
+
 CREATE TABLE IF NOT EXISTS favorites (
   user_id    uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   series_id  text NOT NULL,

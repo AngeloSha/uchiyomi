@@ -20,6 +20,8 @@ export type SessionResult =
 
 let accessToken: string | null = null;
 let refreshing: Promise<SessionResult> | null = null;
+// Two rotations within the same second can issue identical access tokens.
+let refreshVersion = 0;
 
 /**
  * Who the offline store belongs to.
@@ -126,7 +128,10 @@ export async function refreshSession(): Promise<SessionResult> {
         const j = await r.json();
         if (!current()) return { kind: 'unreachable' };
         accessToken = j.accessToken;
-        if (j.user?.id) acceptRefreshedIdentity(j.user.id);
+        if (j.user?.id) {
+          acceptRefreshedIdentity(j.user.id);
+          refreshVersion++;
+        }
         noteServerDesktop(j.desktop);
         return { kind: 'authed', user: j.user, refreshExpiresAt: j.refreshExpiresAt };
       })
@@ -172,19 +177,22 @@ interface Opts {
   headers?: Record<string, string>;
   /** Bind delayed or multi-request work to the account that started it. Never sent to the server. */
   expectedOwnerId?: string | null;
+  /** Only for operations that reject a superseded refresh cookie before doing any work. */
+  retryOnRotation?: boolean;
 }
 
 /**
  * The 401s that are an answer, not an expired session.
  *
  * ⚠️ `/auth/password` and `/auth/totp/disable` say 401 `{ error: 'wrong_password' }` when the CURRENT
- * password is wrong, and the login route says 401 `totp_invalid` for a bad code. Treating every 401 as "the
+ * password is wrong. Login can refuse credentials, request a second factor, or reject a code. Retrying a
+ * passkey assertion would replay a single-use challenge. Treating every 401 as "the
  * access token died" rotated the refresh cookie and re-POSTed the same wrong password a second time --
  * two attempts against the lockout counter for one press of Enter. A refusal the server spelled out is
  * final; only a bare 401 earns the refresh-and-retry. The body is read from a clone so the caller still
  * gets to read it.
  */
-const REFUSAL = /"error"\s*:\s*"(?:wrong_password|totp_invalid)"/;
+const REFUSAL = /"error"\s*:\s*"(?:wrong_password|totp_invalid|totp_required|invalid_credentials)"/;
 const isRefusal = async (res: Response): Promise<boolean> => REFUSAL.test(await res.clone().text().catch(() => ''));
 
 interface ScopedResponse { response: Response; owner: string | null; epoch: number }
@@ -194,7 +202,9 @@ function assertAccount(owner: string | null, epoch: number): void {
 async function raw(path: string, opts: Opts, retry: boolean,
   owner = opts.expectedOwnerId === undefined ? currentUserId : opts.expectedOwnerId,
   epoch = identityEpoch): Promise<ScopedResponse> {
+  if (opts.retryOnRotation && refreshing) await refreshing;
   assertAccount(owner, epoch);
+  const sentVersion = refreshVersion;
   const headers = new Headers(opts.headers || {});
   if (accessToken) headers.set('authorization', `Bearer ${accessToken}`);
   const body = opts.json !== undefined ? JSON.stringify(opts.json) : opts.body;
@@ -210,6 +220,16 @@ async function raw(path: string, opts: Opts, retry: boolean,
     signal: opts.signal,
   });
   assertAccount(owner, epoch);
+
+  // On foreground the list or a sheet callback can leave just before the refresh starts.
+  // Never initiate a refresh on a 403. Only a successful concurrent rotation earns one retry.
+  if (retry && owner && opts.retryOnRotation && res.status === 403 && (refreshing || sentVersion !== refreshVersion)) {
+    const refusal = await res.clone().json().catch(() => null);
+    if (refusal?.error === 'credential_required') {
+      if (refreshing) await refreshing;
+      if (sentVersion !== refreshVersion && !opts.signal?.aborted) return raw(path, opts, false, owner, epoch);
+    }
+  }
 
   if (res.status === 401 && retry && !(await isRefusal(res))) {
     const r = await refreshSession();

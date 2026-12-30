@@ -17,6 +17,7 @@
     "test:i18n": "node test/e2e/i18n.mjs"
   },
   "dependencies": {
+    "@simplewebauthn/browser": "^14.2.0",
     "@tanstack/react-query": "^5.108.8",
     "framer-motion": "^15.0.2",
     "idb": "^8.0.4",
