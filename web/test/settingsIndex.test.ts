@@ -16,7 +16,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { PROFILE_SETTINGS } from '../lib/settingsIndex.profile';
 import { ADMIN_SETTINGS, SETTINGS_NAME_ALIASES } from '../lib/settingsIndex.admin';
 import { rankMatch, readPage, resolveSection, searchPages, searchSettings, withPage, type SettingsCondition, type SettingsIndex } from '../lib/settingsIndex';
-import { ChoiceCards, SelectRow, SummaryRow, radioKey } from '../components/settings';
+import { ChoiceCards, Row, SelectRow, SummaryRow, radioKey } from '../components/settings';
 import { INTERVAL_HOURS, clockText, hoursText, intervalChoices } from '../lib/settingsChoices';
 
 // The components are compiled with the classic JSX transform under tsx: React has to be in scope (autofix.test.ts does
@@ -36,6 +36,15 @@ const en = (k: string) => k;
 const ids = (files: string[]) => new Set(files.flatMap((f) => [...code(read(f)).matchAll(/\bid="([a-z0-9-]+)"/g)].map((m) => m[1])));
 /** An id on these pages that is no row: an input's own id, which its label points at. */
 const NOT_ROWS = new Set(['scanlator-patience', 'blocked-sources']);
+
+test('action rows can omit the save slot while ordinary settings keep their live region even when idle', () => {
+  for (const stacked of [false, true]) {
+    const row = (status?: React.ComponentProps<typeof Row>['status']) => renderToStaticMarkup(
+      createElement(Row, { label: 'Account', stacked, status }, createElement('button', null, 'Action')));
+    assert.doesNotMatch(row(false), /role="status"/);
+    assert.match(row(), /role="status"/);
+  }
+});
 
 test('every row the registry names is drawn, and every row drawn is named', () => {
   // Reintroduce a row without its id (drop `id="smart-checks"`): "a setting the search offers is drawn nowhere" fails; a

@@ -5,6 +5,7 @@
 # Postgres and two tiny test-only HTTP sources, no nginx to wire up and no proxy hop to get wrong.
 #
 #   bash web/test/e2e/up.sh              # build, run, clean up
+#   E2E_WALK_SCRIPT=test/e2e/passkeysWalk.mjs bash web/test/e2e/up.sh  # HTTPS on PORT+1, requires openssl
 #   KEEP=1 bash web/test/e2e/up.sh       # leave it running to poke at
 #   KEEP=1 bash web/test/e2e/up.sh && WIDTH=1280 BASE=http://127.0.0.1:18140 npm run test:e2e:v040
 #   Run the v0.40 walk once per fresh instance; repeat with WIDTH=390 and a fresh E2E_NET/E2E_PORT.
@@ -123,6 +124,9 @@ EXTRA_B="${E2E_FAKE_EXTRA:-none}"
 if [ -n "${E2E_FAKE_EXTRA:-}" ]; then EXTRA_A="$EXTRA_A,$E2E_FAKE_EXTRA"; fi
 # What the app is started with beyond the common set, for both database layouts.
 APP_ENV=()
+if [ "${E2E_WALK_SCRIPT:-}" = "test/e2e/passkeysWalk.mjs" ]; then
+  APP_ENV+=(-e "PUBLIC_ORIGIN=https://localhost:$((PORT + 1))")
+fi
 if [ "${E2E_TITLE_EXTRACTION:-0}" = "1" ]; then
   APP_ENV+=(-e "TITLE_EXTRACTOR_URL=http://$TITLE_EXTRACT_C:$TITLE_EXTRACT_PORT" -e "TITLE_EXTRACTOR_TOKEN=e2e-title-extractor-only-token")
 fi

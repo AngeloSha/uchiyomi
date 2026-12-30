@@ -60,7 +60,7 @@ function Approve({ request, account }: { request: MobileSignInRequest; account: 
   return <Panel>
     <h1 className="font-display text-xl font-semibold">{tr('Sign in to the Uchiyomi app?')}</h1>
     {error && <p role="alert" className="text-sm text-red-400">{error === 'credentials'
-      ? tr('Sign in with your password or sign-in provider to continue.')
+      ? tr('Sign in again to confirm your identity.')
       : tr('That sign-in could not be verified. Please try again.')}</p>}
     {callback ? <a className="btn-accent block" href={callback}>{tr('Open Uchiyomi')}</a> : <>
       {error !== 'credentials' && <button type="button" disabled={busy} onClick={() => void approve()} className="btn-accent w-full">

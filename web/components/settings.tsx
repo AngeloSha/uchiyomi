@@ -249,7 +249,8 @@ export function Section({ title, description, icon, action, id, className, ref, 
  * `stacked` is for controls that want the full width: a chip grid, the avatar picker, a text field, a
  * range. The label line then carries the `SaveState`.
  *
- * Under a `SaveScope` there is no `SaveState` here at all: the scope's one label says it (see useSaveScope).
+ * Under a `SaveScope` the scope's one label reports saves. For actions such as Sign out, pass
+ * `status={false}` to omit the slot. By default it keeps controls aligned with adjacent autosaving rows.
  *
  * The padding is the place's (`RowPad`): the loose rhythm down a card, an inset row in a `RowGroup`, none in a `RowBlock`.
  */
@@ -258,7 +259,7 @@ export function Row({ label, help, htmlFor, stacked, status, id, device, classNa
   help?: ReactNode;
   htmlFor?: string;
   stacked?: boolean;
-  status?: SaveStatus;
+  status?: SaveStatus | false;
   id?: string;
   /** Kept by this browser, not by the account: a small tag after the label says so (`DeviceTag`). */
   device?: boolean;
@@ -266,6 +267,7 @@ export function Row({ label, help, htmlFor, stacked, status, id, device, classNa
   children?: ReactNode;
 }) {
   const scoped = useContext(ScopeReport) !== null;
+  const saveState = !scoped && status !== false && <SaveState status={status ?? IDLE} />;
   const pad = PAD[useContext(RowPad)];
   const name = device ? <>{label}<DeviceTag /></> : label;
   // A `<label>` only when there is a control to point at; a `<label>` with nothing to label is announced as
@@ -279,7 +281,7 @@ export function Row({ label, help, htmlFor, stacked, status, id, device, classNa
       <div id={id} className={`${pad} ${className ?? ''}`}>
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">{labelEl}{helpEl}</div>
-          {!scoped && <SaveState status={status ?? IDLE} />}
+          {saveState}
         </div>
         <div className="mt-2">{children}</div>
       </div>
@@ -288,9 +290,9 @@ export function Row({ label, help, htmlFor, stacked, status, id, device, classNa
   return (
     <div id={id} className={`flex flex-wrap items-center gap-x-4 gap-y-2 ${pad} ${className ?? ''}`}>
       <div className="min-w-0 flex-1 basis-32">{labelEl}{helpEl}</div>
-      <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-2">
+      <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-2 empty:hidden">
         {children}
-        {!scoped && <SaveState status={status ?? IDLE} />}
+        {saveState}
       </div>
     </div>
   );

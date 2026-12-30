@@ -1,8 +1,15 @@
-/** The iOS shell owns its local UI cache. Ordinary browsers keep their service worker. */
-export interface NativeHost {
-  platform: 'ios';
+/** Shared reader protocol. Each optional feature has its own version. */
+interface ReaderCapabilities {
   protocolVersion: 2;
   serverOrigin: string;
+  passkeyEnrollment?: { version: 1 };
+  passkeyManagement?: { version: 1 };
+}
+type ReaderBridge = NativeHost | (ReaderCapabilities & { platform: 'android' });
+
+/** The iOS shell owns its local UI cache. Ordinary browsers keep their service worker. */
+export interface NativeHost extends ReaderCapabilities {
+  platform: 'ios';
   ready?: () => void;
   serverSignIn?: { version: 1; hostedOnly?: boolean };
   appActions?: { version: 1; request: (action: NativeAppAction | 'controls-ready' | 'controls-unavailable') => void };
@@ -29,12 +36,18 @@ export function acknowledgeNativeAppControls(available = true): boolean {
   catch { return false; }
 }
 
-export function nativeHost(): NativeHost | null {
+export function readerBridge(): ReaderBridge | null {
   if (typeof window === 'undefined') return null;
-  const host = (window as unknown as { uchiyomiNative?: NativeHost }).uchiyomiNative;
+  const host = (window as unknown as { uchiyomiNative?: ReaderBridge }).uchiyomiNative;
+  return host?.protocolVersion === 2 && (host.platform === 'ios' || host.platform === 'android') ? host : null;
+}
+
+export function nativeHost(): NativeHost | null {
+  const host = readerBridge();
   // Protocol 2 requires the v0.107 account fence and private-response contract. Older shells/UI
   // must not silently become the fallback for a server whose content can now be private.
-  return host?.platform === 'ios' && host.protocolVersion === 2 ? host : null;
+  // Supporting a shared feature doesn't transfer cache ownership to another wrapper.
+  return host?.platform === 'ios' ? host : null;
 }
 
 /** New wrappers present their own signed-out screen, including while the server is unreachable. */

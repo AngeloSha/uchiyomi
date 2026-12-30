@@ -1,8 +1,11 @@
 'use client';
 import { Avatar } from './Avatar';
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
-import { useAuth } from '@/lib/auth';
+import { useAuth, type PasskeyLogin } from '@/lib/auth';
+import type { AuthenticationResponseJSON } from '@simplewebauthn/browser';
+import { passkeyCancelled, passkeysAvailable, requestPasskey } from '@/lib/passkeys';
+import { IcKey } from './icons';
 import { api, ApiError } from '@/lib/api';
 import { noteServerDesktop } from '@/lib/desktop';
 import { providerOnly, type AuthConfig } from '@/lib/authConfig';
@@ -33,12 +36,13 @@ const ssoError = (reason: string): string => {
   }
 };
 
-export function LoginScreen({ beforeProviderSignIn, cancelHref, credentialsOnly = false }: {
+export function LoginScreen({ beforeProviderSignIn, cancelHref, credentialsOnly = false, enrollmentConfig }: {
   beforeProviderSignIn?: () => boolean;
   cancelHref?: string;
   credentialsOnly?: boolean;
+  enrollmentConfig?: AuthConfig;
 } = {}) {
-  const { login, firstRunSetup, register, signedOutWhy, resumeProfile, pickProfile } = useAuth();
+  const { login, loginWithPasskey, firstRunSetup, register, signedOutWhy, resumeProfile, pickProfile } = useAuth();
   const [nativeServers, setNativeServers] = useState(false);
   useEffect(() => { setNativeServers(hasNativeAppActions()); acknowledgeNativeAppControls(); }, []);
   // `desktop`: this port is Uchiyomi Desktop's, reached from a browser tab -- see the effect below. `register` (v0.61.0):
@@ -48,7 +52,7 @@ export function LoginScreen({ beforeProviderSignIn, cancelHref, credentialsOnly 
   const [username, setUsername] = useState('');
   const [pw, setPw] = useState('');
   const [confirm, setConfirm] = useState('');
-  const [needTotp, setNeedTotp] = useState(false);
+  const [needTotp, setNeedTotp] = useState<'password' | 'passkey' | null>(null);
   const [busy, setBusy] = useState(false);
   const [errMsg, setErrMsg] = useState('');
   // Remember on this device, and who it remembers (bff lib/deviceRing.ts): a tap each, no password.
@@ -66,12 +70,15 @@ export function LoginScreen({ beforeProviderSignIn, cancelHref, credentialsOnly 
   const [config, setConfig] = useState<AuthConfig | null>(null);
   const signInHost = nativeSignInHost(config?.mobileSignIn);
   const err = !!errMsg;
-  // globals.css kills CSS animation under prefers-reduced-motion, but it cannot reach framer-motion, so
-  // this screen's backdrop ignored the setting until now.
-  const still = useReducedMotion();
-
   // First-run detection: if the server has no users yet, show a create-admin form instead of login.
   useEffect(() => {
+    // Enrollment is for an existing password-enabled account. Stay on this server and keep the
+    // request in the URL fragment across sign-in. Never offer setup, registration or local profiles.
+    if (enrollmentConfig) {
+      setConfig(enrollmentConfig);
+      setMode('login');
+      return;
+    }
     (async () => {
       // ⚠️ A 404 here is Uchiyomi Desktop (it has no first-run setup route): stay on the spinner until
       // /auth/config has said so, rather than flash a sign-in form nobody can use. Any other failure still
@@ -115,7 +122,57 @@ export function LoginScreen({ beforeProviderSignIn, cancelHref, credentialsOnly 
       void loadRing();
       void api<{ content: typeof ring }>('/auth/pick').then((r) => setReaders(r.content ?? []), () => {});
     }
-  }, [credentialsOnly]);
+  }, [credentialsOnly, enrollmentConfig]);
+
+  const showPasskey = mode === 'login' && !needTotp && passkeysAvailable(config);
+  const prompt = useRef<AbortController | null>(null);
+  const finishPasskey = async (credential: PasskeyLogin) => {
+    setBusy(true);
+    setErrMsg('');
+    const r = await loginWithPasskey(credential, remember);
+    if (r.totp) {
+      setPw('');
+      setNeedTotp('passkey');
+    } else if (!r.ok) {
+      if (r.restart) setNeedTotp(null);
+      setErrMsg(r.error || tr('Login failed — please try again.'));
+    }
+    setBusy(false);
+  };
+
+  // AutoFill may finish long after the form opened. Read the current Remember choice
+  // without starting a new browser request every time the checkbox changes.
+  const onAutofill = useEffectEvent((response: AuthenticationResponseJSON) => {
+    if (showPasskey && !busy) void finishPasskey({ response });
+  });
+  useEffect(() => {
+    // One prompt per visit. Repeating on every failed attempt could select a removed key again.
+    if (!showPasskey) return;
+    const controller = new AbortController();
+    prompt.current = controller;
+    void requestPasskey(controller.signal, true).then((response) => {
+      if (!controller.signal.aborted && response) onAutofill(response);
+    }).catch(() => {}); // AutoFill is optional. Its absence must never interrupt password sign-in.
+    return () => controller.abort();
+  }, [showPasskey]);
+  useEffect(() => () => prompt.current?.abort(), []);
+
+  const choosePasskey = async () => {
+    if (busy) return;
+    prompt.current?.abort();
+    const controller = new AbortController();
+    prompt.current = controller;
+    setBusy(true);
+    setErrMsg('');
+    try {
+      const response = await requestPasskey(controller.signal, false);
+      if (response && !controller.signal.aborted) await finishPasskey({ response });
+    } catch (error) {
+      if (!controller.signal.aborted && !passkeyCancelled(error)) setErrMsg(error instanceof ApiError && error.status === 429
+        ? tr('Too many attempts. Wait a few minutes and try again.')
+        : tr('That sign-in could not be verified. Please try again.'));
+    } finally { setBusy(false); }
+  };
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -128,13 +185,19 @@ export function LoginScreen({ beforeProviderSignIn, cancelHref, credentialsOnly 
     const name = needTotp ? username : String(fields.get('username') ?? '').trim();
     const password = needTotp ? pw : String(fields.get('password') ?? '');
     const code = needTotp ? String(fields.get('code') ?? '').trim() : undefined;
-    if (!password || (needTotp && !code)) return;
+    if (needTotp && !code) return;
+    if (needTotp === 'passkey' && code) {
+      form.reset();
+      return finishPasskey({ code });
+    }
+    if (!password) return;
+    prompt.current?.abort();
     setBusy(true);
     setErrMsg('');
     const r = await login(name || 'admin', password, code, remember);
     if (!r.ok) {
       setUsername(name);
-      if (r.totp) { setPw(password); setNeedTotp(true); }
+      if (r.totp) { setPw(password); setNeedTotp('password'); }
       else {
         setErrMsg(r.error || tr('Login failed — please try again.'));
         const field = form.elements.namedItem(needTotp ? 'code' : 'password');
@@ -148,6 +211,7 @@ export function LoginScreen({ beforeProviderSignIn, cancelHref, credentialsOnly 
   /** Take up an account this device remembers; a refusal says why, and the list is asked again (an entry may be gone). */
   const resume = async (id: string, how: 'ring' | 'pick' = 'ring') => {
     if (busy) return;
+    prompt.current?.abort();
     setBusy(true);
     setErrMsg('');
     const r = how === 'ring' ? await resumeProfile(id) : await pickProfile(id);
@@ -176,7 +240,7 @@ export function LoginScreen({ beforeProviderSignIn, cancelHref, credentialsOnly 
   };
 
   // Between signing in and signing up: the password fields start empty and an old refusal goes, the name stays.
-  const toMode = (next: 'login' | 'register') => { setMode(next); setErrMsg(''); setPw(''); setConfirm(''); };
+  const toMode = (next: 'login' | 'register') => { if (busy) return; setMode(next); setErrMsg(''); setPw(''); setConfirm(''); };
 
   const submitRegister = async (e: FormEvent) => {
     e.preventDefault();
@@ -185,7 +249,7 @@ export function LoginScreen({ beforeProviderSignIn, cancelHref, credentialsOnly 
     if (problem) { setErrMsg(problem); return; }
     setBusy(true);
     setErrMsg('');
-    const r = await register(username.trim(), pw);
+    const r = await register(username.trim(), pw, passkeysAvailable(config));
     if (!r.ok) {
       // Switched off since this screen asked: back to signing in, without the link, saying why.
       if (r.closed) { setCanRegister(false); toMode('login'); }
@@ -198,51 +262,8 @@ export function LoginScreen({ beforeProviderSignIn, cancelHref, credentialsOnly 
   const labelCls = 'mb-2 block text-xs font-medium uppercase tracking-wider text-fog-500';
 
   return (
-    <div className="relative flex min-h-screen-d flex-col items-center justify-center overflow-hidden px-6">
-      {/* A wall of cover art, tilted. Built from this app's own key art (scripts/login-wall.py), never from
-          the library: this screen is pre-auth, so anything here is visible to anyone who can reach the
-          server. The scrims below are what carry the form's contrast -- the image itself is deliberately
-          brighter than it looks here, because these layers darken it. */}
-      <div className="absolute inset-0">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <motion.img
-          src={ART.loginWall}
-          // The browser picks by device pixel ratio: a 2K screen at DPR 2 needs 5120 device pixels, and
-          // handing it the 2560 one produced exactly the softness this is here to fix.
-          srcSet={`${ART.loginWall} 2560w, ${ART.loginWall2x} 5120w`}
-          sizes="100vw"
-          alt=""
-          initial={still ? false : { scale: 1.1, opacity: 0 }}
-          animate={still ? { opacity: 1 } : { scale: 1, opacity: 1 }}
-          transition={still ? { duration: 0 } : { duration: 1.8, ease: [0.22, 1, 0.36, 1] }}
-          className="h-full w-full object-cover"
-        />
-        {/* Heavier than the single key art needed: a busy wall takes more separating from the form. */}
-        {/* ⚠️ No a `via` stop at 88% and a `to` stop at 62% here any more, and that is not a simplification: those two
-            classes never rendered. Tailwind v3's opacity scale is multiples of 5, so 88% and 62% matched
-            nothing and were dropped silently -- this scrim has always been the plain black-to-transparent
-            fade it now says it is. Tailwind v4 accepts any integer, so leaving them in would have made a
-            dependency bump quietly restyle the sign-in screen (the art goes muddy; see the comparison in
-            CHANGELOG v0.23.0). Changing this look is a design decision, not a migration. */}
-        <div className="absolute inset-0 bg-linear-to-t from-ink-950 to-transparent" />
-        <div className="absolute inset-0" style={{ background: 'radial-gradient(58% 46% at 50% 42%, rgb(0 0 0 / 0.72), transparent 72%)' }} />
-        <div className="absolute inset-0" style={{ background: 'radial-gradient(60% 50% at 50% 18%, rgb(var(--accent) / 0.18), transparent 70%)' }} />
-      </div>
-      <div className="fx-grain" />
-      <div className="fx-vignette" />
-
-      <motion.div
-        initial={{ opacity: 0, y: 22 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.7, delay: 0.25, ease: [0.22, 1, 0.36, 1] }}
-        className="relative z-10 w-full max-w-sm"
-      >
-        <div className="mb-8 flex flex-col items-center text-center">
-          <Mark size={56} />
-          <Wordmark className="mt-5 text-5xl drop-shadow-[0_2px_20px_rgba(0,0,0,0.6)]" />
-          <p className="mt-2 text-sm text-fog-300">{mode === 'setup' ? tr('Welcome — create your admin account.') : tr('Your library, your way.')}</p>
-        </div>
-
+    <LoginFrame subtitle={enrollmentConfig ? tr('Sign in with the account you use in the app.')
+      : mode === 'setup' ? tr('Welcome — create your admin account.') : tr('Your library, your way.')}>
         {mode === 'desktop' && (
           <div className="glass grad-border rounded-3xl p-6 text-center shadow-lift">
             <p className="text-sm text-fog-100">{tr('This library opens in the Uchiyomi app on this computer.')}</p>
@@ -321,7 +342,7 @@ export function LoginScreen({ beforeProviderSignIn, cancelHref, credentialsOnly 
               <>
                 <label htmlFor="login-username" className={labelCls}>{tr('Username')}</label>
                 <input
-                  id="login-username" name="username" type="text" autoComplete="username" autoCapitalize="none" autoCorrect="off" autoFocus
+                  id="login-username" name="username" type="text" autoComplete={showPasskey ? 'username webauthn' : 'username'} autoCapitalize="none" autoCorrect="off" autoFocus
                   defaultValue={username} onChange={(e) => setUsername(e.target.value)} placeholder={tr('admin')}
                   className={`mb-4 ${inputCls}`}
                 />
@@ -340,19 +361,25 @@ export function LoginScreen({ beforeProviderSignIn, cancelHref, credentialsOnly 
               <>
                 <label htmlFor="login-code" className={labelCls}>{tr('Authentication code')}</label>
                 <input
-                  key="code" id="login-code" name="code" type="text" inputMode="numeric" autoComplete="one-time-code" autoFocus required
+                  key="code" id="login-code" name="code" type="text" autoCapitalize="none" autoCorrect="off" autoComplete="one-time-code" maxLength={32} autoFocus required
                   placeholder="123456"
                   className={`text-center text-2xl tracking-[0.3em] ${inputCls}`}
                 />
                 <p className="mt-2 text-xs text-fog-500">{tr('Enter the 6-digit code from your authenticator app, or a recovery code.')}</p>
               </>
             )}
-            {errMsg && <p className="mt-2 text-sm text-red-400">{errMsg}</p>}
+            {errMsg && <p role="alert" className="mt-2 text-sm text-red-400">{errMsg}</p>}
             <button type="submit" disabled={busy} className="btn-accent mt-4 w-full disabled:opacity-50">
               {busy ? (needTotp ? tr('Verifying…') : tr('Opening…')) : needTotp ? tr('Verify') : tr('Open Uchiyomi')}
             </button>
+            {showPasskey && (
+              <button type="button" data-passkey-login disabled={busy} onClick={choosePasskey}
+                className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-ink-700 bg-ink-850/60 py-2.5 text-sm text-fog-100 transition hover:border-accent hover:text-white disabled:opacity-50">
+                <IcKey width={18} height={18} aria-hidden />{tr('Sign in with a passkey')}
+              </button>
+            )}
             {needTotp && (
-              <button type="button" onClick={() => { setNeedTotp(false); setErrMsg(''); }} className="mt-3 w-full text-center text-xs text-fog-500 hover:text-fog-300">‹ {tr('Back')}</button>
+              <button type="button" disabled={busy} onClick={() => { setNeedTotp(null); setErrMsg(''); }} className="mt-3 w-full text-center text-xs text-fog-500 hover:text-fog-300">‹ {tr('Back')}</button>
             )}
             {sso.enabled && !needTotp && (
               <>
@@ -383,6 +410,62 @@ export function LoginScreen({ beforeProviderSignIn, cancelHref, credentialsOnly 
           {tr('Manage servers')}
         </button>}
         <p className="mt-6 text-center text-xs text-fog-500">{mode === 'setup' ? tr('First-run setup') : tr('Private library · single sign-in')}</p>
+    </LoginFrame>
+  );
+}
+
+export function LoginFrame({ subtitle, children }: { subtitle: string; children: ReactNode }) {
+  // globals.css kills CSS animation under prefers-reduced-motion, but it cannot reach framer-motion, so
+  // this screen's backdrop ignored the setting until now.
+  const still = useReducedMotion();
+
+  return (
+    <div className="relative flex min-h-screen-d flex-col items-center justify-center overflow-hidden px-6">
+      {/* A wall of cover art, tilted. Built from this app's own key art (scripts/login-wall.py), never from
+          the library: this screen is pre-auth, so anything here is visible to anyone who can reach the
+          server. The scrims below are what carry the form's contrast -- the image itself is deliberately
+          brighter than it looks here, because these layers darken it. */}
+      <div className="absolute inset-0">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <motion.img
+          src={ART.loginWall}
+          // The browser picks by device pixel ratio: a 2K screen at DPR 2 needs 5120 device pixels, and
+          // handing it the 2560 one produced exactly the softness this is here to fix.
+          srcSet={`${ART.loginWall} 2560w, ${ART.loginWall2x} 5120w`}
+          sizes="100vw"
+          alt=""
+          initial={still ? false : { scale: 1.1, opacity: 0 }}
+          animate={still ? { opacity: 1 } : { scale: 1, opacity: 1 }}
+          transition={still ? { duration: 0 } : { duration: 1.8, ease: [0.22, 1, 0.36, 1] }}
+          className="h-full w-full object-cover"
+        />
+        {/* Heavier than the single key art needed: a busy wall takes more separating from the form. */}
+        {/* ⚠️ No a `via` stop at 88% and a `to` stop at 62% here any more, and that is not a simplification: those two
+            classes never rendered. Tailwind v3's opacity scale is multiples of 5, so 88% and 62% matched
+            nothing and were dropped silently -- this scrim has always been the plain black-to-transparent
+            fade it now says it is. Tailwind v4 accepts any integer, so leaving them in would have made a
+            dependency bump quietly restyle the sign-in screen (the art goes muddy; see the comparison in
+            CHANGELOG v0.23.0). Changing this look is a design decision, not a migration. */}
+        <div className="absolute inset-0 bg-linear-to-t from-ink-950 to-transparent" />
+        <div className="absolute inset-0" style={{ background: 'radial-gradient(58% 46% at 50% 42%, rgb(0 0 0 / 0.72), transparent 72%)' }} />
+        <div className="absolute inset-0" style={{ background: 'radial-gradient(60% 50% at 50% 18%, rgb(var(--accent) / 0.18), transparent 70%)' }} />
+      </div>
+      <div className="fx-grain" />
+      <div className="fx-vignette" />
+
+      <motion.div
+        initial={{ opacity: 0, y: 22 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.7, delay: 0.25, ease: [0.22, 1, 0.36, 1] }}
+        className="relative z-10 w-full max-w-sm"
+      >
+        <div className="mb-8 flex flex-col items-center text-center">
+          <Mark size={56} />
+          <Wordmark className="mt-5 text-5xl drop-shadow-[0_2px_20px_rgba(0,0,0,0.6)]" />
+          <p className="mt-2 max-w-full text-sm wrap-anywhere text-fog-300">{subtitle}</p>
+        </div>
+
+        {children}
       </motion.div>
     </div>
   );

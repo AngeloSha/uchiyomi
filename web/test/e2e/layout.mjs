@@ -338,6 +338,25 @@ try {
       await sleep(2400);
       const m = await measure();
 
+      if (path === '/profile/?tab=account') {
+        // A spare save indicator used to inset row actions by 64px while the header buttons stayed flush.
+        const problem = await page.evaluate(() => {
+          const edge = document.dir === 'rtl' ? 'left' : 'right';
+          if (!document.querySelector('#sign-out button')) return 'missing Account actions';
+          const actions = '#passkeys button, #sessions button, #sign-out button, #signed-in form button';
+          for (const button of document.querySelectorAll(actions)) {
+            const heading = button.closest('section').firstElementChild;
+            const delta = button.getBoundingClientRect()[edge] - heading.getBoundingClientRect()[edge];
+            if (Math.abs(delta) > 1) return `${button.innerText} is ${Math.round(delta)}px from the heading edge`;
+          }
+          const password = document.querySelector('#signed-in input[autocomplete="new-password"]');
+          if (password && password.form.querySelector('button').getBoundingClientRect().top <= password.getBoundingClientRect().bottom)
+            return 'Update password needs a separate line below the fields';
+        });
+        if (problem) bad(`Account @${w}: ${problem}`);
+        else ok(`Account @${w}: actions aligned with card headers`);
+      }
+
       // The home hero is the app's one full-bleed element, and "full bleed" is the whole point of it: it
       // bleeds out of the shell's padding, so anything that centres the shell strands it in black bars.
       // A canvas cap did exactly that and left 504px down each side of a 3440px display.
