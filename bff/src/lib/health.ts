@@ -1081,7 +1081,7 @@ export async function frozenSeries(
   }
   const rows = await q<{
     id: string; title: string; source_id: string | null; books_count: number; switched_off: boolean; still_enabled: boolean;
-    engine_name: string | null;
+    engine_name: string | null; links: boolean;
   }>(
     // A source that is still installed but switched off (by hand, or by hiding its language) is a different
     // finding from one that is gone: the fix is a button, not a reinstall.
@@ -1090,7 +1090,10 @@ export async function frozenSeries(
             EXISTS (SELECT 1 FROM suwayomi_sources ss WHERE 'sw:' || ss.source_id = ls.source_id AND ss.enabled) AS still_enabled,
             -- The engine's name for an extension source that is not registered now (sourceLabel): over the limit, switched
             -- off, or waiting for the engine -- the sources of this check that read as sw:2522… otherwise.
-            (SELECT sn.name FROM suwayomi_sources sn WHERE 'sw:' || sn.source_id = ls.source_id LIMIT 1) AS engine_name
+            (SELECT sn.name FROM suwayomi_sources sn WHERE 'sw:' || sn.source_id = ls.source_id LIMIT 1) AS engine_name,
+            -- Nothing here, and everything listed is a link to another site (no pages): its source will never bring a chapter.
+            (ls.books_count = 0 AND EXISTS (SELECT 1 FROM series_listing l WHERE l.series_id = ls.id)
+              AND NOT EXISTS (SELECT 1 FROM series_listing l WHERE l.series_id = ls.id AND l.chosen->>'pages' IS DISTINCT FROM '0')) AS links
        FROM lib_series ls
       WHERE ls.auto_update AND ${visibleToAll('ls')}
         AND (ls.source_id IS NULL OR ls.source_series_id IS NULL OR ls.source_id NOT IN (SELECT source_id FROM suwayomi_sources WHERE enabled)
@@ -1104,7 +1107,8 @@ export async function frozenSeries(
   // `|| stalled(r)`): "a series whose loaded main is off or failing" in health.int.test.ts finds the series on the
   // switched-off main absent.
   const stalled = (r: typeof rows[number]): Standing | undefined => (r.source_id && !unrouted(r) ? down.get(r.source_id) : undefined);
-  const affected = rows.filter((r) => unrouted(r) || stalled(r));
+  const linked = (r: typeof rows[number]): boolean => r.links && !unrouted(r) && !stalled(r);
+  const affected = rows.filter((r) => unrouted(r) || stalled(r) || linked(r));
   // A series whose primary cannot update it but which follows another source that CAN still updates: the updater
   // merges the followers' lists, so a dead primary costs it nothing but that one listing. Reported as reference, not as
   // a fault -- and since v0.54.0 with Replace, which makes that follower the main source. A follower counts only while
@@ -1116,7 +1120,7 @@ export async function frozenSeries(
   if (affected.length) {
     const extra = await q<{ series_id: string; source_id: string }>(
       'SELECT series_id, source_id FROM series_sources WHERE series_id = ANY($1::text[]) ORDER BY created_at',
-      [affected.map((r) => r.id)],
+      [affected.filter((r) => !linked(r)).map((r) => r.id)],
     ).catch(() => [] as { series_id: string; source_id: string }[]);
     const fols = await standingRows(extra.map((e) => e.source_id)).catch(() => new Map<string, StandingRow>());
     for (const e of extra) {
@@ -1137,6 +1141,7 @@ export async function frozenSeries(
   // A loaded main that is switched off says so as one that is unloaded does; one that is failing says whether it is
   // the site's own offline notice (v0.54.0).
   const why = (r: typeof rows[number], p: { n: number; source: string }): Part => {
+    if (linked(r)) return say('job.undownloadable');
     const stall = stalled(r);
     if (stall === 'off') return say('frozen.switchedOff', p);
     if (stall === 'failing') {
@@ -1170,7 +1175,8 @@ export async function frozenSeries(
   const overLimit = (r: typeof rows[number]): boolean =>
     unrouted(r) && !engineWhy(r) && !mangadexLangOf(r.source_id) && !r.switched_off && r.still_enabled && leftOutByLimit(r.source_id);
   const keysFor = (r: typeof rows[number], actions: HealthAction[]) =>
-    (overLimit(r) && r.source_id ? { sourceId: r.source_id, actions: ['free_slot'] as HealthAction[] } : sourceKeys(r, actions));
+    // Its source works for every other series: the search is for this one alone, so no `sourceId`.
+    linked(r) ? { actions: ['find_sources'] as HealthAction[], findSeries: 1 } : (overLimit(r) && r.source_id ? { sourceId: r.source_id, actions: ['free_slot'] as HealthAction[] } : sourceKeys(r, actions));
   // v0.55.1: the source by name, as the rest of Health names it (sourceLabel): the row of a source over the limit read
   // "its source sw:2522… is over the source limit", and a switched-off one "its source sw:4709… is switched off".
   // Reintroduce `source: r.source_id`: "a switched-off source is said to be switched off" and "the engine is the

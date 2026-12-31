@@ -677,6 +677,7 @@ async function visitSeries(seriesId: string, maxNew: number, opts: UpdateOpts): 
   // is tried past three with the switch on" in finishDownloads.int.test.ts finds it left alone.
   const finish = opts.finish ?? await finishDownloadsOn();
   const cappedNums = new Set(ledger.filter((r) => Number(r.attempts) >= retryCapFor(r.status, finish, CHAPTER_RETRY_CAP)).map((r) => Number(r.number)));
+  for (const c of missing) if (c.pages === 0) cappedNums.add(c.number); // a link to another site: a try can only fail
   const persistentVia = new Map(
     ledger
       .filter((r) => (r.status === 'rate_limited' || r.status === 'blocked') && Number(r.attempts) >= 2)

@@ -5223,6 +5223,7 @@ paths:
                   chapters: { type: integer, description: How many chapters the add will fetch; 0 when already in the library, for a `none` add, or when the library already holds every chapter selected. }
                   started: { type: boolean, description: The download is running now. }
                   nothing: { type: boolean, description: "A `none` add: the series was created and floored and nothing was fetched or queued. Tells that outcome from `already in library`, which also answers chapters 0 and started false." }
+                  links: { type: boolean, description: "With `nothing`: chapters were asked for, and the source lists every one as a link to another site. The series was created and other sources are looked for." }
                   seriesId:
                     type: string
                     description: >-

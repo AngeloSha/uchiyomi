@@ -156,6 +156,23 @@ export function filterLibraryIndex(index: LibraryIndex, allowed: ReadonlySet<str
   return { byName: filter(index.byName), byPair: filter(index.byPair), byBare: filter(index.byBare), byWork: filter(index.byWork) };
 }
 
+/**
+ * The index with a viewer's own adds still fetching their first chapter: an add has no row until that is scanned in, and
+ * Discover offered it again. Held as its row will be, under an id nameableFor keeps out of every answer.
+ */
+export function withPendingAdds(idx: LibraryIndex, adds: ReadonlyArray<ItemRef & { lang: string | null }>): LibraryIndex {
+  if (!adds.length) return idx;
+  const out = { ...idx, byPair: new Map(idx.byPair), byName: new Map(idx.byName), byWork: new Map(idx.byWork) };
+  for (const a of adds) {
+    const pair = pairKey(a.source, a.sourceId), k = nameKey(a.title), w = workForKey(k);
+    const held: Held = { id: `pending:${pair}`, lang: effectiveLang(a.lang, a.source), work: '' };
+    for (const [m, key] of [[out.byPair, pair], [out.byName, k], [out.byWork, w?.startsWith('n:') ? null : w]] as const) {
+      if (key) m.set(key, [...(m.get(key) ?? []), held]);
+    }
+  }
+  return out;
+}
+
 async function buildIndex(): Promise<LibraryIndex> {
   await worksReady();
   const series = await q<{ id: string; lang: string | null; source_id: string | null; source_series_id: string | null; work_id: string | null; title: string; author: string | null }>(
@@ -287,7 +304,7 @@ export function workOf(idx: LibraryIndex, it: ItemRef, held: Held[] = heldFor(id
  * the member may open" in discoverIdentity.int.test.ts finds the ungranted series' id.
  */
 export async function nameableFor(idx: LibraryIndex, ctx: ViewCtx): Promise<(id: string) => boolean> {
-  if (ctx.libraryIds === null && ctx.maxAgeRating === null) return () => true;
+  if (ctx.libraryIds === null && ctx.maxAgeRating === null) return (id) => !id.startsWith('pending:'); // withPendingAdds
   const ids = new Set<string>();
   for (const m of [idx.byPair, idx.byName, idx.byBare, idx.byWork]) for (const hs of m.values()) for (const h of hs) ids.add(h.id);
   if (!ids.size) return () => false;

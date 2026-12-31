@@ -241,7 +241,7 @@ export function HealthRow({ check, item, rowKey, links, children, compact }: {
   const slot = slots[slotKey];
   // Answers-at-once actions keep their own state: pressed, asked, re-checked, then what they said.
   const [sync, setSync] = useState<{ action: HealthAction; state: ActionState; at: number } | null>(null);
-  const [asking, setAsking] = useState<'delete' | 'disable' | 'merge' | 'link' | 'find' | 'replace' | 'keep_one' | null>(null);
+  const [asking, setAsking] = useState<'delete' | 'disable' | 'merge' | 'link' | 'find' | 'find_one' | 'replace' | 'keep_one' | null>(null);
   // #116: the renumbering plan a numbering key opened, and which key opened it (its row state is that key's).
   const [plan, setPlan] = useState<{ action: HealthAction; mode: PlanMode } | null>(null);
   const [keepFirst, setKeepFirst] = useState(() => keptIndex(item) === 0);
@@ -499,6 +499,7 @@ export function HealthRow({ check, item, rowKey, links, children, compact }: {
           ...base, ...findGate(fr?.status, findNow.kind === 'working' || findNow.kind === 'starting'),
           state: findNow, what: copy.what({ ...ctx, n: item.findSeries }), label: copy.label({ ...ctx, n: item.findSeries }),
           onRun: () => setAsking('find'),
+          ...(item.sourceId ? {} : { onRun: () => setAsking('find_one') }), // a row with no source is about its series alone
         };
       // v0.54.0: every series whose main source is this row's source -- off or failing -- moved to a working source in ONE
       // Replace run. The press opens the Replace dialog, which says the numbers first and becomes the run once started;
@@ -597,6 +598,10 @@ export function HealthRow({ check, item, rowKey, links, children, compact }: {
       {asking === 'find' && (
         <FindStartDialog onClose={() => setAsking(null)}
           onStart={(review) => { setAsking(null); if (item.sourceId) void fr?.start(slotKey, { sourceId: item.sourceId, ...(review ? { review } : {}) }); }} />
+      )}
+      {asking === 'find_one' && (
+        <FindStartDialog onClose={() => setAsking(null)}
+          onStart={(review) => { setAsking(null); void fr?.start(slotKey, { seriesIds: [item.seriesId!], ...(review ? { review } : {}) }); }} />
       )}
 
       {/* On <body>: a Health card is a `.card`, whose backdrop blur would make it the sheet's containing block. A source
