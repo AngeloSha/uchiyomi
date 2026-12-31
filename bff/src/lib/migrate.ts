@@ -1927,6 +1927,11 @@ ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS finish_missing integer;
 -- source's cooldown end, or a quarter of an hour on (lib/updater.ts staleUntil). NULL when it is not waiting on one.
 -- Additive: v0.78.x ignores it.
 ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS finish_after timestamptz;
+-- The chapters somebody asked for while the series' auto-update was off and that did not arrive (lib/finishDownloads.ts):
+-- the finishing sweep goes back for exactly these, and for nothing else of such a series. On the row, so a restart in the
+-- middle of an add does not forget them. NULL when nothing is owed, never an empty array, and always for a monitored
+-- series. Additive: v0.116.x ignores it.
+ALTER TABLE lib_series ADD COLUMN IF NOT EXISTS owed_numbers real[];
 
 -- v0.80.0, the scout (lib/sourceScout.ts): a series whose sources cannot get it its chapters -- every one cooling,
 -- refusing or broken for the numbers it lacks -- is looked for on the other installed sources, and a source that is

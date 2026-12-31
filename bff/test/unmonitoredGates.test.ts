@@ -10,7 +10,9 @@ const src = (f: string) => readFileSync(join(__dirname, '..', 'src', f), 'utf8')
 
 test('every unattended job that downloads leaves an unmonitored series alone', () => {
   const updater = src('lib/updater.ts');
-  assert.match(updater, /if \(opts\.unattended && s\.auto_update === false\) return nothing\(s\.title, 'paused'\)/, 'visitSeries no longer answers paused');
+  // The one exception is the finishing sweep's: the chapters an add is still owed (lib/finishDownloads.ts owed_numbers).
+  assert.match(updater, /if \(opts\.unattended && s\.auto_update === false && !\(opts\.owed && owed\.size\)\) return nothing\(s\.title, 'paused'\)/, 'visitSeries no longer answers paused');
+  assert.equal(updater.match(/owed: !!opts\.behindOnly/g)?.length, 1, 'a sweep other than the finishing one passes `owed`');
   assert.match(updater, /WHERE b\.missing_pages IS NOT NULL[\s\S]{0,200}AND s\.auto_update/, 'the sweep\'s partial-chapter pass fetches for a paused series');
 
   const repair = src('lib/repair.ts');

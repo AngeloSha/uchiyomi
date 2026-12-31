@@ -282,7 +282,7 @@ async function finalizeRecoveredSeries(
     runId,
   });
   if (pauseRequested) {
-    await q('UPDATE lib_series SET auto_update = false WHERE id = $1 AND auto_update', [result.id]);
+    await q('UPDATE lib_series SET auto_update = false, owed_numbers = NULL WHERE id = $1 AND (auto_update OR owed_numbers IS NOT NULL)', [result.id]);
     result.paused = true;
     await recoveryAuditOnce('series.settings', userId, runId, result.id, {
       id: result.id,
@@ -581,7 +581,7 @@ async function processSeries(runId: string, seriesId: string, input: StartInput)
     if (input.pause && deleted.applied > 0) {
       current = { ...current, paused: true };
       await tx(async (qq) => {
-        await qq('UPDATE lib_series SET auto_update = false WHERE id = $1 AND auto_update', [seriesId]);
+        await qq('UPDATE lib_series SET auto_update = false, owed_numbers = NULL WHERE id = $1 AND (auto_update OR owed_numbers IS NOT NULL)', [seriesId]);
         await qq(
           'UPDATE admin_bulk_delete_runs SET current = $2::jsonb, heartbeat_at = now() WHERE id = $1 AND status = \'running\'',
           [runId, JSON.stringify(current)],

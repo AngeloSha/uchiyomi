@@ -34,7 +34,9 @@ import { detectTitleNumbering, titleNumbered } from './titleNumbers';
 import { seriesHidesNotices } from './noticeSettings';
 import { heldBy, rangeEnd, rawRangeEnd } from './chapterRanges';
 import { isDue, refreshRadar } from './releaseRadar';
-import { finishDownloadsOn, retryCapFor, BEHIND_SQL, FINISH_MINUTES, FINISH_LANES, clearQuiet, quietWanted } from './finishDownloads';
+import {
+  finishDownloadsOn, retryCapFor, BEHIND_SQL, FINISHES_SQL, FINISH_MINUTES, FINISH_LANES, OWED_AGAIN_MS, clearQuiet, disown, owedOf, quietWanted,
+} from './finishDownloads';
 import { requestScout } from './scoutRequests';
 import { rateKeyOf } from './pace';
 import { routeCopy, sameReleaseChapters } from './copyRouter';
@@ -248,6 +250,12 @@ export interface UpdateOpts {
    */
   finish?: boolean;
   /**
+   * The finishing sweep's (lib/finishDownloads.ts owed_numbers): a series whose auto-update is off is visited all the
+   * same while it is owed chapters somebody asked for, and only those are downloaded. Beside `unattended`, which goes on
+   * leaving every other unmonitored series alone.
+   */
+  owed?: boolean;
+  /**
    * The caller already owns this folder's shared writer mark (`busyFolders`). Internal only: bulk newest,
    * archive and repair take the mark synchronously before entering updateSeries and must be allowed through
    * their own guard. Every unmarked entry point is refused while any writer owns the folder.
@@ -281,6 +289,17 @@ export async function seriesIsMonitored(seriesId: string): Promise<boolean> {
   return row?.auto_update === true;
 }
 
+/**
+ * The same guard for the finishing sweep, which also goes back to an unmonitored series for what it is owed: may it go
+ * on with the series, or with this chapter of it. Unmonitor clears what is owed, so it stops this as it stops the rest.
+ */
+async function seriesIsFinishing(seriesId: string, number?: number): Promise<boolean> {
+  const row = await one<{ ok: boolean }>(
+    `SELECT (s.auto_update OR COALESCE(${number === undefined ? 'cardinality(s.owed_numbers) > 0' : '$2::real = ANY(s.owed_numbers)'}, false)) AS ok
+       FROM lib_series s WHERE s.id = $1 AND ${visibleToAll('s')}`, number === undefined ? [seriesId] : [seriesId, number]).catch(() => null);
+  return row?.ok === true;
+}
+
 export async function updateSeries(seriesId: string, maxNew = 10, opts: UpdateOpts = {}): Promise<UpdateResult> {
   inside.set(seriesId, runsInside(seriesId) + 1);
   try {
@@ -294,7 +313,7 @@ export async function updateSeries(seriesId: string, maxNew = 10, opts: UpdateOp
 
 async function visitSeries(seriesId: string, maxNew: number, opts: UpdateOpts): Promise<UpdateResult> {
   let s = await one<any>(`SELECT id,title,source_id,source_series_id,web,folder,summary,author,genres,status,chapter_floor,scanlator_prefs,source_prefs,auto_update,
-    source_checked_at,source_missing,finish_missing,finish_after,
+    source_checked_at,source_missing,finish_missing,finish_after,owed_numbers,
     ${NUMBERING_COLUMNS}, ${ARCHIVE_BOUNDARY} FROM lib_series s WHERE s.id=$1 AND ${visibleToAll('s')}`, [seriesId]);
   if (!s) return nothing('', 'gone');
   // This is the common boundary for direct Check/update calls as well as background refreshes. Route-level
@@ -309,7 +328,14 @@ async function visitSeries(seriesId: string, maxNew: number, opts: UpdateOpts): 
     return nothing(s.title, 'busy');
   }
   // Unmonitored (UpdateOpts.unattended): nothing searched for or downloaded by a run nobody started on this series.
-  if (opts.unattended && s.auto_update === false) return nothing(s.title, 'paused');
+  // Owed chapters are the one exception, and the finishing sweep's alone (UpdateOpts.owed).
+  const owed = owedOf(s);
+  if (opts.unattended && s.auto_update === false && !(opts.owed && owed.size)) return nothing(s.title, 'paused');
+  const mayGoOn = (number?: number) => (opts.owed ? seriesIsFinishing(seriesId, number) : seriesIsMonitored(seriesId));
+  /** An owed series this visit can fetch nothing of has no scheduled sweep to come back for it: say when to. */
+  const owedLater = () => (owed.size
+    ? q('UPDATE lib_series SET finish_after = $2 WHERE id = $1', [seriesId, new Date(Date.now() + OWED_AGAIN_MS)]).catch(() => {})
+    : undefined);
   // A renumber a crash interrupted is finished before anything here reads lib_books: its files are at their new
   // names and its rows at their old ones until then. One that cannot be finished keeps the series held. A journal
   // whose apply is still running (a check that starts during a confirmed renumber finds it on the row) is waited for
@@ -372,6 +398,7 @@ async function visitSeries(seriesId: string, maxNew: number, opts: UpdateOpts): 
     if (!on.length) {
       // Nothing to fetch it from: not behind for the finishing sweep until a source is switched back on and a sweep says so.
       await q('UPDATE lib_series SET finish_missing = 0, finish_after = NULL WHERE id = $1', [seriesId]).catch(() => {});
+      await owedLater();
       return opts.newestOnly ? { ...nothing(s.title, 'ok'), newest: { number: null, state: 'disabled' } } : nothing(s.title, 'off');
     }
     followed = on;
@@ -417,7 +444,7 @@ async function visitSeries(seriesId: string, maxNew: number, opts: UpdateOpts): 
     // The queue was built from monitored rows, but Unmonitor can be pressed while earlier series/sources run.
     // Re-read immediately before every new listing request; after one source answered, stop rather than ask
     // another and accurately report that this run did touch a source.
-    if (opts.unattended && !(await seriesIsMonitored(seriesId))) {
+    if (opts.unattended && !(await mayGoOn())) {
       return { ...nothing(s.title, 'paused'), asked: askedSource };
     }
     if (answered > 0 && backups.has(f.source)) { stale.set(f.source, 'resting'); continue; }
@@ -468,6 +495,7 @@ async function visitSeries(seriesId: string, maxNew: number, opts: UpdateOpts): 
   }
   if (!answered) {
     await stampChecked(seriesId, null, null);
+    await owedLater();
     if (s.numbering !== 'posting_order') await requestScout(seriesId, 'stuck', { ifBehind: true });
     return { ...nothing(s.title, 'source_error'), asked: true };
   }
@@ -489,6 +517,7 @@ async function visitSeries(seriesId: string, maxNew: number, opts: UpdateOpts): 
     const held = async (r?: Settled): Promise<UpdateResult> => {
       // Held, it fetches nothing: not behind for the finishing sweep (lib/finishDownloads.ts) until the review is done.
       await q('UPDATE lib_series SET source_checked_at = now(), finish_missing = 0, finish_after = NULL WHERE id = $1', [seriesId]).catch(() => {});
+      await owedLater();
       return { ...nothing(s.title, 'renumber_pending'), asked: true, ...(r ? { renumber: r } : {}) };
     };
     if (!rawNumbering?.length || !numberingSource) return held();
@@ -698,8 +727,16 @@ async function visitSeries(seriesId: string, maxNew: number, opts: UpdateOpts): 
   // Reintroduce by stamping `eligible.length`: "a series waiting only on its cooling main is gone back to when the
   // cooldown ends" in updater.int.test.ts finds it behind at once.
   const reachable = stale.size ? new Set(tagged.filter((c) => !stale.has(c.source ?? '')).map((c) => c.number)) : null;
-  const fetchable = reachable ? eligible.filter((c) => reachable.has(c.number)).length : eligible.length;
-  const after = fetchable < eligible.length ? await staleUntil(stale) : null;
+  // With auto-update off, only what the series is owed counts (lib/finishDownloads.ts owed_numbers): everything else its
+  // sources list is what somebody chose not to have. What arrived meanwhile, however it did, is owed no longer. Reintroduce
+  // by queueing `eligible`: "an add with auto-update off gets the chapters it was asked for, and no others" in
+  // finishDownloads.int.test.ts finds the visit stopped at a chapter nobody asked for, before those it owes.
+  const isOwed = (c: SourceChapter) => owed.has(numKey(c.number));
+  const mine = s.auto_update === false ? eligible.filter(isOwed) : eligible;
+  await disown(seriesId, [...owed].filter((n) => have.has(n)));
+  const fetchable = reachable ? mine.filter((c) => reachable.has(c.number)).length : mine.length;
+  const after = fetchable < mine.length ? await staleUntil(stale)
+    : !mine.length && missing.some((c) => isOwed(c) && heldNums.has(c.number)) ? new Date(Date.now() + OWED_AGAIN_MS) : null;
   await q('UPDATE lib_series SET finish_missing = $2, finish_after = $3 WHERE id = $1', [seriesId, fetchable, after]).catch(() => {});
   const capped = missing.filter((c) => cappedNums.has(c.number)).length;
   const waiting = missing.filter((c) => heldNums.has(c.number)).length;
@@ -730,7 +767,7 @@ async function visitSeries(seriesId: string, maxNew: number, opts: UpdateOpts): 
   // the series page). A live row beside a tombstone of the same number is simply held: live wins.
   // Reintroduce by answering `up_to_date` for every held number (dropping the `live.has` test): "a newest
   // chapter deleted on purpose is told apart from one we hold" in updater.int.test.ts reads up_to_date.
-  let queue = eligible;
+  let queue = opts.owed ? mine : eligible;
   let newest: NewestVerdict | undefined;
   if (opts.newestOnly) {
     // A covered number is never the newest chapter: it is another site's split of one, here already (R2) or owned by
@@ -832,7 +869,7 @@ async function visitSeries(seriesId: string, maxNew: number, opts: UpdateOpts): 
   for (const chosen of queue) {
     if (attempts >= maxNew) break;
     if (runtime.stopping || opts.cancelled?.()) break; // between chapters, never mid-write
-    if (opts.unattended && !(await seriesIsMonitored(seriesId))) { paused = true; break; }
+    if (opts.unattended && !(await mayGoOn(chosen.number))) { paused = true; break; }
     const ch = routable && !(chosen as { pinned?: boolean }).pinned
       ? routeCopy(chosen, sameReleaseChapters(chosen, copiesOf(tagged, chosen.number, prefs, chooseOpts), followedIds), {
         may: (src) => !!getSource(src) && !refusing.has(src) && (src === (chosen.source ?? s.source_id) || allowed(src)),
@@ -857,7 +894,7 @@ async function visitSeries(seriesId: string, maxNew: number, opts: UpdateOpts): 
         seriesId, title: s.title, folder: s.folder, meta,
         chapter: ch.source ? ch : { ...ch, source: via },
         alternates: async () => {
-          if (opts.unattended && !(await seriesIsMonitored(seriesId))) return [];
+          if (opts.unattended && !(await mayGoOn(ch.number))) return [];
           if (posting) return [];
           const candidates = copiesOf(tagged, ch.number, prefs, chooseOpts).filter((c) => c !== ch);
           const open: SourceChapter[] = [];
@@ -866,13 +903,13 @@ async function visitSeries(seriesId: string, maxNew: number, opts: UpdateOpts): 
         },
         refusing, allowed: allowedBeside(via),
         hunt: huntBudget ? async () => {
-          if (opts.unattended && !(await seriesIsMonitored(seriesId))) return null;
+          if (opts.unattended && !(await mayGoOn(ch.number))) return null;
           return (await huntSource(seriesId, ch.number, {
             allowed, budget: huntBudget,
-            ...(opts.unattended ? { admit: () => seriesIsMonitored(seriesId) } : {}),
+            ...(opts.unattended ? { admit: () => mayGoOn(ch.number) } : {}),
           })).chapter;
         } : undefined,
-        ...(opts.unattended ? { admit: () => seriesIsMonitored(seriesId) } : {}),
+        ...(opts.unattended ? { admit: () => mayGoOn(ch.number) } : {}),
         automaticAllowed: (candidate) => automaticChapterAllowedFor(seriesId, candidate),
         sourceAllowedNow: sourceAllowedNowBeside(via),
         // Twice refused by the source this very copy is on (the ledger read above): the hunt may run on a
@@ -919,6 +956,7 @@ async function visitSeries(seriesId: string, maxNew: number, opts: UpdateOpts): 
   if (!added && !posting && refusing.size && followed.every((f) => refusing.has(f.source))) {
     await requestScout(seriesId, 'stuck', { ifBehind: true });
   }
+  if (landed.length) await disown(seriesId, landed.map((c) => c.number));
   if (added) notifyNewChapter(seriesId, s.title, added, landed.map((c) => c.number)).catch(() => {});
   // backfill release dates onto already-scanned books; freshly downloaded ones are stamped after the sweep's scan
   await setBookDates(s.folder, releases).catch(() => {});
@@ -999,9 +1037,11 @@ export async function runUpdateAll(opts: {
   // The finishing sweep (lib/finishDownloads.ts) takes the behind series alone. Reintroduce by dropping the filter:
   // "the finishing sweep visits only the series that are behind" in finishDownloads.int.test.ts finds the caught-up one asked.
   const behind = opts.behindOnly ? ` AND ${BEHIND_SQL}` : '';
+  // And beside the monitored ones, those owed chapters with auto-update off (FINISHES_SQL). No other sweep takes them.
+  const who = opts.behindOnly ? FINISHES_SQL : 's.auto_update';
   let rows = opts.onlyFavorites
-      ? await q<SweepRow>(`SELECT DISTINCT s.id, s.source_id, s.title, s.folder, s.source_checked_at, s.latest_mtime, ${routing}${dueCols} FROM favorites f JOIN lib_series s ON s.id = f.series_id WHERE s.auto_update AND ${visibleToAll('s')}${behind} ${order}`)
-      : await q<SweepRow>(`SELECT s.id, s.source_id, s.title, s.folder, ${routing}${dueCols} FROM lib_series s WHERE s.auto_update AND ${visibleToAll('s')}${behind} ${order}`);
+      ? await q<SweepRow>(`SELECT DISTINCT s.id, s.source_id, s.title, s.folder, s.source_checked_at, s.latest_mtime, ${routing}${dueCols} FROM favorites f JOIN lib_series s ON s.id = f.series_id WHERE ${who} AND ${visibleToAll('s')}${behind} ${order}`)
+      : await q<SweepRow>(`SELECT s.id, s.source_id, s.title, s.folder, ${routing}${dueCols} FROM lib_series s WHERE ${who} AND ${visibleToAll('s')}${behind} ${order}`);
   // The switch, read once for the whole sweep and handed to every series it visits (UpdateOpts.finish).
   const finish = await finishDownloadsOn();
   // v0.61.0: the smart checks rest the series that are not due BEFORE the per-source queues are built, so a rested
@@ -1098,7 +1138,7 @@ export async function runUpdateAll(opts: {
     // The card's cancel reaches INSIDE the series too: a series with ten new chapters is a few minutes of
     // downloading, and "Cancel" that waits for all ten reads as "Cancel does nothing".
     // ...and between chapters: a series with ten chapters to fetch is minutes of downloading.
-    const r = await updateSeries(id, take, { hunt: huntBudget, unattended: true, finish, ...(card ? { cancelled: () => stopRequested(card) || yielded() } : { cancelled: yielded }) })
+    const r = await updateSeries(id, take, { hunt: huntBudget, unattended: true, owed: !!opts.behindOnly, finish, ...(card ? { cancelled: () => stopRequested(card) || yielded() } : { cancelled: yielded }) })
       .catch(() => ({ added: 0, outcome: 'threw' as const, failed: 0, landed: [] } as { added: number; outcome: 'threw'; failed: number; folder?: string; chapters?: SourceChapter[]; landed: Landed[]; diskFull?: boolean; switched?: number; partial?: number }));
     added += r.added;
     chapterFailures += r.failed ?? 0;

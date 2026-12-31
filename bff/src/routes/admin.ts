@@ -1827,7 +1827,9 @@ export default async function adminRoutes(app: FastifyInstance) {
       detail.chapterFloor = caughtUp;
     }
     if (b.data.autoUpdate !== undefined) {
-      await q('UPDATE lib_series SET auto_update = $2 WHERE id = $1', [id, b.data.autoUpdate]);
+      // What an add was still owed (lib/finishDownloads.ts) goes with a change either way: on, the sweep brings it; off, it
+      // is what somebody just stopped. A save that leaves the switch as it was leaves it alone.
+      await q(`UPDATE lib_series SET auto_update = $2, owed_numbers = CASE WHEN auto_update = $2 THEN owed_numbers END WHERE id = $1`, [id, b.data.autoUpdate]);
       detail.autoUpdate = b.data.autoUpdate;
     }
     const nextSeriesSources = b.data.sourcePrefs === undefined
@@ -2529,7 +2531,9 @@ export default async function adminRoutes(app: FastifyInstance) {
       else todo.push({ id, title: r.title });
     }
     if (todo.length) {
-      await q('UPDATE lib_series SET auto_update = $2 WHERE id = ANY($1)', [todo.map((t) => t.id), b.data.autoUpdate]);
+      // Unmonitor stops everything unattended, the chapters an add is still owed (lib/finishDownloads.ts) included: also on
+      // a series whose auto-update was off already, which is how somebody stops those.
+      await q('UPDATE lib_series SET auto_update = $2, owed_numbers = NULL WHERE id = ANY($1)', [todo.map((t) => t.id), b.data.autoUpdate]);
       for (const t of todo) {
         await logAudit('series.settings', { userId: userIdOf(req), detail: { id: t.id, title: t.title, autoUpdate: b.data.autoUpdate, via: 'bulk' }, req });
       }

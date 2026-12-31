@@ -83,7 +83,7 @@ function fillScanView(st: FillScan) {
 export function _clearFillScans(): void { fillScans.clear(); }
 import { persistScan, setBookDates, setBookMeta, libraryIdFor, libraryRows, LIBRARY_ROOT, DL_ROOT } from '../lib/library';
 import { notInLibrary, notInLibraryParts } from '../lib/downloadCensus';
-import { english, joined, say, saidOf, saids, type Part, type Said } from '../lib/said';
+import { english, englishOf, joined, say, saidOf, saids, type Part, type Said } from '../lib/said';
 import { diskSpelling } from '../lib/libraryAdmin';
 import { isDesktop } from '../lib/desktop';
 import { newSeriesId } from '../lib/ids';
@@ -100,7 +100,7 @@ import { languageRulesFor, type LanguageRules } from '../lib/copyLanguage';
 import { cleanSourceOrder } from '../lib/sourcePrefs';
 import { paceLevel, rateKeyOf, restLeft } from '../lib/pace';
 import { haveNumbers } from '../lib/libraryNumbers';
-import { heldBy, isRange, rangeEnd, rawRangeEnd } from '../lib/chapterRanges';
+import { heldBy, holds, holdsRaw, isRange, rangeEnd, rawRangeEnd } from '../lib/chapterRanges';
 import { heldBooks } from '../lib/chapterCleanup';
 import {
   addNumbering, numberingFor, numberedChapters, readsByTitles, stampAddNumbering, registerBusyProbe, onRenumbered, POSTING_ORDER_REFUSAL,
@@ -120,7 +120,7 @@ import { noticeListed } from '../lib/noticeChapters';
 import { hiddenNumbersOf } from '../lib/hiddenChapters';
 import { q, one } from '../lib/db';
 import { healthAll, isDisabled, blockedNow, reportLatest, reportFail, reportSlow, classify, noteStage, slowStreakNow } from '../lib/sourceHealth';
-import { finishDownloadsOn, backFirst } from '../lib/finishDownloads';
+import { finishDownloadsOn, backFirst, disown, owe, owedOf, setOwed } from '../lib/finishDownloads';
 import { requestScout } from '../lib/scoutRequests';
 import { diagnose, EMPTY_SUSPECT } from '../lib/sourceDiagnosis';
 import {
@@ -218,6 +218,15 @@ interface Job {
    */
   left?: number[];
   /**
+   * What a failed card still waits for, for `settleCards`; none of it is sent (`cardFor`). `short`: every chapter the
+   * job did not land, `left` before its cap -- 300 of 500 arriving is not a card that is over. `unscanned`: chapters it
+   * put on disk that the library scan missed. `errors`: why each chapter failed, by its number, so the reason left on
+   * the card is one of a chapter that is still missing.
+   */
+  short?: number[];
+  unscanned?: number[];
+  errors?: Map<number, string>;
+  /**
    * An add's cover, as its source gave it, for the Downloads view to draw before chapter one is scanned in
    * and the series has a thumbnail of its own. The source rides along because the cover proxy
    * (/img/sources/cover) fetches by it.
@@ -281,10 +290,106 @@ export function releaseDownloadJobClaim(claim: DownloadJobClaim | null | undefin
  */
 const REDOABLE: ReadonlySet<Origin> = new Set<Origin>(['fetch', 'add']);
 
-/** A failed job's chapters that did not land, for its Try again (`Job.left`). */
-function leftOf(asked: ReadonlyArray<{ number: number }>, landed: ReadonlyArray<{ number: number }>, onDisk: readonly number[]): number[] {
+/** Every chapter a job was asked for and did not land, ascending. */
+function shortOf(asked: ReadonlyArray<{ number: number }>, landed: ReadonlyArray<{ number: number }>, onDisk: readonly number[]): number[] {
   const have = new Set([...landed.map((l) => l.number), ...onDisk]);
-  return [...new Set(asked.map((c) => c.number))].filter((n) => !have.has(n)).sort((a, b) => a - b).slice(0, FILL_MAX_CHAPTERS);
+  return [...new Set(asked.map((c) => c.number))].filter((n) => !have.has(n)).sort((a, b) => a - b);
+}
+
+/** A failed job's chapters that did not land, for its Try again (`Job.left`). */
+const leftOf = (...of: Parameters<typeof shortOf>): number[] => shortOf(...of).slice(0, FILL_MAX_CHAPTERS);
+
+/**
+ * Write down what a failed card did not land (`Job.short`), and what its Try again asks for (`Job.left`) where there is
+ * one. Never for a refetch: its chapter is in the library all along (a failed one puts the old copy back), so its card
+ * would read as settled the moment it failed.
+ */
+function noteShort(j: Job, ...of: Parameters<typeof shortOf>): void {
+  if (j.origin === 'refetch') return;
+  j.short = shortOf(...of);
+  if (REDOABLE.has(j.origin)) j.left = j.short.slice(0, FILL_MAX_CHAPTERS);
+}
+
+/** Why a chapter of this job failed, as its card says it. */
+function noteError(j: Job, number: number, err: unknown): string {
+  const error = String((err as Error)?.message || err).slice(0, 120);
+  (j.errors ??= new Map()).set(number, error);
+  return error;
+}
+
+/**
+ * Which of these chapters the library holds now, by their place in the list. A live row, never a tombstone, and by the
+ * number a Fetch goes by (fetchRules `here`): override-aware under posting order, and a range file holds every number in
+ * it. With `since`, only a chapter whose file was written, or first seen, from then on: a failed Fetch again or a failed
+ * upgrade leaves the old copy where it was, and that is not the chapter arriving.
+ */
+async function arrivedOf(asks: ReadonlyArray<{ folder: string; number: number; since?: number }>): Promise<Set<number>> {
+  if (!asks.length) return new Set();
+  const rows = await q<{ i: number }>(
+    `SELECT w.i::int AS i
+       FROM unnest($1::text[], $2::real[], $3::float8[]) WITH ORDINALITY AS w(folder, number, since, i)
+      WHERE EXISTS (
+        SELECT 1 FROM lib_series s JOIN lib_books b ON b.series_id = s.id LEFT JOIN book_overrides ov ON ov.book_id = b.id
+         WHERE s.folder = w.folder AND s.folder = ANY($1::text[]) AND ${visibleToAll('s')} AND b.pruned_at IS NULL
+           AND CASE WHEN s.numbering = 'posting_order' THEN ${holds('b', 'ov', 'w.number')} ELSE ${holdsRaw('b', 'w.number')} END
+           AND (w.since IS NULL OR GREATEST(b.mtime::float8, extract(epoch FROM b.created_at)::float8 * 1000) >= w.since))`,
+    [asks.map((a) => a.folder), asks.map((a) => a.number), asks.map((a) => a.since ?? null)],
+  ).catch(() => []); // a card that cannot be checked stays as it is
+  return new Set(rows.map((r) => Number(r.i) - 1));
+}
+
+/**
+ * A failed card is over once what it lacked is in the library, whoever brought it: the finishing sweep from another
+ * source, a repair, a Fetch of one chapter, an upload. It used to stand until somebody dismissed it, and its Try again
+ * answered "That chapter is already here." (live: a chapter one site served 6 of 9 pages of came whole from another
+ * eight minutes later, and the warning was still there the next day). It ends `done` rather than going at once: an add
+ * dialog still open on it reads this card, and a finished one ages out (sweepJobs). With some of it here, the card
+ * counts, and Try again asks for, only the rest. Read when the cards are, so every way a chapter can arrive counts
+ * without each having to say so.
+ * Reintroduce by dropping the call from GET /api/sources/jobs: "a failed card goes once its chapters arrive" in
+ * downloadsView.int.test.ts still finds it failed.
+ */
+async function settleCards(): Promise<void> {
+  // Not while the job's own tail runs: it has yet to say what it lacked.
+  const cards = [...jobs].filter(([folder, j]) => j.status === 'error' && !activeJobFolders.has(folder) && (j.short?.length || j.unscanned?.length));
+  const asks = cards.flatMap(([folder, j]) => [...(j.short ?? []), ...(j.unscanned ?? [])].map((number) => ({ folder, number })));
+  const here = await arrivedOf(asks);
+  if (!here.size) return;
+  const arrived = new Map<string, Set<number>>();
+  for (const i of here) {
+    const { folder, number } = asks[i];
+    arrived.set(folder, (arrived.get(folder) ?? new Set()).add(number));
+  }
+  for (const [folder, j] of cards) {
+    const got = arrived.get(folder);
+    if (!got || jobs.get(folder) !== j || j.status !== 'error') continue; // tried again, or dismissed, meanwhile
+    j.short = j.short?.filter((n) => !got.has(n));
+    j.unscanned = j.unscanned?.filter((n) => !got.has(n));
+    const lacks = (j.short?.length ?? 0) + (j.unscanned?.length ?? 0);
+    j.done = Math.max(j.done, j.total - lacks);
+    if (lacks) {
+      if (j.left) j.left = (j.short ?? []).slice(0, FILL_MAX_CHAPTERS);
+      retell(j);
+      continue;
+    }
+    j.status = 'done';
+    j.finishedAt = Date.now();
+    delete j.reason; delete j.reasonSaid; delete j.left; delete j.short; delete j.unscanned; delete j.errors;
+  }
+}
+
+/** A failed card's counts said again, some of its chapters having arrived since: how many failed, and how many it saved. */
+function retell(j: Job): void {
+  const failed = [...(j.errors ?? [])].filter(([n]) => j.short?.includes(n));
+  const parts: Part[] = [];
+  for (const p of j.reasonSaid ?? []) {
+    const again = p.code === 'job.failed' && failed.length ? say('job.failed', { n: failed.length, error: failed[failed.length - 1][1] })
+      : p.code === 'job.saved' ? say('job.saved', { done: j.done, total: j.total }) : null;
+    const text = again?.text ?? englishOf({ code: p.code, params: p.params });
+    if (text === null) return; // words that are not this registry's: the reason stays as it was
+    parts.push({ ...p, ...again, text });
+  }
+  if (parts.length) tell(j, ...parts);
 }
 
 /** How long a completed download stays listed. `jobs.delete` had exactly one call site -- the chapter-1
@@ -331,8 +436,13 @@ function renumberRefusal(s: { numbering?: string | null; numbering_pending?: str
 }
 onRenumbered((folder, map) => {
   const j = jobs.get(folder);
-  if (!j?.left?.length) return;
-  j.left = [...new Set(j.left.map((n) => map.get(numKey(n))).filter((n): n is number => n !== undefined))].sort((a, b) => a - b);
+  if (!j) return;
+  const moved = (ns: number[] | undefined) => ns
+    && [...new Set(ns.map((n) => map.get(numKey(n))).filter((n): n is number => n !== undefined))].sort((a, b) => a - b);
+  j.left = moved(j.left);
+  j.short = moved(j.short);
+  j.unscanned = moved(j.unscanned);
+  if (j.errors) j.errors = new Map([...j.errors].flatMap(([n, e]) => { const to = map.get(numKey(n)); return to === undefined ? [] : [[to, e] as const]; }));
 });
 
 export interface DownloadJobInput {
@@ -525,7 +635,7 @@ function receives(seen: DownloadsAudience, admin: boolean, me: string | null, fo
  * id and the cover (`downloadsAudience`). Reintroduce by keeping them: "a starter keeps their own card when it
  * lands where they cannot browse" in downloadsView.int.test.ts reads the series id.
  */
-function cardFor(seen: DownloadsAudience, me: string | null, folder: string, { by, seriesId, cover, ...j }: Job) {
+function cardFor(seen: DownloadsAudience, me: string | null, folder: string, { by, seriesId, cover, short: _s, unscanned: _u, errors: _e, ...j }: Job) {
   const row = seen.row(folder);
   const open = !row || row.ok;
   return { folder, ...j, ...(open ? { seriesId: seriesId ?? row?.id, ...(cover ? { cover } : {}) } : {}), mine: !!by && by === me };
@@ -605,7 +715,7 @@ export function startDownloadJob(input: DownloadJobInput, reserved?: DownloadJob
     // because the library scan after it can take minutes and the card already reads failed; and at the very
     // end, where the last reasons to fail are known. Reintroduce by making this a no-op: "a job that ends in
     // error names the chapters it did not land" in downloadsView.int.test.ts finds no `left`.
-    const noteLeft = () => { const j = jobs.get(folder); if (j?.status === 'error' && REDOABLE.has(j.origin)) j.left = leftOf(chapters, landed, onDisk); };
+    const noteLeft = () => { const j = jobs.get(folder); if (j?.status === 'error') noteShort(j, chapters, landed, onDisk); };
     /** The listing's other copies of a number, from followed sources; the helper drops the copy's own source. */
     const alternatesOf = async (n: number): Promise<SourceChapter[]> => {
       const row = await one<{ title: string | null; copies: ListingCopy[] }>(
@@ -778,7 +888,7 @@ export function startDownloadJob(input: DownloadJobInput, reserved?: DownloadJob
             if (exhausted()) { j.status = 'error'; j.finishedAt = Date.now(); }
           }
         } else if (j) {
-          tell(j, say('job.failed', { n: failures, error: String(out.err?.message || out.err).slice(0, 120) }));
+          tell(j, say('job.failed', { n: failures, error: noteError(j, ch.number, out.err) }));
         }
         // NOT counted: a chapter that was not written must never advance the bar.
       }
@@ -837,6 +947,9 @@ export function startDownloadJob(input: DownloadJobInput, reserved?: DownloadJob
       // the series may not follow: it is the first the scout tries. Reintroduce by dropping it: "a Fetch job every
       // source refuses hands the rest on" in fetchRotation.int.test.ts finds no request.
       const rest = leftOf(chapters, landed, onDisk);
+      // With the series' auto-update off, the finishing sweep comes back for these and for nothing else
+      // (lib/finishDownloads.ts owed_numbers): the card says they will download on their own.
+      await owe(seriesId, shortOf(chapters, landed, onDisk));
       await requestScout(seriesId, origin === 'fill' ? 'capped' : 'refused', {
         numbers: rest, ...(origin === 'fill' ? { seeds: [...new Set(chapters.map((c) => c.source ?? '').filter(Boolean))] } : {}),
       });
@@ -863,6 +976,7 @@ export function startDownloadJob(input: DownloadJobInput, reserved?: DownloadJob
     const j = jobs.get(folder);
     if (j && unindexed.length) {
       j.status = 'error'; j.finishedAt = Date.now();
+      j.unscanned = unindexed;
       tell(j, ...notInLibraryParts(folder, unindexed));
     }
     // A cancelled job says so, and ends `done`: stopping was the request, not a failure. A chapter that
@@ -870,6 +984,7 @@ export function startDownloadJob(input: DownloadJobInput, reserved?: DownloadJob
     if (j && j.status !== 'error' && j.cancelRequested) {
       j.cancelled = true; j.status = 'done'; j.finishedAt = Date.now();
       tell(j, ...cancelledParts(j, failures));
+      if (seriesId) await disown(seriesId, chapters.map((c) => c.number)); // an add's chapters, tried again and then stopped
     } else if (j && j.status !== 'error') { j.status = failures ? 'error' : 'done'; j.finishedAt = Date.now(); }
     noteLeft();
   }).catch((e) => {
@@ -1825,7 +1940,7 @@ export async function addSeriesFromSource(opts: {
                                auto_update, source_id, source_series_id, chapter_floor, source_checked_at, source_chapters, source_missing, lang, age_rating, owner_user_id, is_private, scanlator_prefs)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,now(),$11,$12,$13,$14,now(),$15,0,$16,$17,$18,$19,$20::jsonb)
        ON CONFLICT (library_id, folder) DO UPDATE SET
-         auto_update = EXCLUDED.auto_update, source_id = EXCLUDED.source_id, source_series_id = EXCLUDED.source_series_id,
+         auto_update = EXCLUDED.auto_update, owed_numbers = NULL, source_id = EXCLUDED.source_id, source_series_id = EXCLUDED.source_series_id,
          chapter_floor = EXCLUDED.chapter_floor, scanned_at = now(), deleted_at = NULL,
          source_checked_at = now(), source_chapters = EXCLUDED.source_chapters, source_missing = EXCLUDED.source_missing,
          lang = COALESCE(lib_series.lang, EXCLUDED.lang), age_rating = GREATEST(lib_series.age_rating, EXCLUDED.age_rating),
@@ -1948,7 +2063,7 @@ export async function addSeriesFromSource(opts: {
     let heldArchive: AddResult['archive'];
     // The numbering before the routing, so no check can reach the row routed and not yet numbered.
     await stampAddNumbering({ folder }, source!, numbered.decision).catch((e) => console.warn(`[add] ${folder}: numbering not recorded: ${(e as Error)?.message || e}`));
-    await q('UPDATE lib_series SET auto_update = $1, source_id = $2, source_series_id = $3, chapter_floor = $5, lang = COALESCE(lang, $6), age_rating = GREATEST(age_rating, $7::int), scanlator_prefs = COALESCE($8::jsonb, scanlator_prefs) WHERE folder = $4',
+    await q('UPDATE lib_series SET auto_update = $1, owed_numbers = NULL, source_id = $2, source_series_id = $3, chapter_floor = $5, lang = COALESCE(lang, $6), age_rating = GREATEST(age_rating, $7::int), scanlator_prefs = COALESCE($8::jsonb, scanlator_prefs) WHERE folder = $4',
       [autoUpdate !== false, source, sourceId, folder, floor, stateLang, addedAgeRating, ownPrefs]).catch(() => {});
     await learnDirection({ folder }, series?.readingDirection, 'source').catch(() => {});
     await learnTypeFromSource({ folder }, series);
@@ -2011,7 +2126,7 @@ export async function addSeriesFromSource(opts: {
                                auto_update, source_id, source_series_id, chapter_floor, source_checked_at, source_chapters, source_missing, lang, age_rating, owner_user_id, is_private, scanlator_prefs)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,0,$10,now(),$11,$12,$13,$14,NULL,$15,$16,$17,$18,$19,$20,$21::jsonb)
        ON CONFLICT (library_id, folder) DO UPDATE SET
-         auto_update = EXCLUDED.auto_update, source_id = EXCLUDED.source_id, source_series_id = EXCLUDED.source_series_id,
+         auto_update = EXCLUDED.auto_update, owed_numbers = NULL, source_id = EXCLUDED.source_id, source_series_id = EXCLUDED.source_series_id,
          chapter_floor = EXCLUDED.chapter_floor, scanned_at = now(), deleted_at = NULL,
          source_checked_at = NULL, source_chapters = EXCLUDED.source_chapters, source_missing = EXCLUDED.source_missing,
          lang = COALESCE(lib_series.lang, EXCLUDED.lang), age_rating = GREATEST(lib_series.age_rating, EXCLUDED.age_rating),
@@ -2044,7 +2159,14 @@ export async function addSeriesFromSource(opts: {
   }
 
   const run = async (): Promise<AddResult> => {
-    const finishOn = opts.wait === false && await finishDownloadsOn().catch(() => false);
+    const switchOn = await finishDownloadsOn().catch(() => false);
+    const finishOn = opts.wait === false && switchOn;
+    // Added with auto-update off: no sweep visits the series for what is new, so what this add was asked for and does
+    // not land is written on it, and the finishing sweep brings exactly that (lib/finishDownloads.ts owed_numbers).
+    // From the first chapter on, not at the end: a restart in the middle of an add ends the job without a word.
+    // Reintroduce as `false`: "an add with auto-update off gets the chapters it was asked for, and no others" in
+    // finishDownloads.int.test.ts finds the series never gone back to, under a card that says it will be.
+    const owing = switchOn && autoUpdate === false;
     // Which chapters this run wrote, for the provenance stamp. Only what LANDED, never the selection: a
     // copy the downloader skipped because the file was already there is somebody else's work.
     const landed: Array<{ number: number; scanlator?: string; source?: string; missing?: number[]; title?: string; chapterId?: string }> = [];
@@ -2110,13 +2232,14 @@ export async function addSeriesFromSource(opts: {
     if (!firstPages && finishOn && blockReason && !diskFull) {
       const kept = await keepForLater().catch((e) => { console.warn(`[add] ${folder}: not kept for later: ${(e as Error)?.message || e}`); return null; });
       if (kept) {
+        if (owing) await setOwed(kept, toFetch.map((c) => c.number));
         // v0.80.0: the scout looks for it on the other sources meanwhile (lib/sourceScout.ts), first of all.
         // Reintroduce by dropping it: "an add whose source is cooling keeps the series" in finishDownloads.int.test.ts
         // finds no request.
         await requestScout(kept, 'refused');
         const j = jobs.get(folder);
         if (j) {
-          j.status = 'error'; j.seriesId = kept; j.finishedAt = Date.now(); j.left = leftOf(toFetch, [], []);
+          j.status = 'error'; j.seriesId = kept; j.finishedAt = Date.now(); noteShort(j, toFetch, [], []);
           tell(j, say('job.refusingWillFinish', { source: src.name, status: blockReason }));
         }
         return { ok: false, status: 429, error: 'blocked', blockStatus: blockReason, seriesId: kept,
@@ -2135,7 +2258,7 @@ export async function addSeriesFromSource(opts: {
       if (opts.wait === false) {
         // Detached: the caller has already been told the download started, so this card IS the failure
         // report. It is deliberately not swept -- see sweepJobs -- and is dismissed by hand.
-        const j = jobs.get(folder); if (j) { j.status = 'error'; tell(j, whyPart); j.finishedAt = Date.now(); j.left = leftOf(toFetch, [], []); }
+        const j = jobs.get(folder); if (j) { j.status = 'error'; tell(j, whyPart); j.finishedAt = Date.now(); noteShort(j, toFetch, [], []); }
       } else {
         // Awaited: the caller gets a real HTTP answer and has its own reporting, so leaving a card behind
         // would just be noise -- the bulk importer would strand one per failed title.
@@ -2157,7 +2280,7 @@ export async function addSeriesFromSource(opts: {
     await stampAddNumbering({ folder }, source!, numbered.decision).catch((e) => console.warn(`[add] ${folder}: numbering not recorded: ${(e as Error)?.message || e}`));
     // The floor the person's selection earns, computed above the "nothing left to fetch" branch so both
     // writers use the one expression -- and from `selected`, which is what was asked for.
-    await q('UPDATE lib_series SET auto_update = $1, source_id = $2, source_series_id = $3, chapter_floor = $5, lang = COALESCE(lang, $6), age_rating = GREATEST(age_rating, $7::int), scanlator_prefs = COALESCE($8::jsonb, scanlator_prefs) WHERE folder = $4',
+    await q('UPDATE lib_series SET auto_update = $1, owed_numbers = NULL, source_id = $2, source_series_id = $3, chapter_floor = $5, lang = COALESCE(lang, $6), age_rating = GREATEST(age_rating, $7::int), scanlator_prefs = COALESCE($8::jsonb, scanlator_prefs) WHERE folder = $4',
       [autoUpdate !== false, source, sourceId, folder, floor, stateLang, addedAgeRating, ownPrefs]).catch(() => {});
     // Which way it reads, when the source can say (MangaDex: the original language). After persistScan, so
     // the row exists; below a ComicInfo that already said otherwise (lib/readingDirection.ts).
@@ -2197,7 +2320,7 @@ export async function addSeriesFromSource(opts: {
     void (async () => {
       let failures = 0;
       // As in startDownloadJob: a failed add says what is still to fetch, when the loop stops and at the end.
-      const noteLeft = () => { const j = jobs.get(folder); if (j?.status === 'error') j.left = leftOf(toFetch, landed, onDisk); };
+      const noteLeft = () => { const j = jobs.get(folder); if (j?.status === 'error') noteShort(j, toFetch, landed, onDisk); };
       for (const ch of toFetch.slice(1)) {
         if (jobs.get(folder)?.cancelRequested) break; // Cancel (#82): between chapters, never mid-write
         let out: Awaited<ReturnType<typeof downloadWithFallback>>;
@@ -2215,7 +2338,7 @@ export async function addSeriesFromSource(opts: {
           }
           failures++;
           if (seriesId) await noteChapterFailure({ seriesId, title, number: ch.number, sourceId: source!, err: e }).catch(() => {});
-          if (j) tell(j, say('job.failed', { n: failures, error: String(e?.message || e).slice(0, 120) }));
+          if (j) tell(j, say('job.failed', { n: failures, error: noteError(j, ch.number, e) }));
           continue;
         }
         const j = jobs.get(folder);
@@ -2276,7 +2399,7 @@ export async function addSeriesFromSource(opts: {
         }
         // ANY other failure -- a permission error, a chapter with no readable pages -- must not advance
         // the bar. The next chapter may still be healthy, so keep going as the old loop did.
-        if (j) tell(j, say('job.failed', { n: failures, error: String(out.err?.message || out.err).slice(0, 120) }));
+        if (j) tell(j, say('job.failed', { n: failures, error: noteError(j, ch.number, out.err) }));
       }
       noteLeft();
       await persistScan(folder).catch(logScanError);
@@ -2291,6 +2414,7 @@ export async function addSeriesFromSource(opts: {
       const unindexed = await notInLibrary(folder, [...landed.map((l) => l.number), ...onDisk]).catch(() => [] as number[]);
       if (j && unindexed.length) {
         j.status = 'error'; j.finishedAt = Date.now();
+        j.unscanned = unindexed;
         tell(j, ...notInLibraryParts(folder, unindexed));
       } else if (j && j.status !== 'error' && j.cancelRequested) {
         j.cancelled = true; j.status = 'done'; j.finishedAt = Date.now();
@@ -2303,6 +2427,8 @@ export async function addSeriesFromSource(opts: {
         j.finishedAt = Date.now();
       }
       noteLeft();
+      // What it is still owed, now that the job is over: nothing after a Cancel, which is somebody saying stop.
+      if (owing && seriesId) await setOwed(seriesId, j?.cancelRequested ? [] : shortOf(toFetch, landed, onDisk));
     })();
     // `chapters` is what this add will FETCH, which is why it counts `toFetch`: a re-add that finds half
     // the run on disk is downloading half a run, and telling the dialog otherwise would put a progress
@@ -3521,7 +3647,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
     const p = new Params();
     const rows = await q<any>(
       `SELECT s.id, s.title, s.folder, s.summary, s.author, s.genres, s.web, s.status, s.source_id,
-              s.numbering, s.numbering_pending, s.renumber_plan, s.auto_update
+              s.numbering, s.numbering_pending, s.renumber_plan, s.auto_update, s.owed_numbers
          FROM lib_series s WHERE s.id = ${p.add(seriesId)} AND ${visible('s', vc(req), p)}`, p.values,
     ).then((r) => r, () => null);
     if (rows === null) return reply.code(503).send({ error: 'unavailable' });
@@ -3619,7 +3745,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
       if (typeof got !== 'string') { chapters.push(got); continue; }
       // A cooldown no other followed source's copy could stand in for (fetchRules): left to the finishing sweep, which
       // comes back for it when the source can answer (v0.79.0).
-      if (got === 'cooldown' && finishOn && s.auto_update !== false && !rules.deliberate.has(n)) { skipped.push({ number: n, reason: 'later' }); handOff = true; continue; }
+      if (got === 'cooldown' && finishOn && (s.auto_update !== false || owedOf(s).has(numKey(n))) && !rules.deliberate.has(n)) { skipped.push({ number: n, reason: 'later' }); handOff = true; continue; }
       skipped.push({ number: n, reason: got });
     }
     // What a cooldown left (v0.79.0): first in the finishing sweep's line, so it comes back for them the moment it can.
@@ -3829,6 +3955,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
    */
   app.get('/api/sources/jobs', async (req) => {
     sweepJobs();
+    await settleCards();
     const me = userIdOf(req);
     const admin = actsAsAdmin(req);
     // The server's own runs (lib/downloadJobs.ts, #82): the sweep, the repair, a bulk "Fetch newest". An
@@ -3837,6 +3964,17 @@ export default async function sourceRoutes(app: FastifyInstance) {
     // A Find other sources run (v0.49.1) and a Fix everything run (v0.55.0) are an admin's alone, whoever started them.
     const runs = listRuns().filter((r) => admin || (r.kind !== 'find_sources' && r.kind !== 'autofix' && r.by !== null && r.by === me));
     const activity = listActivity();
+    // The feed's failures too, by the same rule: a card settled above came straight back as a "chapters" card made of its
+    // own failed entries wherever the download that brought them is not in this viewer's feed (an 18+ series while Show
+    // 18+ is off, an upload, a day gone by). From when each attempt began: what was here before it is not its arrival.
+    // Out of this answer only -- the feed and download_log keep what happened. Reintroduce by dropping it: "a failed card
+    // goes once its chapters arrive" in downloadsView.int.test.ts finds the failure in the feed.
+    const failed = activity.recent.filter((e) => e.status === 'failed' && e.origin !== 'archive');
+    const here = await arrivedOf(failed.map((e) => ({ folder: e.folder, number: e.number, since: e.startedAt })));
+    if (here.size) {
+      const over = new Set([...here].map((i) => failed[i].id));
+      activity.recent = activity.recent.filter((e) => !over.has(e.id));
+    }
     // The slow archive's rows (#117), every viewer's from one shared read (lib/archive.ts, ten seconds).
     const archived = await archiveSeriesIds().catch(() => [] as string[]);
     const seen = await downloadsAudience(vc(req), me, admin, {

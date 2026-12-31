@@ -81,10 +81,10 @@ export async function privateLibraryRoutes(app: FastifyInstance): Promise<void> 
         const forgotten=await forgetSeries(id);
         if(!forgotten.ok)return reply.code(409).send({error:'private_cleanup_refused',message:forgotten.message});
       }else if(body.data.action==='remove'){
-        await q('UPDATE lib_series SET auto_update=false WHERE id=$1',[id]);
+        await q('UPDATE lib_series SET auto_update=false,owed_numbers=NULL WHERE id=$1',[id]);
         await deleteSeries(id);
       }else if(body.data.action==='restore')await restoreSeries(id);
-      else await q('UPDATE lib_series SET auto_update=$2 WHERE id=$1',[id,body.data.action==='resume']);
+      else await q('UPDATE lib_series SET auto_update=$2,owed_numbers=NULL WHERE id=$1',[id,body.data.action==='resume']);
       libraryChanged();
       await logAudit('series.private_management',{userId:uid,detail:{id,action:body.data.action},req});
       return {ok:true,action:body.data.action};

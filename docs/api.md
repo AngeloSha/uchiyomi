@@ -374,7 +374,10 @@ a `reason` naming the source and how far it got (since v0.49.1 with its codes, `
 activity entry's `reason` too), and since v0.49.0 `left`: the chapters it did not land,
 ascending and at most 300, which is what a Try again sends back as `numbers` to `POST /api/sources/fetch` --
 only on a failed Fetch or add (`origin` `fetch` or `add`), since a fill's and a refetch's chapters are not ones
-that route can take again. Every card carries `origin` (`add`, `fetch`, `fill` or `refetch`). An
+that route can take again. A failed add, Fetch or fill is over once every chapter it lacked is in the library, whoever
+brought it: the card then reads `done`, without `reason` or `left`, and is swept like any finished one. With some of
+them here, `left` and the counts in `reason` are of the rest. `activity.recent` leaves out a `failed` entry the same way,
+once the chapter has arrived since. Every card carries `origin` (`add`, `fetch`, `fill` or `refetch`). An
 add's card also carries `cover: {source, url}`, its source's cover, so the Downloads view can draw it before
 the series has a thumbnail of its own. Its starter keeps a card wherever the series lands, without `seriesId`
 and `cover` when it lands in a library they cannot browse or above their age cap. `DELETE
@@ -1600,7 +1603,8 @@ another language than the series' -- a pick takes one anyway), `already_here` (a
 `source_unavailable` (adapter not loaded or disabled, or a source the series no longer follows), `cooldown`, `later`
 (since v0.79.0: the chosen copy's source is in a cooldown and no other followed source lists the number; with
 *Finish downloads on their own* on it downloads on its own when the source can answer -- a number another followed
-source lists is fetched from that one instead),
+source lists is fetched from that one instead; on a series whose auto-update is off, only for a chapter its add or an
+earlier Fetch is still waiting for),
 `over_cap` (with `floored`, a chapter past the 300 the expansion reached — press again for the rest);
 **409** `nothing_to_fetch` (with `skipped`) when nothing is fetchable, **409** `busy` while a download for
 that series is running — since v0.37.0 that includes the series a bulk *Fetch newest* run is currently
