@@ -40,9 +40,18 @@ const REF = 'fin-refuse';
 const COOLED = 'fin-cooled';
 /** v0.79.0: its chapters' page lists answer 429. */
 const PLREF = 'fin-plref';
+/** Lists `owedList`, and refuses the pages of every chapter from `owedShut` on: a site that blocks an add part-way. */
+const OWED = 'fin-owed';
+let owedList: number[] = [1, 2, 3];
+let owedShut = Infinity;
+let owedDown = false;
 const S = (k: string) => `s_fin_${k}`;
 const PIXEL = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(400, 7)]);
 const realFetch = globalThis.fetch;
+/** Every page is an image, except where the site says slow down (/refuse/) or no (/forbidden/). */
+const servePages = (async (u: any) => (String(u).includes('/forbidden/') ? new Response('no', { status: 403 })
+  : String(u).includes('/refuse/') ? new Response('slow down', { status: 429, headers: { 'retry-after': '1' } })
+    : new Response(PIXEL, { status: 200, headers: { 'content-type': 'image/png' } }))) as typeof fetch;
 /** The titles (source series ids) fin-ok was asked to list, and the chapters (`<title>:<n>`) it was asked pages for. */
 const listed = new Set<string>();
 const asked: string[] = [];
@@ -90,9 +99,22 @@ before(async () => {
     async getPageUrls() { throw new Error('suwayomi: HTTP error 429 Too Many Requests'); },
     async latest() { return []; },
   } as any);
-  globalThis.fetch = (async (u: any) => (String(u).includes('/refuse/')
-    ? new Response('slow down', { status: 429, headers: { 'retry-after': '1' } })
-    : new Response(PIXEL, { status: 200, headers: { 'content-type': 'image/png' } }))) as typeof fetch;
+  registerAdapter({
+    id: OWED, name: 'Fin Owed',
+    async search() { return []; },
+    async getSeries(sid: string) { return { sourceId: sid, source: OWED, title: `Owed ${sid}` }; },
+    async listChapters(sid: string) {
+      listed.add(sid);
+      if (owedDown) throw new Error('the site is down');
+      return owedList.map((n) => ({ number: n, title: `Chapter ${n}`, sourceId: `${sid}:${n}`, pages: 1 }));
+    },
+    async getPageUrls(chId: string) {
+      asked.push(chId);
+      return [`https://example.invalid/${Number(chId.split(':')[1]) >= owedShut ? 'forbidden' : 'fin'}/${encodeURIComponent(chId)}.png`];
+    },
+    async latest() { return []; },
+  } as any);
+  globalThis.fetch = servePages;
   await q(`INSERT INTO libraries (id, name, path) VALUES ($1,'Fin',$1) ON CONFLICT (id) DO NOTHING`, [LIB]);
 });
 
@@ -103,7 +125,8 @@ after(async () => {
   await q('UPDATE server_settings SET finish_downloads = true WHERE id = 1').catch(() => {});
   await q(`DELETE FROM lib_books WHERE series_id LIKE 's_fin_%'`).catch(() => {});
   await q(`DELETE FROM lib_series WHERE id LIKE 's_fin_%' OR folder LIKE 'Fin Refuse/%' OR library_id = $1`, [LIB]).catch(() => {});
-  await q('DELETE FROM source_health WHERE source_id = ANY($1::text[])', [[FIN, REF, COOLED, PLREF]]).catch(() => {});
+  await q('DELETE FROM source_health WHERE source_id = ANY($1::text[])', [[FIN, REF, COOLED, PLREF, OWED]]).catch(() => {});
+  await q(`DELETE FROM lib_series WHERE folder LIKE 'Fin Owed/%'`).catch(() => {});
   await q(`DELETE FROM lib_series WHERE folder LIKE 'Fin Cooled/%' OR folder LIKE 'Fin Page List/%'`).catch(() => {});
   await q('DELETE FROM libraries WHERE id = $1', [LIB]).catch(() => {});
 });
@@ -172,9 +195,7 @@ test('a series behind only on chapters it leaves alone is not gone back for', { 
     assert.ok(!listed.has('stuck'), 'a series behind only on chapters left alone is not asked for its list again');
     assert.ok(listed.has('owed'), 'PREMISE: one with chapters still tried is');
   } finally {
-    globalThis.fetch = (async (u: any) => (String(u).includes('/refuse/')
-      ? new Response('slow down', { status: 429, headers: { 'retry-after': '1' } })
-      : new Response(PIXEL, { status: 200, headers: { 'content-type': 'image/png' } }))) as typeof fetch;
+    globalThis.fetch = servePages;
     await q('DELETE FROM source_health WHERE source_id = $1', [FIN]).catch(() => {});
     await q('DELETE FROM chapter_failures WHERE series_id = ANY($1)', [[S('stuck'), S('owed')]]).catch(() => {});
     await q('DELETE FROM lib_books WHERE series_id = ANY($1)', [[S('stuck'), S('owed')]]).catch(() => {});
@@ -376,6 +397,148 @@ test('an add whose source is cooling keeps the series, and so does one whose pag
   } finally {
     await q('DELETE FROM source_health WHERE source_id = ANY($1::text[])', [[COOLED, PLREF]]).catch(() => {});
     await q(`DELETE FROM lib_series WHERE folder LIKE 'Fin Cooled/%' OR folder LIKE 'Fin Page List/%'`).catch(() => {});
+  }
+});
+
+/** An add with auto-update off of `sid` on fin-owed, once its job has ended: the series row. */
+async function addOff(sid: string) {
+  const { addSeriesFromSource, jobBusy } = await import('../src/routes/sources');
+  const folder = `Fin Owed/Owed ${sid}`;
+  const r = await addSeriesFromSource({ source: OWED, sourceId: sid, autoUpdate: false, wait: false });
+  assert.equal(r.started, true, r.message);
+  const row = async () => (await q('SELECT id, auto_update, owed_numbers, finish_after, finish_missing FROM lib_series WHERE folder = $1', [folder]))[0];
+  const until = Date.now() + 20_000;
+  while (Date.now() < until && jobBusy(folder)) await new Promise((res) => setTimeout(res, 50));
+  assert.ok(!jobBusy(folder), 'PREMISE: the add ended');
+  return row;
+}
+/** What the row says it is owed, once it says so: the add's own tail runs on after its card has ended. */
+async function owes(row: () => Promise<any>, want: number[] | null) {
+  const until = Date.now() + 10_000;
+  const now = async () => { const o = (await row())?.owed_numbers; return o ? o.map(Number) : null; };
+  while (Date.now() < until && JSON.stringify(await now()) !== JSON.stringify(want)) await new Promise((res) => setTimeout(res, 50));
+  assert.deepEqual(await now(), want);
+}
+const held = async (id: string) => (await q('SELECT number FROM lib_books WHERE series_id = $1 AND pruned_at IS NULL ORDER BY number', [id])).map((r: any) => Number(r.number));
+const reopen = () => q('DELETE FROM source_health WHERE source_id = $1', [OWED]);
+
+test('an add with auto-update off gets the chapters it was asked for, and no others', { skip }, async () => {
+  // Live: eight series added with auto-update off sat at 0 chapters under "its chapters will download on their own when
+  // the site is ready". Every sweep reads the monitored series alone, so nothing was ever going back for them.
+  const { runSweep } = await import('../src/lib/updater');
+  const { behindCount } = await import('../src/lib/finishDownloads');
+  const { persistScan } = await import('../src/lib/library');
+  owedList = [1, 2, 3]; owedShut = 2;
+  try {
+    const row = await addOff('part');
+    const { id } = await row();
+    assert.equal((await row()).auto_update, false);
+    await owes(row, [2, 3]);
+    assert.deepEqual(await held(id), [1], 'PREMISE: the site refused it part-way');
+
+    // The site is ready again, and lists two chapters nobody asked for: a new release, and one before those it owes.
+    await reopen();
+    owedShut = Infinity; owedList = [1, 1.5, 2, 3, 4];
+    listed.clear();
+    // The scheduled sweep goes on leaving an unmonitored series alone: owed chapters are the finishing sweep's.
+    await runSweep({ maxNew: 10, sweepMax: 60 }, quiet);
+    assert.ok(!listed.has('part'), 'the scheduled sweep asked for a series whose auto-update is off');
+
+    // Reintroduce by going back to `s.auto_update` (FINISHES_SQL): nothing behind, never visited.
+    assert.ok(await behindCount() > 0, 'an add that is owed chapters is not behind');
+    asked.length = 0;
+    await runSweep({ maxNew: 10, sweepMax: 60, finishing: true }, quiet);
+    await persistScan('Fin Owed/Owed part');
+    // Reintroduce by queueing `eligible` in visitSeries: it stops at 1.5, which it may not fetch, and 2 and 3 never come.
+    assert.deepEqual(asked.filter((a) => a.startsWith('part:')), ['part:2', 'part:3'], 'what it was asked for, and nothing new');
+    assert.deepEqual(await held(id), [1, 2, 3]);
+    await owes(row, null);
+    assert.equal((await row()).auto_update, false, 'its auto-update stays off');
+
+    // Owed nothing, it is left alone for good. Reintroduce by never dropping what landed (disown): asked again.
+    listed.clear();
+    await runSweep({ maxNew: 10, sweepMax: 60, finishing: true }, quiet);
+    assert.ok(!listed.has('part'), 'a series owed nothing more is still visited');
+  } finally { owedList = [1, 2, 3]; owedShut = Infinity; await reopen(); }
+});
+
+test('an add with auto-update off whose first chapter was refused is owed all of it, until somebody stops it', { skip }, async () => {
+  const { runSweep } = await import('../src/lib/updater');
+  const { OWED_AGAIN_MS } = await import('../src/lib/finishDownloads');
+  owedShut = 1;
+  try {
+    const row = await addOff('none');
+    const { id } = await row();
+    // Reintroduce by dropping setOwed after keepForLater (routes/sources.ts): null, and the series stays empty.
+    await owes(row, [1, 2, 3]);
+    await reopen();
+
+    // A source that does not answer is not the end of it. Reintroduce by dropping owedLater() after stampChecked(null):
+    // finish_after stays null, and with no scheduled sweep to ask again nothing ever does.
+    owedDown = true;
+    await runSweep({ maxNew: 10, sweepMax: 60, finishing: true }, quiet);
+    const wait = new Date((await row()).finish_after).getTime() - Date.now();
+    assert.ok(wait > OWED_AGAIN_MS - 60_000 && wait <= OWED_AGAIN_MS, `it is gone back to in six hours (${wait} ms)`);
+    await owes(row, [1, 2, 3]);
+    owedDown = false;
+
+    // Unmonitor, on a series that is unmonitored already, is how somebody stops it.
+    const Fastify = (await import('fastify')).default;
+    const app = Fastify();
+    await app.register((await import('@fastify/jwt')).default, { secret: process.env.JWT_SECRET! });
+    await app.register((await import('../src/routes/admin')).default);
+    await app.ready();
+    await q(`DELETE FROM users WHERE username = 'fin-admin'`);
+    const [admin] = await q(`INSERT INTO users (username, display_name, password_hash, role, auth_kind)
+      VALUES ('fin-admin','fin-admin','x','admin','password') RETURNING id`);
+    const headers = { authorization: `Bearer ${(app as any).jwt.sign({ sub: admin.id, role: 'admin' })}` };
+    try {
+      // Saving the series' details with the switch as it was stops nothing. Reintroduce by clearing it on every save.
+      const same = await app.inject({ method: 'PATCH', url: `/api/admin/series/${id}`, headers, payload: { autoUpdate: false } });
+      assert.equal(same.statusCode, 200, same.body);
+      await owes(row, [1, 2, 3]);
+      const stop = await app.inject({ method: 'POST', url: '/api/admin/series/bulk/auto-update', headers, payload: { seriesIds: [id], autoUpdate: false } });
+      assert.equal(stop.statusCode, 200, stop.body);
+      await owes(row, null);
+    } finally {
+      await app.close();
+      await q('DELETE FROM users WHERE id = $1', [admin.id]).catch(() => {});
+    }
+    await q('UPDATE lib_series SET finish_after = NULL, source_checked_at = NULL WHERE id = $1', [id]);
+    listed.clear();
+    await runSweep({ maxNew: 10, sweepMax: 60, finishing: true }, quiet);
+    assert.ok(!listed.has('none'), 'a stopped add is still gone back for');
+  } finally { owedShut = Infinity; owedDown = false; await reopen(); }
+});
+
+test('a Fetch every source refuses is owed too with auto-update off, beside what the add still waits for', { skip }, async () => {
+  const { startDownloadJob, jobBusy } = await import('../src/routes/sources');
+  const { moveOwed, setOwed } = await import('../src/lib/finishDownloads');
+  await q(`INSERT INTO lib_series (id, source, title, folder, books_count, library_id, source_id, source_series_id, auto_update)
+           VALUES ($1,'T!fin',$1,$1,0,$2,$3,'fetched',false) ON CONFLICT (id) DO NOTHING`, [S('fetchoff'), LIB, OWED]);
+  const row = async () => (await q('SELECT owed_numbers FROM lib_series WHERE id = $1', [S('fetchoff')]))[0];
+  owedShut = 1;
+  try {
+    await setOwed(S('fetchoff'), [7]);
+    startDownloadJob({
+      folder: S('fetchoff'), title: S('fetchoff'), seriesId: S('fetchoff'), meta: { series: S('fetchoff') },
+      chapters: [1, 2].map((n) => ({ number: n, title: `Chapter ${n}`, sourceId: `fetched:${n}`, source: OWED })),
+    });
+    // Reintroduce by dropping owe() in startDownloadJob's hand-off: [7], under a card that says the rest will come.
+    await owes(row, [1, 2, 7]);
+    const until = Date.now() + 10_000;
+    while (Date.now() < until && jobBusy(S('fetchoff'))) await new Promise((r) => setTimeout(r, 50));
+    // A renumber takes them with their posts; one with no place in the new numbering goes.
+    await moveOwed(q, S('fetchoff'), new Map([[1, 10], [7, 70]]));
+    await owes(row, [10, 70]);
+    // On, the sweep brings everything: a monitored series is never owed.
+    await q('UPDATE lib_series SET auto_update = true, owed_numbers = NULL WHERE id = $1', [S('fetchoff')]);
+    await setOwed(S('fetchoff'), [1]);
+    await owes(row, null);
+  } finally {
+    owedShut = Infinity;
+    await reopen();
+    await q('DELETE FROM lib_series WHERE id = $1', [S('fetchoff')]).catch(() => {});
   }
 });
 

@@ -604,7 +604,8 @@ says how many are in hand. The chips:
   new chapters* (**Edit details → New chapters**) on or off. An unmonitored series gets no new chapter searched
   for or downloaded by anything that runs by itself: the hourly check, its pass over chapters saved with pages
   missing, the nightly repair, *Fix everything* and the slow archive (whose queue entry waits where it is until
-  the series is monitored again). *Check now*, *Fetch*, *Fetch again* and *Fill now* on the series still work.
+  the series is monitored again). *Check now*, *Fetch*, *Fetch again* and *Fill now* on the series still work. A series
+  added with auto-update off still gets the chapters it was added for; **Unmonitor** stops those as well.
 - **Delete chapters** — admins only, behind **More**. It deletes the chapters Uchiyomi downloaded for every
   selected series, as the series page's *Remove chapters* would, except each series' cover chapter, so the
   tiles keep their covers. Files in a library you built by hand and bookmarked chapters are left alone, the
@@ -1240,6 +1241,9 @@ by default). Uchiyomi keeps downloading until every chapter of a series is here,
   it isn't shown in Discover, it stays while a series needs it, and it's removed after 3 days without use (never while
   a series uses it as its main source). When that series is stuck again, the backup is put back. To keep one, open it
   under **Admin → Sources → Added by Uchiyomi** and press **Keep**. One you remove yourself is never added again.
+- **It finishes what you asked for with auto-update off too.** A series added with *Auto-update new chapters* off gets the
+  chapters you picked, even when the site stops part-way; new releases after that are left alone. The same goes for a
+  *Fetch* a site refused. **Unmonitor** (Library → Select → More) stops it.
 - **Off,** chapters come only with the library update, from the sources you picked.
 
 It goes back for what is left every quarter of an hour, a few series at once on different sites, and gives way when
@@ -1271,8 +1275,9 @@ The view shows each series as its cover with a ring, like an app being installed
 - **Queued** — series whose chapters are all waiting their turn at a busy source, and every series the slow
   archive is working through, as a cover under a still amber ring (see the next section).
 - **Needs attention** — a download that failed, with why, **Try again** (fetches exactly the chapters it did
-  not land), **Dismiss** and **Open**; chapters that could not be saved and did not arrive later from another
-  source, with the same three keys from the start (since v0.50.0 — before, *Dismiss* came only with a *Try
+  not land), **Dismiss** and **Open** — it goes by itself once those chapters are in the library, however they got
+  there, and with some of them here it counts only the rest; chapters that could not be saved and did not arrive
+  later, with the same three keys from the start (since v0.50.0 — before, *Dismiss* came only with a *Try
   again*); a slow archive that is stuck, or finished with chapters it could not fetch; a server task that stopped
   with an error. *Dismiss* is for whoever started the download and for admins, so the scheduled check's failures
   are an admin's to dismiss. Chapters that keep failing are Health's to track (Admin → Health).

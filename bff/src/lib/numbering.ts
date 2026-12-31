@@ -56,6 +56,7 @@ import { scheduleHealthSummaryRefresh } from './healthSummary';
 import { say, saidOf, type Part, type Said } from './said';
 import { isRange } from './chapterRanges';
 import { moveHidden } from './hiddenChapters';
+import { moveOwed } from './finishDownloads';
 
 /** How a series' chapters are numbered: by the source, by posting order, or by the chapter titles. NULL in the row is "automatic". */
 export type NumberingMode = 'source' | 'posting_order' | 'titles';
@@ -649,6 +650,8 @@ async function commit(seriesId: string, j: Journal): Promise<void> {
     }
     // The numbers an admin hid (#240, lib/hiddenChapters.ts) follow their posts as the marks do; one with no place goes.
     await moveHidden(qq, seriesId, markMap);
+    // And the chapters it is still owed with auto-update off (lib/finishDownloads.ts): the posts asked for, not their old numbers.
+    await moveOwed(qq, seriesId, markMap);
     if (j.newFloor != null) await qq('UPDATE lib_series SET chapter_floor = $2 WHERE id = $1 AND chapter_floor IS NOT NULL', [seriesId, j.newFloor]);
     // The slow archive (#117) owns listed numbers below its boundary: moved through the same rule as the floor,
     // or the sweep would skip posts 1..8 and the archive fetch the wrong ones.

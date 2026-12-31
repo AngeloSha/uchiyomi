@@ -17,7 +17,7 @@
 // Skipped unless TEST_DATABASE_URL is set.
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -67,6 +67,8 @@ const adapter = (id: string) => ({
   async listChapters() { return []; },
   async getPageUrls(chId: string) {
     if (chId.startsWith('gated') && gate) await gate;
+    // The chapter's own failure, and no refusal: the source goes on being asked for the next one.
+    if (chId.startsWith('locked')) throw new Error(`Chapter locked (${chId})`);
     return [0, 1].map((i) => `https://example.invalid/${chId}/${i}.png`);
   },
   async latest() { return []; },
@@ -363,6 +365,71 @@ test('a failed card is its starter\'s and an admin\'s, and names the chapters it
   // The chapters themselves are activity like any other: every viewer who may browse the series sees them.
   const recent = (await jobsFor(w.member)).activity.recent.filter((e: any) => e.folder === 's_dv_fail');
   assert.deepEqual(recent.map((e: any) => `${e.number}:${e.status}`).sort(), ['1:done', '2:failed']);
+});
+
+test('a failed card goes once its chapters arrive, whoever brought them', { skip }, async () => {
+  // Live: an add was served 6 of 9 pages of chapter 13, the finishing sweep took it whole from another source eight
+  // minutes later, and the card still said it could not be saved the next day -- with a Try again that answered "That
+  // chapter is already here.".
+  const { startDownloadJob } = await import('../src/routes/sources');
+  const { persistScan } = await import('../src/lib/library');
+  const AdmZip = (await import('adm-zip')).default;
+  const id = 's_dv_arrive';
+  await series(id, LIB_A);
+  const file = (n: number) => join(ROOT, id, `Chapter ${n}.cbz`);
+  /** A chapter comes in some other way than this card's job: the file is there, and the scan finds it. */
+  const arrives = async (n: number) => {
+    const zip = new AdmZip();
+    zip.addFile('001.png', PIXEL);
+    writeFileSync(file(n), zip.toBuffer());
+    await persistScan(id);
+  };
+  const failedInFeed = async () => (await jobsFor(who().admin)).activity.recent
+    .filter((e: any) => e.folder === id && e.status === 'failed').map((e: any) => e.number).sort();
+  const [one, , three] = chapters('arrive', SRC, 3);
+  const locked = (n: number) => ({ number: n, title: `Chapter ${n}`, sourceId: `locked-c${n}`, source: SRC });
+  startDownloadJob({
+    folder: id, title: id, seriesId: id, chapters: [one, locked(2), three, locked(4)], meta: { series: id }, by: ids.other,
+  });
+  await until('the job to end', async () => (await cardOf(id))?.status === 'error' && !(await import('../src/routes/sources')).jobBusy(id));
+  const before = await cardOf(id);
+  assert.deepEqual(before.left, [2, 4], 'PREMISE: two of four did not land');
+  assert.equal(before.reason, '2 chapters could not be saved: Chapter locked (locked-c4)');
+  assert.deepEqual(await failedInFeed(), [2, 4]);
+  // What the card waits for is the server's own business. Reintroduce by leaving them in cardFor's rest.
+  for (const k of ['short', 'unscanned', 'errors']) assert.ok(!(k in before), `${k} is not sent`);
+
+  await arrives(4);
+  // One of two: the card stays, for the one still missing, with THAT chapter's reason. Reintroduce by dropping retell():
+  // it goes on saying two, and why chapter 4 failed.
+  const half = await cardOf(id);
+  assert.equal(half.status, 'error', 'a card with a chapter still missing went');
+  assert.deepEqual(half.left, [2], 'Try again asks for a chapter that is here');
+  assert.equal(half.reason, '1 chapter could not be saved: Chapter locked (locked-c2)');
+  assert.deepEqual(half.reasonSaid, [{ code: 'job.failed', params: { n: 1, error: 'Chapter locked (locked-c2)' } }]);
+  assert.deepEqual(await failedInFeed(), [2]);
+
+  await arrives(2);
+  // Reintroduce by dropping settleCards() from GET /api/sources/jobs: still `error`, with Try again.
+  const over = await cardOf(id);
+  assert.equal(over.status, 'done', 'a card whose every chapter is here still says it failed');
+  assert.equal(over.done, 4);
+  assert.ok(!over.reason && !over.reasonSaid && !over.left, 'and nothing of the failure is left on it');
+  // Reintroduce by answering the feed as it is: 2 and 4 come back as a "chapters" card of their own.
+  assert.deepEqual(await failedInFeed(), [], 'a chapter that is here is still listed as failed');
+
+  // A failed Fetch again is not settled by the old copy it put back: that chapter was here all along. Reintroduce by
+  // dropping the refetch test in noteShort, or `since` in arrivedOf: the card, or its chapter in the feed, goes.
+  renameSync(file(2), `${file(2)}.aside`);
+  startDownloadJob({
+    origin: 'refetch', folder: id, title: id, seriesId: id, chapters: [locked(2)], meta: { series: id }, by: ids.other,
+    onSettled: async () => { renameSync(`${file(2)}.aside`, file(2)); },
+  });
+  await until('the refetch to end', async () => (await cardOf(id))?.status === 'error' && !(await import('../src/routes/sources')).jobBusy(id));
+  assert.equal((await q('SELECT count(*)::int AS n FROM lib_books WHERE series_id = $1 AND number = 2 AND pruned_at IS NULL', [id]))[0].n, 1,
+    'PREMISE: the old copy is back in the library');
+  assert.equal((await cardOf(id)).status, 'error', 'a failed Fetch again reads as done');
+  assert.deepEqual(await failedInFeed(), [2]);
 });
 
 test('a failed fill or refetch card names nothing to try again, and a chapter already on disk is never "left"', { skip }, async () => {
