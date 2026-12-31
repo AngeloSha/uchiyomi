@@ -21,7 +21,7 @@ import { mergePicks, type Pick, type ReadPick } from '@/lib/forYou';
 import { SourcePicker, SourceLatest, Src, SrcState } from '@/components/SourcePicker';
 import { aloneEmpty, answeredPage, budgetForMode, wallHasMore, WALL_MAX_PAGES, creatorSearchBudget, supportsCreatorSearch, discoverSources, WALL_IN_FLIGHT, type ListMode, type SrcExtension, type StackSource } from '@/lib/sourceGroups';
 import { normTitle } from '@/lib/normTitle';
-import { applyWorks, foldByWork, followWorks, mergeGroups, unknownWorks, workKey, type WallProvider } from '@/lib/wall';
+import { applyWorks, foldByWork, followWorks, mergeGroups, ownedAfterAdd, unknownWorks, workKey, type WallProvider } from '@/lib/wall';
 import { useLiveWorks } from '@/lib/useLiveWorks';
 import { AddSeriesDialog, AddSeed } from '@/components/AddSeriesDialog';
 import { AdultToggle, useAdultShown } from '@/components/AdultToggle';
@@ -876,6 +876,12 @@ function DiscoverInner() {
             const railCard = fromRail.current;
             if (railCard) setRailAdded((prev) => new Set(prev).add(railCard));
             qc.invalidateQueries({ queryKey: ['source-jobs'] });
+            // `added` goes with the page, but its answers are kept for minutes and said the title was not here: the lists are
+            // marked, and searches asked again -- now, and when next opened, since the add can still fail.
+            const from = seed.kind === 'group' ? seed.providers : seed.kind === 'result' ? [seed.provider] : [];
+            qc.setQueriesData<{ content: SourceItem[] }>({ queryKey: ['src-list'] }, (list) => ownedAfterAdd(list, from));
+            void qc.invalidateQueries({ queryKey: ['search-all'] })
+              .then(() => qc.invalidateQueries({ queryKey: ['search-all'], refetchType: 'none' }));
           }}
         />
       )}

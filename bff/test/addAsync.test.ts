@@ -132,7 +132,8 @@ test('THE ID: every add that can name its series does, and the route gates it on
   const fn = code(addFn());
   assert.match(fn, /seriesId: existing\.id/, 'the already-in-library branch answers without the id it just read');
   assert.match(fn, /nothing: true, seriesId: id/, 'the nothing-yet branch answers without the id it just minted');
-  assert.match(fn, /alreadyHere: selected\.length, seriesId: heldId/, 'the "nothing left to fetch" branch answers without an id');
+  // Counted by what is held since a selection can also name links to another site, which are neither here nor fetched.
+  assert.match(fn, /alreadyHere: selected\.filter\(\(c\) => have\.has\(c\.number\)\)\.length, seriesId: heldId/, 'the "nothing left to fetch" branch answers without an id');
   assert.match(fn, /seriesId: seriesId \?\? existing\?\.id/, 'an awaited add answers without the id its own scan created');
   assert.match(fn, /card\.seriesId = seriesId/, 'the id never reaches the job card, so a fresh download can only be found by title again');
 

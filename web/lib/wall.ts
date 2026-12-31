@@ -104,6 +104,12 @@ export function foldByWork(
   return { items: out, groups };
 }
 
+/** A source's kept list after an add: its rows among `from`, the places the card offered, are owned. Undefined when none are. */
+export function ownedAfterAdd(list: { content: WallItem[] } | undefined, from: ReadonlyArray<Pick<WallItem, 'source' | 'sourceId'>>) {
+  const added = (it: WallItem) => !it.owned && from.some((p) => p.source === it.source && p.sourceId === it.sourceId);
+  return list?.content.some(added) ? { ...list, content: list.content.map((it) => (added(it) ? { ...it, owned: true } : it)) } : undefined;
+}
+
 /** What GET /api/discover/works says a key is now (v0.56.0): its current work, and whether the library holds it. */
 export interface WorkNow { work: string; owned: boolean }
 

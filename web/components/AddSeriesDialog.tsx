@@ -86,6 +86,7 @@ interface Job extends JobCardNotes {
 /** What POST /api/sources/add answers with. */
 interface AddAnswer {
   title: string; folder: string; chapters: number; started?: boolean; nothing?: boolean;
+  links?: boolean; // with `nothing`: every chapter asked for is a link to another site
   /**
    * The series the add landed on (v0.42.0, #67). Present whenever the server could know it -- already in
    * the library, a nothing-yet add, a revive, an add with nothing left to fetch -- and absent on a fresh
@@ -602,7 +603,8 @@ export function AddSeriesDialog({ seed, sources, mayFollow, onClose, onAdded }: 
                   what "download" means on this device. `nothing` is a nothing-yet add: no job, no bar.
                   `alreadyHere` is the re-add that found everything on disk (#65) -- before it, that add
                   read "Fetching 1192 chapters" and then downloaded them all over again. */}
-              {done.nothing ? tr('Added — new chapters will be fetched as they come out')
+              {done.links ? tr('No downloadable chapters here — this title may be licensed or hosted externally on this source.')
+                : done.nothing ? tr('Added — new chapters will be fetched as they come out')
                 : done.alreadyHere ? tr('All {n} chapters are already in your library', { n: done.alreadyHere })
                 : done.chapters > 0 ? fetchingLabel(done.chapters)
                 : tr('Already in your library')}

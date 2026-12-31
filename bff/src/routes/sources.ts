@@ -140,7 +140,7 @@ export const REFRESH_BUDGET_MS = 10_000;
 import { logAudit } from '../lib/audit';
 import { autoFollow, refusals, MAX_AUTO_CANDIDATES, type FollowCandidate, type FollowResult } from '../lib/autoFollow';
 import { altTitlesFor, exactHit, learnAltTitles, learnFromMainSource, namesOf, parseAltTitles, SEARCH_NAMES } from '../lib/altTitles';
-import { currentWork, heldFor, pairKey, learnPageNames, libraryChanged, libraryIndex, nameableFor, noIndex, noteTitles, pendingOf, workOf, type Held, type LibraryIndex } from '../lib/discoverIdentity';
+import { currentWork, heldFor, pairKey, learnPageNames, libraryChanged, libraryIndex, nameableFor, noIndex, noteTitles, pendingOf, withPendingAdds, workOf, type Held, type LibraryIndex } from '../lib/discoverIdentity';
 import { env } from '../env';
 import { runtime } from '../lib/runtime';
 import { dismissRun, listRuns, requestStop } from '../lib/downloadJobs';
@@ -913,6 +913,12 @@ function heldOf(idx: LibraryIndex, item: { title: string; sourceId: string; auth
   return heldFor(idx, { source, sourceId: item.sourceId, title: item.title, author: item.author });
 }
 
+/** Adds answered but still fetching their first chapter, by folder. */
+const pendingAdds = new Map<string, { title: string; source: string; sourceId: string; lang: string | null; by?: string | null }>();
+/** The library as Discover reads it: with this viewer's own pending adds, which may be private and may still fail. */
+const discoverIndex = async (ctx: ViewCtx): Promise<LibraryIndex> =>
+  withPendingAdds(await libraryIndex(ctx).catch(() => noIndex()), [...pendingAdds.values()].filter((a) => a.by && a.by === ctx.userId));
+
 /** One series per id, in the order found: a card's providers may point at the same series more than once. */
 const uniqueHeld = (all: Held[]): Held[] => all.filter((h, i) => all.findIndex((x) => x.id === h.id) === i);
 
@@ -923,7 +929,7 @@ const uniqueHeld = (all: Held[]): Held[] => all.filter((h, i) => all.findIndex((
  * online lookups, which never hold this answer up. A library that cannot be read is an empty one, as it always was here.
  */
 async function decorate<T extends { title: string; sourceId: string; author?: string | null }>(items: T[], source: string, ctx: ViewCtx) {
-  const idx = await libraryIndex(ctx).catch(() => noIndex());
+  const idx = await discoverIndex(ctx);
   const may = await nameableFor(idx, ctx);
   noteTitles(items.map((r) => r.title));
   return items.map((r) => {
@@ -1299,6 +1305,14 @@ async function latestPage(src: SourceAdapter, page: number, mode: ListMode = 'la
 const cachedLatest = (id: string, page: number, mode: ListMode = 'latest'): SourceSeries[] =>
   latestCache.get(`${id}:${mode}:${page}`)?.items ?? [];
 
+/** The failed card of an add that was only links (nothing to count) goes once the series has a chapter, or is gone. */
+async function sweepLinkCards(): Promise<void> {
+  const cards = [...jobs].filter(([, j]) => j.status === 'error' && j.total === 0 && j.seriesId);
+  const waiting = cards.length && await q<{ id: string }>('SELECT id FROM lib_series WHERE id = ANY($1::text[]) AND books_count = 0 AND deleted_at IS NULL',
+    [cards.map(([, j]) => j.seriesId)]).catch(() => null);
+  if (waiting) for (const [folder, j] of cards) if (!waiting.some((w) => w.id === j.seriesId)) jobs.delete(folder);
+}
+
 /** Exposed for tests: the cache is process-global and would otherwise leak between cases. */
 export function clearLatestCache(): void {
   latestCache.clear();
@@ -1323,6 +1337,8 @@ export interface AddResult {
   started?: boolean;
   /** A "nothing yet" add: the series was created and floored, and no chapter was fetched or queued. */
   nothing?: boolean;
+  /** With `nothing`: every chapter asked for is a link to another site. */
+  links?: boolean;
   /**
    * The library id of the series this add landed on, whenever the add can know it (#67): the row it found
    * already there, the row it minted, the row it revived, and the row it stamped with nothing left to
@@ -1814,8 +1830,13 @@ export async function addSeriesFromSource(opts: {
    * what the sweep stamps -- and `source_missing` is 0: every listed number is below the floor, so the
    * sweep wants none of them.
    */
-  if (chapterFrom === 'none') {
-    const floor = chosen.length ? Math.max(...chosen.map((c) => c.number)) + 0.001 : null;
+  const selected = selectChapters(chosen, chapterCount, chapterFrom);
+  // No pages is a link to another site, with nothing to download: MangaDex lists The Beginning After the End as 58 of them.
+  // An add of nothing else is kept as a nothing-yet add is, for the scout and Health to find it a source.
+  const hosted = (c: SourceChapter) => c.pages !== 0;
+  const linksOnly = selected.length > 0 && !selected.some(hosted);
+  if (chapterFrom === 'none' || linksOnly) {
+    const floor = linksOnly ? (chapterFrom === 'newest' ? Math.min(...selected.map((c) => c.number)) : null) : chosen.length ? Math.max(...chosen.map((c) => c.number)) + 0.001 : null;
     const libs = await libraryRows();
     const libraryId = existing
       ? (await one<{ library_id: string }>('SELECT library_id FROM lib_series WHERE id = $1', [existing.id]))?.library_id ?? libraryIdFor(folder, libs)
@@ -1848,12 +1869,14 @@ export async function addSeriesFromSource(opts: {
     // we hold" on a series that holds nothing. A nothing-yet add has no download and so no card, so one
     // is minted purely to carry the results to the dialog's poll -- and only when there is something to
     // judge, as "nothing was fetched, queued or created" is what a plain nothing-yet add promises.
-    if (opts.alsoFollow?.length) {
+    // An add of links always has one, failed and saying why, for Downloads' Needs attention (sweepLinkCards).
+    if (opts.alsoFollow?.length || linksOnly) {
       // Its starter's, as every card an add makes: the Downloads view hands a card to whoever started it wherever
       // it lands (an 18+ library an admin hides, a library a member cannot browse), and the dialog polls this one
       // for the follow results. Reintroduce by dropping `by`: "a carrier card is its starter's" in
       // downloadsView.int.test.ts finds no card.
       jobs.set(folder, { title, total: 0, done: 0, status: 'done', startedAt: Date.now(), origin: 'add', ...(opts.userId ? { by: opts.userId } : {}), ...(linked ? { edition: linked } : {}) });
+      if (linksOnly) tell(Object.assign(jobs.get(folder)!, { status: 'error', seriesId: id, finishedAt: Date.now() }), say('job.undownloadable'));
       judgeAlsoFollow(folder, id, opts);
     }
     // The source's own cover, then AniList's art for what it does not have. checked_at (lib/matchCheck.ts): a row
@@ -1866,11 +1889,11 @@ export async function addSeriesFromSource(opts: {
     await learnDirection({ id }, series?.readingDirection, 'source').catch(() => {});
     await learnTypeFromSource({ id }, series);
     void artByTitle({ id }, title, opts.userId ?? null);
-    return { ok: true, status: 200, title, folder, chapters: 0, started: false, nothing: true, seriesId: id, ...(archive ? { archive } : {}), ...(linked ? { edition: linked } : {}) };
+    if (linksOnly) await requestScout(id, 'refused', { numbers: selected.map((c) => c.number) });
+    return { ok: true, status: 200, title, folder, chapters: 0, started: false, nothing: true, seriesId: id, ...(linksOnly ? { links: true } : {}), ...(archive ? { archive } : {}), ...(linked ? { edition: linked } : {}) };
   }
 
   if (!chosen.length) return { ok: false, status: 404, error: 'no_chapters', message: 'No readable chapters for this title on this source. Try a different source.' };
-  const selected = selectChapters(chosen, chapterCount, chapterFrom);
   // "Archive the rest slowly" has a rest only when the person picked part of the listing.
   const archiveOpt = opts.archive && selected.length < chosen.length ? opts.archive : undefined;
 
@@ -1914,7 +1937,7 @@ export async function addSeriesFromSource(opts: {
           WHERE s.folder = $1 AND b.pruned_at IS NULL AND b.number IS NOT NULL`,
     [folder],
   ).catch(() => []));
-  const toFetch = selected.filter((c) => !have.has(c.number));
+  const toFetch = selected.filter((c) => !have.has(c.number)).filter(hosted); // a first chapter that is a link dropped the add
 
   // "Latest 25 of 200" leaves 1..175 on the source that we do not hold, and the updater treats every
   // chapter it lists that we lack as missing, oldest first. Without this floor the sweep would backfill
@@ -1973,7 +1996,7 @@ export async function addSeriesFromSource(opts: {
     }
     void artByTitle({ folder }, title, opts.userId ?? null);
     return {
-      ok: true, status: 200, title, folder, chapters: 0, started: false, alreadyHere: selected.length, seriesId: heldId,
+      ok: true, status: 200, title, folder, chapters: 0, started: false, alreadyHere: selected.filter((c) => have.has(c.number)).length, seriesId: heldId,
       ...(opts.archive ? { archive: heldArchive ?? 'nothing' } : {}), ...(heldEdition ? { edition: heldEdition } : {}),
     };
   }
@@ -2321,7 +2344,9 @@ export async function addSeriesFromSource(opts: {
   // ⚠️ The only branch that cannot answer with a series id: this returns before `run()` has fetched
   // anything, so on a first add persistScan has not minted the row yet. A revive already has its id;
   // everything else reads it off the job card once chapter one is scanned (`Job.seriesId`).
-  void withOrigin('add', opts.userId ?? null, run).catch(() => {});
+  // Discover reads it as held until `run` settles; then the index is read again, for the row it wrote, or none if it failed.
+  pendingAdds.set(folder, { title, source: source!, sourceId, lang: stateLang, by: opts.userId });
+  void withOrigin('add', opts.userId ?? null, run).catch(() => {}).finally(() => { pendingAdds.delete(folder); libraryChanged(); });
   return {
     ok: true, status: 200, title, folder, chapters: toFetch.length, started: true, seriesId: existing?.id,
     ...(opts.archive ? { archive: archiveOpt ? 'later' as const : 'nothing' as const } : {}),
@@ -3735,7 +3760,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
     // One card per WORK (v0.56.0, lib/discoverIdentity.ts): the work the library holds, else the one the name is known to
     // be, else the name by nameKey -- so two sites naming one series differently are one card, carrying both. `owned`:
     // the library holds the work in any language; the providers still say for their own language (ownedGroup).
-    const idx = await libraryIndex(vc(req)).catch(() => noIndex());
+    const idx = await discoverIndex(vc(req));
     const may = await nameableFor(idx, vc(req));
     noteTitles([...ans.per.values()].flatMap((c) => c.items.map((r) => r.title)));
     const keyOf = (r: DiscoverItem) => {
@@ -3829,6 +3854,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
    */
   app.get('/api/sources/jobs', async (req) => {
     sweepJobs();
+    await sweepLinkCards();
     const me = userIdOf(req);
     const admin = actsAsAdmin(req);
     // The server's own runs (lib/downloadJobs.ts, #82): the sweep, the repair, a bulk "Fetch newest". An
@@ -3983,7 +4009,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
     // the library's own shows them one. Reintroduce the unfiltered answer: "a trending title in an adult genre is not
     // shown to a viewer hiding 18+" in anilistRelated.int.test.ts finds it.
     const ctx = vc(req);
-    const idx = await libraryIndex(vc(req)).catch(() => noIndex());
+    const idx = await discoverIndex(vc(req));
     // Deduped by normalised title, not raw: the hero and its slides are keyed by title, so two spellings of
     // the same series would collide on a React key and swap art under the reader. Rare on one page, less so
     // across two. Left out when the library holds it (v0.56.0): by any name the library knows it by, or by its
@@ -4024,7 +4050,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
   app.get('/api/discover/works', async (req) => {
     const raw = String((req.query as { keys?: string }).keys ?? '');
     const keys = [...new Set(raw.split(',').map((k) => k.trim()).filter(Boolean))].slice(0, 200);
-    const idx = await libraryIndex(vc(req)).catch(() => noIndex());
+    const idx = await discoverIndex(vc(req));
     const may = await nameableFor(idx, vc(req));
     const works: Record<string, { work: string; owned: boolean }> = {};
     for (const key of keys) works[key] = currentWork(idx, key, may);
@@ -4067,7 +4093,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
     // Each provider says its language and whether the library holds its title in it (v0.52.0), as a Discover card
     // does: the add dialog marks the held ones and offers the others as a new edition.
     const hits = found.filter((f): f is NonNullable<typeof f> => !!f);
-    const idx = await libraryIndex(vc(req)).catch(() => noIndex());
+    const idx = await discoverIndex(vc(req));
     const may = await nameableFor(idx, vc(req));
     return { content: hits.map((f) => { const held = heldOf(idx, f, f.source); return { ...f, ...owned(held, f.source, held.filter((h) => may(h.id))) }; }) };
   });
@@ -4328,7 +4354,7 @@ export default async function sourceRoutes(app: FastifyInstance) {
     // answer `chapters: 0, started: false`, and before this flag the second wording was the only one.
     // `alreadyHere` is the third of those (#65): nothing was fetched because the library holds it all.
     return {
-      ok: true, title: r.title, folder: r.folder, chapters: r.chapters, started: !!r.started, nothing: !!r.nothing,
+      ok: true, title: r.title, folder: r.folder, chapters: r.chapters, started: !!r.started, nothing: !!r.nothing, links: r.links,
       ...(seriesId ? { seriesId } : {}), ...(r.alreadyHere === undefined ? {} : { alreadyHere: r.alreadyHere }),
       ...(r.archive ? { archive: r.archive } : {}),
       // The edition this add made (v0.52.0): its language, and its work once linked; on a download, the card says.

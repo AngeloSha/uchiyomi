@@ -441,7 +441,8 @@ function sortSql(sort?: string, perUser = false): string {
   if (/random/i.test(field)) return 'random()';
   if (/title|name/i.test(field)) return `title ${dir}`;
   if (/created|added/i.test(field)) return `created_at ${dir}`;
-  if (/updated|date|modified/i.test(field)) return `latest_mtime ${dir}`;
+  // A series with no chapter yet (0) is as new as its add, not the last of the Library.
+  if (/updated|date|modified/i.test(field)) return `COALESCE(NULLIF(latest_mtime, 0), (extract(epoch FROM created_at) * 1000)::bigint) ${dir}`;
   if (/author/i.test(field)) return `author ${dir} NULLS LAST`;
   // real unread count, which needs the `mine` CTE; the library page used to sort by total chapters and
   // label it "Most chapters" because this was not expressible

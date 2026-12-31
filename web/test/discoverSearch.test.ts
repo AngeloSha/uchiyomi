@@ -11,6 +11,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 
 const ROOT = join(__dirname, '..');
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8');
@@ -196,4 +197,32 @@ test('every string the search renders is in all eight locale files', () => {
     const missing = [...keys].filter((k) => !(k in d) || !String(d[k]).trim());
     assert.deepEqual(missing, [], `${missing.length} of the page's strings are missing from ${f}: ${missing.slice(0, 12).join(' | ')}`);
   }
+});
+
+test('an add asks the kept searches again, so coming back to Discover does not offer the title again', async () => {
+  // A search is kept for five minutes and the page's `added` only as long as the page: going to the library and back
+  // showed the title as never added. Reintroduce by dropping the invalidation in onAdded: "an add leaves the kept
+  // searches as they were" fails.
+  const src = code(read(PAGE));
+  const onAdded = src.slice(src.indexOf('onAdded={(r) => {'));
+  assert.match(onAdded, /qc\.invalidateQueries\(\{ queryKey: \['search-all'\] \}\)\s*\.then\(\(\) => qc\.invalidateQueries\(\{ queryKey: \['search-all'\], refetchType: 'none' \}\)\)/, 'an add leaves the kept searches as they were');
+  assert.match(onAdded, /qc\.setQueriesData<\{ content: SourceItem\[\] \}>\(\{ queryKey: \['src-list'\] \}, \(list\) => ownedAfterAdd\(list, from\)\)/, 'an add leaves the kept lists as they were');
+
+  // The same calls on a real client: what is on screen is asked again at once, and again by the next visit.
+  let held = false, asked = 0;
+  const qc = new QueryClient();
+  const visit = () => new QueryObserver(qc, { queryKey: ['search-all', 'moon'], queryFn: async () => { asked++; return held; }, staleTime: 5 * 60_000 });
+  const leave = visit().subscribe(() => {});
+  await qc.refetchQueries({ queryKey: ['search-all'] });
+  const before = asked;
+  held = true;
+  await qc.invalidateQueries({ queryKey: ['search-all'] }).then(() => qc.invalidateQueries({ queryKey: ['search-all'], refetchType: 'none' }));
+  leave();
+  assert.equal(asked, before + 1, 'the search on screen is not asked again');
+  const back = visit();
+  const leaveAgain = back.subscribe(() => {});
+  assert.equal(back.getCurrentResult().data, true, 'coming back shows the answer from before the add');
+  assert.equal(back.getCurrentResult().isFetching, true, 'coming back does not ask whether the add held');
+  leaveAgain();
+  qc.clear();
 });

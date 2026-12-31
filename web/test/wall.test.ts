@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import {
-  applyWorks, foldByWork, followWorks, mergeGroups, shownOnWall, unknownWorks, workKey, type WallItem, type WorkNow,
+  applyWorks, foldByWork, followWorks, mergeGroups, ownedAfterAdd, shownOnWall, unknownWorks, workKey, type WallItem, type WorkNow,
 } from '../lib/wall';
 import { normTitle } from '../lib/normTitle';
 
@@ -309,4 +309,22 @@ test('the page reads both views through the live answers, hides owned works on t
   assert.doesNotMatch(code, /\.add\(normTitle\(r\.title\)\)/, 'an add is not keyed by the card\'s work');
   assert.match(code, /onClose=\{\(\) => \{ fromKey\.current = null; setSeed\(null\); \}\}/, 'a closed dialog leaves its card for the next add from the hero');
   assert.match(code, /item=\{\{ \.\.\.it, inLibrary: it\.inLibrary \|\| shownAdded\.has\(workKey\(it\)\) \}\}/, 'a search card added on this visit does not read In library');
+});
+
+test('a list kept from before an add leaves the added title off the wall on the next visit', () => {
+  // The page's own memory of an add ends with the page; the sources' lists are cached for minutes and said "not owned".
+  // Reintroduce by returning the list as it was: "the added title is back on the wall" fails.
+  const list = { content: [
+    row({ source: 'a', sourceId: '1', title: 'Solo Leveling', work: 'n:sololeveling', owned: false }),
+    row({ source: 'a', sourceId: '2', title: 'Tower of God', work: 'n:towerofgod', owned: false }),
+  ] };
+  // Every place the card offered: the same title under another name on another source leaves that source's list too.
+  const from = [{ source: 'a', sourceId: '1' }, { source: 'b', sourceId: '9' }];
+  const kept = ownedAfterAdd(list, from);
+  assert.deepEqual(foldByWork(kept!.content, nameOf).items.map((it) => it.title), ['Tower of God'], 'the added title is back on the wall');
+  assert.equal(list.content[0].owned, false, 'the cached rows were written into');
+  // Undefined is what leaves a cache entry alone (TanStack setQueriesData): its age is not reset by an add elsewhere.
+  assert.equal(ownedAfterAdd({ content: [row({ source: 'b', sourceId: '1', title: 'Solo Leveling' })] }, from), undefined, 'the same id on another source is another title');
+  assert.equal(ownedAfterAdd(kept, from), undefined, 'nothing left to mark');
+  assert.equal(ownedAfterAdd(undefined, from), undefined);
 });
