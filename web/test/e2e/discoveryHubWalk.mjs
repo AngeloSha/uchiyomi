@@ -126,6 +126,11 @@ try {
     '[data-discovery-collection=trending] button',
     (card) => card.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 100 })),
   ));
+  check('Discover skips full-screen effects and card masks', await page.evaluate(() => {
+    const card = document.querySelector('[data-discovery-hub] .grad-border');
+    return !document.querySelector('.fx-mesh, .fx-grain, .fx-vignette') &&
+      card && getComputedStyle(card, '::before').display === 'none';
+  }));
   check('personal browsing never starts source listing, search or find requests', !apiRequests.slice(beforeBrowse).some((r) => sourcePath(r.path)));
   const catalog = await api('/api/discover/trending?country=CN', { token: ownerToken });
   check('unrevealed catalog and hero exclude configured adult genres', !catalog.data.content.some((it) => it.id === restricted.id) && !await page.evaluate((title) => document.querySelector('[data-discovery-hub]')?.textContent.includes(title), restricted.title));

@@ -103,7 +103,8 @@ export function DiscoverHero({ slides, onPick, waiting = false, actionLabel, und
   // Held while the pointer is over the hero; `held` is the Pause key's.
   const [paused, setPaused] = useState(false);
   const [held, setHeld] = useState(false);
-  const stopped = paused || held;
+  const [inView, setInView] = useState(false);
+  const stopped = paused || held || !inView;
   // Both hooks on every render and in this order (effects.test.ts).
   const plain = useReduceEffects();
   const still = useReducedMotion();
@@ -127,13 +128,13 @@ export function DiscoverHero({ slides, onPick, waiting = false, actionLabel, und
   // Warm the next slide's art -- the very address the hero will show (heroArt), so the crossfade never waits on the
   // network. One Image per change, discarded immediately.
   useEffect(() => {
-    if (n < 2) return;
+    if (!inView || n < 2) return;
     const next = slides[(i + 1) % n];
     const { src } = heroArt(next, wide);
     if (!src) return;
     const im = new Image();
     im.src = src;
-  }, [i, slides, n, wide]);
+  }, [i, slides, n, wide, inView]);
 
   if (!n) {
     if (!waiting) return null;
@@ -156,9 +157,11 @@ export function DiscoverHero({ slides, onPick, waiting = false, actionLabel, und
   const go = (d: number) => setI((v) => (v + d + n) % n);
 
   return (
-    <div
+    <motion.div
       className={heroBox}
       data-discover-hero
+      onViewportEnter={() => setInView(true)}
+      onViewportLeave={() => setInView(false)}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onTouchStart={(e) => { startX.current = e.touches[0].clientX; }}
@@ -238,7 +241,7 @@ export function DiscoverHero({ slides, onPick, waiting = false, actionLabel, und
           <button type="button" onClick={() => go(1)} aria-label={tr('Next')} className={`hidden lg:grid ${HERO_KEY}`}><IcChevronRight width={18} height={18} className="rtl:-scale-x-100" /></button>
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }
 

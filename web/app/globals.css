@@ -573,6 +573,24 @@ html.reduce-effects .frame-flicker { animation: none; }
    scrolled at 32 fps in headless Firefox, and at 59.5 with only these rings gone. Every element wearing one
    keeps its own plain border underneath, so nothing loses its edge -- only the accent glint on it. */
 html.reduce-effects .grad-border::before { display: none; }
+
+/* Keep the long Discover rails cheap to composite as covers pass under the sticky header. */
+[data-discovery-hub] .grad-border::before { display: none; }
+[data-discovery-hub] img { filter: none; transition: none; }
+[data-discovery-hub] .backdrop-blur,
+[data-discovery-hero-slot] .backdrop-blur,
+body:has([data-discovery-hub]) [data-topbar]:not([data-clear]) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+body:has([data-discovery-hub]) [data-topbar]:not([data-clear]) { background-color: var(--color-ink-950); }
+
+
+/* A stationary cursor otherwise triggers lift and glow on each passing cover. */
+@media (hover: hover) and (pointer: fine) {
+  [data-discovery-hub][data-scrolling] button.group { pointer-events: none; }
+}
+
 /* #464: the Library's grid takes no hover while the page scrolls (lib/scrollHoverPause.ts marks it, and lets go once the
    scrolling pauses or the mouse moves). In Firefox every cover sliding under a still pointer started its lift, glow and
    zoom: with everything above already off, the 200-tile library at 1440 scrolled at 35 fps in headless Firefox, and at

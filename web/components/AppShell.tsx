@@ -21,6 +21,7 @@ import { HealthBanner } from './HealthAlert';
 import { TrackerAlert } from './TrackerAlert';
 import { LoginScreen } from './LoginScreen';
 import { DesktopReconnect } from './DesktopReconnect';
+import { isDiscover } from '@/lib/effects';
 import { CinematicFX } from './CinematicFX';
 import { PageTransition } from './PageTransition';
 import { CommandPalette, usePaletteHotkeys } from './CommandPalette';
@@ -222,7 +223,7 @@ function AppShellContent({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      <CinematicFX />
+      {!isDiscover(path) && <CinematicFX />}
       {/* Above the top bar (UI refresh): nothing sits between the bar and a page's art, which starts under it. One stack, so
           only its first line meets an installed app's status bar (app/globals.css .banner-stack): two `safe-top` lines,
           Health's and a tracker's to reconnect (#246), left a notch's worth of gap between them on a phone. */}

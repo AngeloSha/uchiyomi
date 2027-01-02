@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'next/navigation';
+import { useHoverPauseWhileScrolling } from '@/lib/scrollHoverPause';
 import { api, getCurrentUser } from '@/lib/api';
 import { keys, t as tr } from '@/lib/i18n';
 import { catalogItem, discoveryFiltersFrom, discoveryKey, EMPTY_DISCOVERY_STATE, filterDiscovery, isHiddenPick, mixCatalog, NO_DISCOVERY_FILTERS, recommendationItems, surprisePick, titleKey, writeDiscoveryFilters,
@@ -47,6 +48,8 @@ export function DiscoveryHub({ heroTarget, owner, state, stateLoading, stateErro
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [undo, setUndo] = useState<DiscoveryItem | null>(null);
+  const hub = useRef<HTMLDivElement>(null);
+  useHoverPauseWhileScrolling(hub, true);
   const lastSurprise = useRef<string | null>(null);
   const ownState = state ?? EMPTY_DISCOVERY_STATE;
   const hidden = useMemo(() => new Set(ownState.hidden), [ownState.hidden]);
@@ -123,7 +126,7 @@ export function DiscoveryHub({ heroTarget, owner, state, stateLoading, stateErro
   ) : null;
 
   return (
-    <div data-discovery-hub>
+    <div ref={hub} data-discovery-hub>
       {heroTarget && createPortal(<DiscoverHero slides={hero} waiting={waiting && !hero.length} onPick={(t) => setPreview(t as DiscoveryItem)} actionLabel={tr('Explore this title')} underChrome={false} />, heroTarget)}
       <section className="py-4" aria-label={tr('Your discovery interests')}>
         <DiscoveryFilterBar filters={filters} open={filtersOpen} onOpen={() => setFiltersOpen(true)} onClear={() => setFilters(NO_DISCOVERY_FILTERS)}

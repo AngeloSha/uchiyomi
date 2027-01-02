@@ -1,6 +1,8 @@
 'use client';
 import { useSyncExternalStore } from 'react';
 
+export const isDiscover = (path: string) => path === '/discover' || path === '/discover/';
+
 /**
  * Reduce effects: the performance mode (#71).
  *

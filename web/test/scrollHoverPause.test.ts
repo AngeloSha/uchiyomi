@@ -108,3 +108,10 @@ test('the pause is the switch\'s: CSS keyed on html.reduce-effects, and the Libr
   assert.match(page, /useHoverPauseWhileScrolling\(grid, plain\);/, 'the Library installs the pause on something other than the switch');
   assert.match(page, /<div ref=\{grid\} data-library-grid /, 'the pause is not on the Library\'s grid');
 });
+
+test('Discover pauses hover on passing cards while scrolling', () => {
+  const hub = read('components/DiscoveryHub.tsx');
+  assert.match(hub, /useHoverPauseWhileScrolling\(hub, true\)/);
+  assert.match(hub, /ref=\{hub\} data-discovery-hub/);
+  assert.match(read('app/globals.css'), /\[data-discovery-hub\]\[data-scrolling\] button\.group \{ pointer-events: none; \}/);
+});

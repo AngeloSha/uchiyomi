@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useState, ReactNode } from 'react';
 import Lenis from 'lenis';
 import { usePathname } from 'next/navigation';
-import { effectsReduced, restoreReduceEffects, useReduceEffects } from '@/lib/effects';
+import { effectsReduced, isDiscover, restoreReduceEffects, useReduceEffects } from '@/lib/effects';
 import { restoreTone } from '@/lib/tone';
 import { AuthProvider } from '@/lib/auth';
 import { ToastProvider } from '@/components/Toast';
@@ -69,8 +69,7 @@ export function Providers({ children }: { children: ReactNode }) {
   // browser bar's colour, which that script runs too early to find.
   useLayoutEffect(restoreTone, []);
   const reduceEffects = useReduceEffects();
-  const path = usePathname();
-  const discover = path === '/discover' || path === '/discover/';
+  const discover = isDiscover(usePathname());
 
   // Momentum scroll on desktop wheel (native touch on mobile; reader opts out via data-lenis-prevent).
   //
@@ -81,10 +80,10 @@ export function Providers({ children }: { children: ReactNode }) {
   // is read again inside because the layout effect above may have changed it after this render was taken.
   // prefers-reduced-motion keeps its own check, unchanged.
   useEffect(() => {
+    if (discover) return;
     if (reduceEffects || effectsReduced()) return;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    // Keep scroll tracking for the grain, but let Discover reverse immediately over its cover rails.
-    const lenis = new Lenis({ duration: 1.05, smoothWheel: !discover });
+    const lenis = new Lenis({ duration: 1.05, smoothWheel: true });
     setSmoothScroll(lenis);
     // Lenis animates nothing but a wheel turn (touch scrolls natively), so a device with no mouse or trackpad starts the
     // frame loop at its first wheel, never before. A phone ran this requestAnimationFrame every frame of every page -- the
