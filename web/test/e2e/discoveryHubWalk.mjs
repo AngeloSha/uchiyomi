@@ -122,6 +122,10 @@ try {
   await page.goto(base + '/discover/', { waitUntil: 'networkidle2' }); await page.waitForSelector('[data-discovery-hub]');
   await page.waitForFunction(() => document.querySelectorAll('[data-discovery-collection=trending] button').length >= 8, { timeout: 45000 });
   check('fresh accounts open For you by default', await page.$eval('#discover-tab-for-you', (el) => el.getAttribute('aria-selected')) === 'true');
+  check('Discover leaves vertical wheel input over cards to the browser', await page.$eval(
+    '[data-discovery-collection=trending] button',
+    (card) => card.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 100 })),
+  ));
   check('personal browsing never starts source listing, search or find requests', !apiRequests.slice(beforeBrowse).some((r) => sourcePath(r.path)));
   const catalog = await api('/api/discover/trending?country=CN', { token: ownerToken });
   check('unrevealed catalog and hero exclude configured adult genres', !catalog.data.content.some((it) => it.id === restricted.id) && !await page.evaluate((title) => document.querySelector('[data-discovery-hub]')?.textContent.includes(title), restricted.title));

@@ -290,7 +290,7 @@ test('every consumer honours the switch', () => {
   const providers = code(read('app/providers.tsx'));
   assert.match(providers, /if \(reduceEffects \|\| effectsReduced\(\)\) return;\s*if \(window\.matchMedia\('\(prefers-reduced-motion: reduce\)'\)\.matches\) return;\s*const lenis = new Lenis/,
     'Lenis still starts under Reduce effects (or lost its reduced-motion check)');
-  assert.match(providers, /\}, \[reduceEffects\]\);/, 'Lenis does not stop and start when the switch is flipped');
+  assert.match(providers, /\}, \[reduceEffects, discover\]\);/, 'Lenis does not stop and start when the switch is flipped');
   assert.match(providers, /useLayoutEffect\(restoreReduceEffects, \[\]\);/, 'the device copy is not restored before the first paint');
   assert.match(code(read('components/cards.tsx')), /if \(!enabled\(\) \|\| effectsReduced\(\)\) return;/, 'cards still tilt under Reduce effects');
   const ui = code(read('components/ui.tsx'));

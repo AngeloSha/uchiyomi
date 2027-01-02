@@ -2160,7 +2160,8 @@ translated once per language and kept, so reading it again costs nothing.
 
 ![Discover](shots/discover.webp)
 
-**Discover** is how you add new series to your library.
+**Discover** is how you add new series to your library. On desktop, Discover uses your browser’s native
+wheel and trackpad scrolling so you can reverse direction immediately.
 
 - **For you** is a personal reading hub. The hero mixes manga, manhwa and manhua; recommendations explain which recent
   read or connected tracker suggested them. Genre and completion filters and themed collections use known catalog
